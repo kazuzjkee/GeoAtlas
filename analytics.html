@@ -263,12 +263,12 @@
             <button type="button" class="tab-btn active" id="tab-btn-historical" data-an-tab="tab-historical" onclick="switchAnalyticsTab('tab-historical')">🕰️ Исторические карты</button>
             <button type="button" class="tab-btn" id="tab-btn-landcover" data-an-tab="tab-land-cover" onclick="switchAnalyticsTab('tab-land-cover')">🛰️ Земной покров</button>
             <button type="button" class="tab-btn" id="tab-btn-compare" data-an-tab="tab-compare" onclick="switchAnalyticsTab('tab-compare')">⚖️ Сравнение территорий</button>
-            <button type="button" class="tab-btn" id="tab-btn-catalog" data-an-tab="tab-catalog" onclick="switchAnalyticsTab('tab-catalog')">📚 Каталог геоданных</button>
         </div>
 
         <!-- 1. ИСТОРИЧЕСКИЕ КАРТЫ -->
         <section id="tab-historical" class="card">
             <div id="hist-geom-warning" class="err-banner" style="display:none;"></div>
+            <div id="hist-nominal-warning" class="warn-banner" style="display:none;"></div>
             <button type="button" class="btn mobile-filter-toggle" onclick="toggleMobileParams('hist-params')">⚙️ Параметры исследования</button>
             <div class="workspace-grid">
                 <aside id="hist-params" class="params-panel collapsed-mobile">
@@ -322,14 +322,9 @@
 
         <!-- 2. ЗЕМНОЙ ПОКРОВ -->
         <section id="tab-land-cover" class="card" style="display:none;">
-            <div class="mode-switch" role="group" aria-label="Режим анализа земного покрова">
-                <button type="button" class="mode-btn active" id="lc-mode-a-btn" onclick="switchLandCoverMode('municipal')">Режим A: Структура по муниципалитетам</button>
-                <button type="button" class="mode-btn" id="lc-mode-b-btn" onclick="switchLandCoverMode('spatial')">Режим B: Пространственное распределение (растр)</button>
-            </div>
-
+            <h2 style="margin:0 0 8px;font-size:19px;">🛰️ Структура земного покрова по муниципалитетам (ESA WorldCover 10m)</h2>
             <div id="lc-warning" class="warn-banner">Загрузка сведений о классификации...</div>
 
-            <!-- Режим A -->
             <div id="lc-mode-municipal">
                 <div id="lc-geom-warning" class="err-banner" style="display:none;"></div>
                 <button type="button" class="btn mobile-filter-toggle" onclick="toggleMobileParams('lc-params')">⚙️ Параметры слоя</button>
@@ -374,15 +369,6 @@
                     </div>
                 </div>
             </div>
-
-            <!-- Режим B -->
-            <div id="lc-mode-spatial" style="display:none;">
-                <div class="warn-banner">
-                    <strong>Техническая оценка (Режим B — исходный растр 10 м):</strong> отображение оригинальных пикселей ESA WorldCover 10m на карте без имитации через муниципальные полигоны требует выделенного тайлового сервера растров (TiTiler / MapServer / WMS) или предварительно нарезанного набора XYZ-тайлов (сотни мегабайт COG-тайлов на регион), а также разрешения домена тайлов в политике CSP. В текущей контейнерной конфигурации GeoAtlas используется предрассчитанная муниципальная сводка (<a href="#" onclick="switchLandCoverMode('municipal');return false;">Режим A</a>).
-                </div>
-                <h3 style="margin:0 0 8px;font-size:16px;">Оригинальная классификация ESA WorldCover 10m (11 классов)</h3>
-                <div id="lc-raw-palette" class="legend-bar"></div>
-            </div>
         </section>
 
         <!-- 3. СРАВНЕНИЕ ТЕРРИТОРИЙ -->
@@ -409,18 +395,8 @@
                 <div style="padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--bg-sunken);height:270px;"><canvas id="cmp-bar-chart"></canvas></div>
                 <div style="padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--bg-sunken);height:270px;"><canvas id="cmp-line-chart"></canvas></div>
             </div>
-        </section>
-
-        <!-- 4. КАТАЛОГ ГЕОДАННЫХ -->
-        <section id="tab-catalog" class="card" style="display:none;">
-            <h2 style="margin:0 0 6px;font-size:20px;">📚 Каталог географических данных GeoAtlas</h2>
-            <p style="margin:0 0 14px;font-size:13px;color:var(--text-muted);">Источники, лицензии, пространственное разрешение, статус проверки, методология и ограничения наборов данных.</p>
-            <div id="cat-error" class="err-banner" style="display:none;"></div>
-            <div class="table-wrap">
-                <table class="data-table">
-                    <thead><tr><th>Набор</th><th>Источник</th><th>Период</th><th>Охват и разрешение</th><th>Лицензия и статус</th><th>Методология и ограничения</th></tr></thead>
-                    <tbody id="cat-table-body"></tbody>
-                </table>
+            <div style="margin-top:12px;font-size:12px;color:var(--text-light);">
+                <strong>Источник:</strong> «Муниципальная статистика России с 2005 года» (Росстат; обработка: «Если быть точным», лицензия CC BY 4.0) · <strong>Примечание:</strong> абсолютная и относительная разницы рассчитываются относительно базовой (первой) территории; для разномасштабных территорий и денежных показателей в номинальных ценах учитывайте методологические предупреждения выше.
             </div>
         </section>
     </main>

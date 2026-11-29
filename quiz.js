@@ -999,13 +999,6 @@ function setQuizLayers(quizMode) {
             const input = label.querySelector('input[type="checkbox"]');
             if (!input) return;
 
-                        if (text.includes('Население') || text.includes('Choropleth') || text.includes('Экономика') || text.includes('ВРП')) {
-                if (quizMode !== 'normal') {
-                    if (input.checked) input.click();
-                }
-                return;
-            }
-
             if (quizMode === 'center') {
                 if (text.includes('Реки') || text.includes('Водоемы')) { if (input.checked) input.click(); }
                 if (text.includes('Районы') || text.includes('Райцентры') || text.includes('Территории') || text.includes('Центры')) { if (!input.checked) input.click(); }
@@ -1420,13 +1413,11 @@ function renderStudyItem() {
             ? item.neighbors.map(n => `<span class="neighbor-tag" onclick="jumpToStudyItem('${escapeHtml(n)}')">${escapeHtml(n)}</span>`).join('')
             : '<span style="color: #94A3B8; font-size: 11px;">Нет смежных границ</span>';
 
-        const popFormatted = item.population ? `${Number(item.population).toLocaleString('ru-RU')} чел.` : 'Уточняется';
-
         contentEl.innerHTML = `
             <h3 class="study-title">${escapeHtml(item.name)}</h3>
             <div class="info-row"><span>Центр:</span><strong>${escapeHtml(item.center || '—')}</strong></div>
-            <div class="info-row"><span>Население:</span><strong>~${escapeHtml(popFormatted)}</strong></div>
             <div class="info-row"><span>Площадь:</span><strong>~${escapeHtml(item.area)} км²</strong></div>
+            <div class="info-row"><span>Статистика:</span><strong>Нет проверенных данных</strong></div>
             <div style="margin-top: 8px;">
                 <span style="color: #64748B; font-size: 11px; font-weight: 600;">Граничит:</span>
                 <div style="margin-top: 4px; display: flex; flex-wrap: wrap;">${neighborsHtml}</div>
@@ -4552,55 +4543,30 @@ function findNeighborData(neighborName) {
 }
 
 window._currentDistrictForChart = null;
-window._currentChartMetric = 'pop';
+window._currentChartMetric = 'area';
 window._districtChartInstance = null;
 
 function renderDistrictMetricChart(metric) {
-    if (metric) window._currentChartMetric = metric;
+    window._currentChartMetric = 'area';
     const district = window._currentDistrictForChart;
     if (!district) return;
 
-    const btnPop = document.getElementById('btn-chart-pop');
-    const btnGrp = document.getElementById('btn-chart-grp');
     const btnArea = document.getElementById('btn-chart-area');
-    if (btnPop && btnArea) {
-        btnPop.classList.remove('active');
-        if (btnGrp) btnGrp.classList.remove('active');
-        btnArea.classList.remove('active');
+    if (btnArea) btnArea.classList.add('active');
 
-        if (window._currentChartMetric === 'pop') {
-            btnPop.classList.add('active');
-        } else if (window._currentChartMetric === 'grp') {
-            if (btnGrp) btnGrp.classList.add('active');
-        } else {
-            btnArea.classList.add('active');
-        }
-    }
-
-        let totalPop = 0, countPop = 0, totalArea = 0, countArea = 0, totalGrp = 0, countGrp = 0;
+    let totalArea = 0, countArea = 0;
     EMBEDDED_NEIGHBORS.forEach(d => {
-        if (d.population && d.population > 0) { totalPop += d.population; countPop++; }
         if (d.area && d.area > 0) { totalArea += d.area; countArea++; }
-        if (d.grp && d.grp > 0) { totalGrp += d.grp; countGrp++; }
     });
-    const avgPop = countPop > 0 ? Math.round(totalPop / countPop) : 0;
     const avgArea = countArea > 0 ? Math.round(totalArea / countArea) : 0;
-    const avgGrp = countGrp > 0 ? parseFloat((totalGrp / countGrp).toFixed(1)) : 0;
 
-        let topNeighbor = null;
+    let topNeighbor = null;
     let maxNeighborVal = -1;
     if (district.neighbors && Array.isArray(district.neighbors)) {
         district.neighbors.forEach(nName => {
             const nData = findNeighborData(nName);
             if (nData) {
-                let rawVal = 0;
-                if (window._currentChartMetric === 'pop') {
-                    rawVal = (nData.population || 0);
-                } else if (window._currentChartMetric === 'grp') {
-                    rawVal = (nData.grp || 0);
-                } else {
-                    rawVal = (nData.area || 0);
-                }
+                const rawVal = nData.area || 0;
                 if (rawVal > maxNeighborVal) {
                     maxNeighborVal = rawVal;
                     topNeighbor = nData;
@@ -4609,17 +4575,10 @@ function renderDistrictMetricChart(metric) {
         });
     }
 
-        let leader = null;
+    let leader = null;
     let maxLeaderVal = -1;
     EMBEDDED_NEIGHBORS.forEach(d => {
-        let rawVal = 0;
-        if (window._currentChartMetric === 'pop') {
-            rawVal = (d.population || 0);
-        } else if (window._currentChartMetric === 'grp') {
-            rawVal = (d.grp || 0);
-        } else {
-            rawVal = (d.area || 0);
-        }
+        const rawVal = d.area || 0;
         if (rawVal > maxLeaderVal) {
             maxLeaderVal = rawVal;
             leader = d;
@@ -4634,31 +4593,12 @@ function renderDistrictMetricChart(metric) {
         window._districtChartInstance = null;
     }
 
-        let currentVal = 0, avgVal = 0, neighborVal = 0, leaderVal = 0;
-    let unit = '', label = '';
-
-    if (window._currentChartMetric === 'pop') {
-        currentVal = district.population ? Math.round(district.population / 1000) : 0;
-        avgVal = Math.round(avgPop / 1000);
-        neighborVal = (topNeighbor && maxNeighborVal > 0) ? Math.round(maxNeighborVal / 1000) : 0;
-        leaderVal = (leader && maxLeaderVal > 0) ? Math.round(maxLeaderVal / 1000) : 0;
-        unit = ' тыс. чел.';
-        label = 'Население (тыс. чел.)';
-    } else if (window._currentChartMetric === 'grp') {
-        currentVal = district.grp ? parseFloat(district.grp.toFixed(1)) : 0;
-        avgVal = avgGrp;
-        neighborVal = (topNeighbor && maxNeighborVal > 0) ? parseFloat(maxNeighborVal.toFixed(1)) : 0;
-        leaderVal = (leader && maxLeaderVal > 0) ? parseFloat(maxLeaderVal.toFixed(1)) : 0;
-        unit = ' млрд ₽';
-        label = 'ВРП (млрд руб.)';
-    } else {
-        currentVal = district.area || 0;
-        avgVal = avgArea;
-        neighborVal = (topNeighbor && maxNeighborVal > 0) ? Math.round(maxNeighborVal) : 0;
-        leaderVal = (leader && maxLeaderVal > 0) ? Math.round(maxLeaderVal) : 0;
-        unit = ' км²';
-        label = 'Площадь (км²)';
-    }
+    const currentVal = district.area || 0;
+    const avgVal = avgArea;
+    const neighborVal = (topNeighbor && maxNeighborVal > 0) ? Math.round(maxNeighborVal) : 0;
+    const leaderVal = (leader && maxLeaderVal > 0) ? Math.round(maxLeaderVal) : 0;
+    const unit = ' км²';
+    const label = 'Площадь (км²)';
 
         const labelSelected = formatShortChartName(district.name, 'Выбран');
     const labelAvg = 'В среднем';
@@ -4798,21 +4738,17 @@ function showDistrictInfoCard(districtName, explicitOktmo) {
     window._currentDistrictForChart = district;
     const oktmo8 = resolveDistrictOktmo(district.name, explicitOktmo);
     const regionCfg = getPassportRegionConfig(oktmo8);
+    const analyticsRegion = regionCfg ? (oktmo8.startsWith('60') ? 'rostov' : (oktmo8.startsWith('03') ? 'krasnodar' : '')) : '';
     const passportBtnHtml = regionCfg
         ? `<button type="button" id="btn-open-passport" class="passport-trigger-btn" onclick="openTerritoryPassport('${oktmo8}', '${escapeHtml(district.center || '')}')">📋 Географический паспорт</button>`
+        : '';
+    const analyticsLinkHtml = (analyticsRegion && oktmo8)
+        ? `<a href="/analytics?region=${encodeURIComponent(analyticsRegion)}&oktmo=${encodeURIComponent(oktmo8)}" class="passport-trigger-btn" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;margin-top:6px;">📊 Исследовать показатели территории</a>`
         : '';
 
     const neighborsHtml = district.neighbors && district.neighbors.length > 0 
         ? district.neighbors.map(n => `<span class="neighbor-tag" onclick="showDistrictInfoCard('${escapeHtml(n)}')">${escapeHtml(n)}</span>`).join('')
         : '<em>Нет смежных границ</em>';
-
-    const popFormatted = district.population 
-        ? `${Number(district.population).toLocaleString('ru-RU')} чел.` 
-        : 'Нет данных';
-
-    const grpFormatted = (district.grp !== undefined && district.grp !== null && district.grp > 0)
-        ? `${Number(district.grp).toLocaleString('ru-RU')} млрд ₽`
-        : 'Нет данных';
 
     card.innerHTML = `
         <div class="info-card-header">
@@ -4821,21 +4757,19 @@ function showDistrictInfoCard(districtName, explicitOktmo) {
         </div>
         <div class="info-card-body">
             <div class="info-row"><span>Центр:</span><strong>${escapeHtml(district.center)}</strong></div>
-            <div class="info-row"><span>Население:</span><strong>~${escapeHtml(popFormatted)}</strong></div>
-            <div class="info-row"><span>ВРП:</span><strong>~${escapeHtml(grpFormatted)}</strong></div>
             <div class="info-row"><span>Площадь:</span><strong>~${escapeHtml(district.area)} км²</strong></div>
+            <div class="info-row"><span>Статистика:</span><strong>${regionCfg ? 'В паспорте и аналитике' : 'Нет проверенных данных'}</strong></div>
             ${passportBtnHtml}
+            ${analyticsLinkHtml}
             <div style="margin-top: 8px;">
                 <span style="color: #64748B; font-size: 11px; font-weight: 600;">Граничит с:</span>
                 <div style="margin-top: 4px; display: flex; flex-wrap: wrap;">${neighborsHtml}</div>
             </div>
             <div style="margin-top: 10px; padding-top: 8px; border-top: 1px solid #CBD5E1;">
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                    <span style="font-size: 10.5px; font-weight: 700; color: #475569; text-transform: uppercase;">📊 Анализ территории:</span>
+                    <span style="font-size: 10.5px; font-weight: 700; color: #475569; text-transform: uppercase;">📊 Сравнение площади:</span>
                     <div class="chart-tab-group">
-                        <button type="button" id="btn-chart-pop" onclick="renderDistrictMetricChart('pop')" class="chart-tab active">👥 Жители</button>
-                        <button type="button" id="btn-chart-grp" onclick="renderDistrictMetricChart('grp')" class="chart-tab">💰 ВРП</button>
-                        <button type="button" id="btn-chart-area" onclick="renderDistrictMetricChart('area')" class="chart-tab">📐 Площадь</button>
+                        <button type="button" id="btn-chart-area" onclick="renderDistrictMetricChart('area')" class="chart-tab active">📐 Площадь</button>
                     </div>
                 </div>
                 <div style="display: flex; justify-content: space-between; font-size: 9px; color: #64748B; margin-bottom: 4px; padding: 0 4px;">

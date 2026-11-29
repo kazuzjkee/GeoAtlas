@@ -1022,6 +1022,18 @@ def api_analytics_land_cover(region: str = "rostov") -> Dict[str, Any]:
     }
 
 
+_INDICATOR_FALLBACK_NAMES: Dict[str, str] = {
+    "population_avg": "Среднегодовая численность населения",
+    "births": "Число родившихся",
+    "deaths": "Число умерших",
+    "investments_per_capita": "Инвестиции в основной капитал на душу населения",
+    "agriculture_output": "Продукция сельского хозяйства",
+    "housing_commissioned": "Ввод жилья",
+    "population_density": "Плотность населения (расчётная)",
+    "natural_growth": "Естественный прирост (убыль) населения (расчётный)",
+}
+
+
 @app.get("/api/analytics/compare")
 def api_analytics_compare(
     items: str,
@@ -1058,7 +1070,8 @@ def api_analytics_compare(
             "type": t_obj.get("type", ""),
             "area_km2": t_obj.get("area_km2"),
             "unit": ind_meta.get("unit", ""),
-            "label": ind_meta.get("label", indicator),
+            "label": ind_meta.get("name") or ind_meta.get("label") or _INDICATOR_FALLBACK_NAMES.get(indicator, indicator),
+            "is_nominal": bool(ind_meta.get("is_nominal") or indicator in ("investments_per_capita", "agriculture_output")),
             "series": series,
         })
 
@@ -1071,6 +1084,9 @@ def api_analytics_compare(
         warnings.append("Межрегиональное сравнение: учитывайте различия муниципальных границ (в Краснодарском крае проведена реформа 5 округов).")
     if indicator in ("population_avg", "births", "deaths", "agriculture_output", "housing_commissioned"):
         warnings.append("Сравниваются абсолютные объёмные показатели. Для корректного сопоставления разномасштабных территорий дополнительно используйте относительные показатели (плотность населения, инвестиции на душу).")
+    is_nominal = any(s.get("is_nominal") for s in selected)
+    if is_nominal:
+        warnings.append("Денежный показатель представлен в номинальных ценах без учёта инфляции. Рост номинальных значений нельзя интерпретировать как реальный экономический рост без дефлятора.")
 
     all_years = sorted({int(y) for s in selected for y, v in s["series"].items() if v is not None})
     common_years = sorted(
@@ -1101,6 +1117,7 @@ def api_analytics_compare(
     return {
         "indicator": indicator,
         "indicator_label": selected[0]["label"],
+        "is_nominal": is_nominal,
         "unit": selected[0]["unit"],
         "selected_year": chosen_year,
         "available_years": all_years,

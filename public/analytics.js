@@ -6,6 +6,17 @@
     const DIFF_NEG = ['#fee2e2', '#fca5a5', '#ef4444', '#b91c1c'];
     const CARTO_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener noreferrer">CARTO</a>';
 
+    const INDICATOR_FALLBACK_NAMES = {
+        population_avg: 'Среднегодовая численность населения',
+        births: 'Число родившихся',
+        deaths: 'Число умерших',
+        investments_per_capita: 'Инвестиции в основной капитал на душу населения',
+        agriculture_output: 'Продукция сельского хозяйства',
+        housing_commissioned: 'Ввод жилья',
+        population_density: 'Плотность населения (расчётная)',
+        natural_growth: 'Естественный прирост (убыль) населения (расчётный)',
+    };
+
     let histData = null;
     let histYears = [];
     let histMap = null;
@@ -13,6 +24,7 @@
     let histGeoLayer = null;
     let histChart = null;
     let histSelectedOktmo = null;
+    let pendingInitialOktmo = null;
 
     let lcData = null;
     let lcMap = null;
@@ -23,10 +35,24 @@
     let cmpBarChart = null;
     let cmpLineChart = null;
     let compareLoaded = false;
-    let catalogLoaded = false;
 
     function escapeHtml(s) {
         return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function formatIndicatorName(key, meta) {
+        if (meta && typeof meta === 'object') {
+            if (meta.name && String(meta.name).trim()) return String(meta.name).trim();
+            if (meta.label && String(meta.label).trim()) return String(meta.label).trim();
+        }
+        return INDICATOR_FALLBACK_NAMES[key] || String(key || 'Показатель');
+    }
+
+    function isNominalIndicator(key, meta) {
+        if (meta && typeof meta === 'object' && typeof meta.is_nominal === 'boolean') {
+            return meta.is_nominal;
+        }
+        return key === 'investments_per_capita' || key === 'agriculture_output';
     }
 
     function currentTileStyle() {
@@ -53,7 +79,7 @@
 
     window.switchAnalyticsTab = function (tabId) {
         document.querySelectorAll('[data-an-tab]').forEach(b => b.classList.toggle('active', b.dataset.anTab === tabId));
-        ['tab-historical', 'tab-land-cover', 'tab-compare', 'tab-catalog'].forEach(id => {
+        ['tab-historical', 'tab-land-cover', 'tab-compare'].forEach(id => {
             const el = document.getElementById(id);
             if (el) el.style.display = id === tabId ? 'block' : 'none';
         });
@@ -63,7 +89,6 @@
             else if (lcMap) setTimeout(() => lcMap.invalidateSize(), 60);
         }
         if (tabId === 'tab-compare' && !compareLoaded) initCompareTab();
-        if (tabId === 'tab-catalog' && !catalogLoaded) loadCatalog();
     };
 
     function quantileBreaks(values, k = 5) {
@@ -119,19 +144,31 @@
         const srcEl = document.getElementById('hist-source-box');
         if (srcEl) {
             const meta = histData.metadata || {};
-            srcEl.textContent = `Источник: ${meta.attribution || 'Росстат'} · Версия: ${meta.dataset_version || '—'}`;
+            srcEl.innerHTML = [
+                `<div><strong>Источник:</strong> ${escapeHtml(meta.attribution || 'Росстат / БД ПМО')}</div>`,
+                `<div><strong>Лицензия:</strong> ${escapeHtml(meta.license || 'CC BY 4.0')} · <strong>Версия:</strong> ${escapeHtml(meta.dataset_version || '—')}</div>`,
+                meta.updated_at ? `<div><strong>Обновлено:</strong> ${escapeHtml(meta.updated_at)}</div>` : '',
+            ].join('');
         }
 
         const indSel = document.getElementById('hist-indicator');
         const inds = (histData.metadata && histData.metadata.indicators) || {};
         if (indSel) {
             const prev = indSel.value;
-            indSel.innerHTML = Object.entries(inds).map(([k, m]) =>
-                `<option value="${escapeHtml(k)}">${escapeHtml(m.label || k)} (${escapeHtml(m.unit || '')})</option>`
-            ).join('');
+            indSel.innerHTML = Object.entries(inds).map(([k, m]) => {
+                const label = formatIndicatorName(k, m);
+                const unitStr = m && m.unit ? ` (${m.unit})` : '';
+                return `<option value="${escapeHtml(k)}">${escapeHtml(label)}${escapeHtml(unitStr)}</option>`;
+            }).join('');
             if (prev && inds[prev]) indSel.value = prev;
         }
         onHistoricalIndicatorChange();
+
+        if (pendingInitialOktmo && (histData.territories || {})[pendingInitialOktmo]) {
+            histSelectedOktmo = pendingInitialOktmo;
+            pendingInitialOktmo = null;
+            renderHistoricalMap();
+        }
     }
     window.loadHistoricalRegion = loadHistoricalRegion;
 
@@ -196,7 +233,19 @@
         if (yLbl) yLbl.textContent = mode === 'diff' ? `${yrA} vs ${yrB}` : String(yrA);
 
         const indMeta = ((histData.metadata && histData.metadata.indicators) || {})[indKey] || {};
+        const indName = formatIndicatorName(indKey, indMeta);
         const unit = indMeta.unit || '';
+        const nominal = isNominalIndicator(indKey, indMeta);
+
+        const nomWarn = document.getElementById('hist-nominal-warning');
+        if (nomWarn) {
+            if (nominal) {
+                nomWarn.style.display = 'block';
+                nomWarn.textContent = `«${indName}» представлен в номинальных ценах без учёта инфляции. Рост номинальных значений нельзя интерпретировать как реальный экономический рост без дефлятора.`;
+            } else {
+                nomWarn.style.display = 'none';
+            }
+        }
 
         const vals = {};
         let missingCount = 0;
@@ -214,11 +263,12 @@
 
         const badgesEl = document.getElementById('hist-status-badges');
         if (badgesEl) {
+            const yrRange = `${histYears[0]}–${histYears[histYears.length - 1]}`;
             badgesEl.innerHTML = `
-                <span class="badge-chip primary">Доступный год: ${yrA}${mode === 'diff' ? ` (база ${yrB})` : ''}</span>
+                <span class="badge-chip primary">${escapeHtml(indName)} · ${yrA}${mode === 'diff' ? ` (база ${yrB})` : ''}</span>
+                <span class="badge-chip">Период: ${yrRange}</span>
                 <span class="badge-chip ${missingCount > 0 ? 'warn' : ''}">Отсутствующие данные (null): ${missingCount} МО</span>
                 <span class="badge-chip">Современные границы МО</span>
-                <span class="badge-chip">Источник: Росстат / БД ПМО</span>
             `;
         }
 
@@ -247,12 +297,13 @@
                 if (feat.properties.geometryError || !feat.properties.oktmo) {
                     return { fillColor: '#DC2626', weight: 2, dashArray: '4 4', color: '#991B1B', fillOpacity: 0.45 };
                 }
+                const isSel = histSelectedOktmo && feat.properties.oktmo === histSelectedOktmo;
                 const v = vals[feat.properties.oktmo];
                 return {
                     fillColor: pickColor(v, breaks, mode === 'diff'),
-                    weight: 1.2,
-                    color: '#475569',
-                    fillOpacity: 0.78,
+                    weight: isSel ? 2.6 : 1.2,
+                    color: isSel ? '#0F172A' : '#475569',
+                    fillOpacity: isSel ? 0.90 : 0.78,
                 };
             },
             onEachFeature: (feat, layer) => {
@@ -262,10 +313,10 @@
                     return;
                 }
                 const v = vals[ok];
-                layer.bindTooltip(`<strong>${escapeHtml(feat.properties.name)}</strong><br>${fmtNum(v, unit)}`, { sticky: true });
+                layer.bindTooltip(`<strong>${escapeHtml(feat.properties.name)}</strong><br>${escapeHtml(indName)}: ${fmtNum(v, unit)}`, { sticky: true });
                 layer.on('click', () => {
                     histSelectedOktmo = ok;
-                    selectHistoricalTerritory(ok, feat.properties.name, indKey, yrA, yrB, mode, unit);
+                    selectHistoricalTerritory(ok, feat.properties.name, indKey, yrA, yrB, mode, unit, indName);
                 });
             },
         }).addTo(histMap);
@@ -273,7 +324,7 @@
         if (histData.bounds) histMap.fitBounds(histData.bounds);
 
         if (histSelectedOktmo && (histData.territories || {})[histSelectedOktmo]) {
-            selectHistoricalTerritory(histSelectedOktmo, '', indKey, yrA, yrB, mode, unit);
+            selectHistoricalTerritory(histSelectedOktmo, '', indKey, yrA, yrB, mode, unit, indName);
         }
 
         const leg = document.getElementById('hist-legend');
@@ -301,7 +352,7 @@
     }
     window.renderHistoricalMap = renderHistoricalMap;
 
-    function selectHistoricalTerritory(oktmo, fallbackName, indKey, yrA, yrB, mode, unit) {
+    function selectHistoricalTerritory(oktmo, fallbackName, indKey, yrA, yrB, mode, unit, indName) {
         const t = (histData.territories || {})[oktmo];
         const titleEl = document.getElementById('hist-sel-title');
         const valEl = document.getElementById('hist-sel-val');
@@ -318,10 +369,10 @@
         if (mode === 'diff') {
             const diff = (vA !== null && vA !== undefined && vB !== null && vB !== undefined) ? (vA - vB) : null;
             if (valEl) valEl.textContent = diff !== null ? `${diff > 0 ? '+' : ''}${fmtNum(diff, unit)}` : 'Нет данных';
-            if (metaEl) metaEl.textContent = `${yrB} г.: ${fmtNum(vB, unit)} → ${yrA} г.: ${fmtNum(vA, unit)}`;
+            if (metaEl) metaEl.textContent = `${indName} · ${yrB} г.: ${fmtNum(vB, unit)} → ${yrA} г.: ${fmtNum(vA, unit)}`;
         } else {
             if (valEl) valEl.textContent = fmtNum(vA, unit);
-            if (metaEl) metaEl.textContent = `Год среза: ${yrA} · Площадь: ${fmtNum(t.area_km2, 'км²')}`;
+            if (metaEl) metaEl.textContent = `${indName} · Год среза: ${yrA} · Площадь: ${fmtNum(t.area_km2, 'км²')}`;
         }
 
         const yrs = histYears.map(String);
@@ -333,7 +384,7 @@
                 data: {
                     labels: yrs,
                     datasets: [{
-                        label: t.name,
+                        label: `${t.name} — ${indName}${unit ? ` (${unit})` : ''}`,
                         data: yrs.map(y => series[y] ?? null),
                         borderColor: '#2563EB',
                         backgroundColor: 'rgba(37,99,235,0.12)',
@@ -348,19 +399,6 @@
     }
 
     // ==================== 2. LAND COVER ====================
-    window.switchLandCoverMode = function (mode) {
-        const isMun = mode === 'municipal';
-        const mBtn = document.getElementById('lc-mode-a-btn');
-        const sBtn = document.getElementById('lc-mode-b-btn');
-        const mWrap = document.getElementById('lc-mode-municipal');
-        const sWrap = document.getElementById('lc-mode-spatial');
-        if (mBtn) mBtn.classList.toggle('active', isMun);
-        if (sBtn) sBtn.classList.toggle('active', !isMun);
-        if (mWrap) mWrap.style.display = isMun ? 'block' : 'none';
-        if (sWrap) sWrap.style.display = isMun ? 'none' : 'block';
-        if (isMun && lcMap) setTimeout(() => lcMap.invalidateSize(), 60);
-    };
-
     async function loadLandCoverRegion() {
         const rk = document.getElementById('lc-region')?.value || 'rostov';
         const warnEl = document.getElementById('lc-warning');
@@ -371,9 +409,18 @@
         }
         lcData = await res.json();
         const meta = lcData.metadata || {};
-        if (warnEl) warnEl.textContent = meta.methodology_warning || '';
+        if (warnEl) {
+            warnEl.textContent = meta.methodology_warning || '';
+        }
         const srcEl = document.getElementById('lc-source-box');
-        if (srcEl) srcEl.textContent = `${meta.attribution || ''} · Проекция расчёта площадей: ${meta.crs_area || ''}`;
+        if (srcEl) {
+            srcEl.innerHTML = [
+                `<div><strong>Источник:</strong> ${escapeHtml(meta.attribution || 'ESA WorldCover 10m')}</div>`,
+                `<div><strong>Лицензия:</strong> ${escapeHtml(meta.license || 'CC BY 4.0')} · <strong>Продукты:</strong> 2020 (v100), 2021 (v200)</div>`,
+                `<div><strong>Проекция площадей:</strong> ${escapeHtml(meta.crs_area || 'Albers Equal-Area')}</div>`,
+                `<div><strong>Важно:</strong> карта отражает долю выбранного класса в площади муниципалитета, а не исходные спутниковые пиксели 10 м.</div>`,
+            ].join('');
+        }
 
         const geomWarn = document.getElementById('lc-geom-warning');
         const issues = lcData.geometry_issues || [];
@@ -393,12 +440,6 @@
                 `<option value="${escapeHtml(cid)}" ${cid === '40' ? 'selected' : ''}>${escapeHtml(info.name)}</option>`
             ).join('');
         }
-        const rawPal = document.getElementById('lc-raw-palette');
-        if (rawPal && !rawPal.innerHTML) {
-            rawPal.innerHTML = Object.entries(classes).map(([cid, info]) =>
-                `<span class="legend-item"><span class="legend-swatch" style="background:${escapeHtml(info.color)}"></span>${escapeHtml(cid)}: ${escapeHtml(info.name)}</span>`
-            ).join('');
-        }
         renderLandCoverMap();
     }
     window.loadLandCoverRegion = loadLandCoverRegion;
@@ -407,6 +448,7 @@
         if (!lcData) return;
         const cid = document.getElementById('lc-class')?.value || '40';
         const yr = document.getElementById('lc-year')?.value || '2021';
+        const clsName = ((lcData.metadata && lcData.metadata.classes && lcData.metadata.classes[cid]) || {}).name || cid;
 
         const vals = {};
         for (const [ok, t] of Object.entries(lcData.territories || {})) {
@@ -451,7 +493,7 @@
                 }
                 const clsObj = ((((lcData.territories || {})[ok] || {}).years || {})[yr] || {}).classes?.[cid];
                 const areaTxt = clsObj ? ` · ${fmtNum(clsObj.area_km2, 'км²')}` : '';
-                layer.bindTooltip(`<strong>${escapeHtml(feat.properties.name)}</strong><br>${fmtNum(vals[ok], '%')}${areaTxt}`, { sticky: true });
+                layer.bindTooltip(`<strong>${escapeHtml(feat.properties.name)}</strong><br>${escapeHtml(clsName)}: ${fmtNum(vals[ok], '%')}${areaTxt}`, { sticky: true });
                 layer.on('click', () => selectLandCoverTerritory(ok, yr, cid));
             },
         }).addTo(lcMap);
@@ -459,7 +501,7 @@
         if (lcData.bounds) lcMap.fitBounds(lcData.bounds);
         const leg = document.getElementById('lc-legend');
         if (leg && breaks.length) {
-            const labels = [`≤ ${breaks[0]}%`, `≤ ${breaks[1]}%`, `≤ ${breaks[2]}%`, `≤ ${breaks[3]}%`, `> ${breaks[3]}%`];
+            const labels = [`≤ ${fmtNum(breaks[0])}%`, `≤ ${fmtNum(breaks[1])}%`, `≤ ${fmtNum(breaks[2])}%`, `≤ ${fmtNum(breaks[3])}%`, `> ${fmtNum(breaks[3])}%`];
             leg.innerHTML = labels.map((l, i) => `<span class="legend-item"><span class="legend-swatch" style="background:${PALETTE[i]}"></span>${l}</span>`).join('')
                 + `<span class="legend-item"><span class="legend-swatch" style="background:#94a3b8"></span>Нет данных</span>`;
         }
@@ -480,7 +522,7 @@
         if (titleEl) titleEl.textContent = `${t.name} (${yr} г.)`;
         if (metaEl) {
             metaEl.innerHTML = `Выбранный класс (<strong>${escapeHtml(selName)}</strong>): <strong>${fmtNum(selCls.share_pct, '%')}</strong> (${fmtNum(selCls.area_km2, 'км²')})<br>`
-                + `Общая площадь: ${fmtNum(t.area_km2, 'км²')} · Валидное покрытие: ${yObj.valid_coverage_pct ?? '—'}% · NoData: ${fmtNum(yObj.nodata_km2 ?? 0, 'км²')}`;
+                + `Общая площадь: ${fmtNum(t.area_km2, 'км²')} · Валидное покрытие: ${fmtNum(yObj.valid_coverage_pct, '%')} · NoData: ${fmtNum(yObj.nodata_km2 ?? 0, 'км²')}`;
         }
 
         const rows = Object.entries(yObj.classes || {})
@@ -490,7 +532,7 @@
 
         if (listEl) {
             listEl.innerHTML = rows.slice(0, 6).map(r =>
-                `<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;"><span><span class="legend-swatch" style="background:${escapeHtml(r.color)};margin-right:6px;"></span>${escapeHtml(r.name)}</span><strong>${r.share}% (${r.area} км²)</strong></div>`
+                `<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;"><span><span class="legend-swatch" style="background:${escapeHtml(r.color)};margin-right:6px;"></span>${escapeHtml(r.name)}</span><strong>${fmtNum(r.share, '%')} (${fmtNum(r.area, 'км²')})</strong></div>`
             ).join('');
         }
 
@@ -500,7 +542,7 @@
             lcChart = new Chart(ctx.getContext('2d'), {
                 type: 'doughnut',
                 data: {
-                    labels: rows.map(r => `${r.name} (${r.share}%)`),
+                    labels: rows.map(r => `${r.name} (${fmtNum(r.share, '%')})`),
                     datasets: [{ data: rows.map(r => r.area), backgroundColor: rows.map(r => r.color) }],
                 },
                 options: { responsive: true, maintainAspectRatio: false },
@@ -534,9 +576,11 @@
             const inds = (rRes.metadata && rRes.metadata.indicators) || {};
             const indSel = document.getElementById('cmp-indicator');
             if (indSel) {
-                indSel.innerHTML = Object.entries(inds).map(([k, m]) =>
-                    `<option value="${escapeHtml(k)}">${escapeHtml(m.label || k)} (${escapeHtml(m.unit || '')})</option>`
-                ).join('');
+                indSel.innerHTML = Object.entries(inds).map(([k, m]) => {
+                    const label = formatIndicatorName(k, m);
+                    const unitStr = m && m.unit ? ` (${m.unit})` : '';
+                    return `<option value="${escapeHtml(k)}">${escapeHtml(label)}${escapeHtml(unitStr)}</option>`;
+                }).join('');
             }
             await runComparison({ syncYears: true });
         } catch (err) {
@@ -588,6 +632,7 @@
                 wEl.innerHTML = warnings.map(w => `<div class="warn-banner">⚠️ ${escapeHtml(w)}</div>`).join('');
             }
 
+            const indLabel = formatIndicatorName(data.indicator || ind, { label: data.indicator_label });
             const tbody = document.getElementById('cmp-table-body');
             if (tbody) {
                 tbody.innerHTML = (data.territories || []).map((t, idx) => `
@@ -596,7 +641,7 @@
                         <td>${escapeHtml(t.region_title)}</td>
                         <td>${fmtNum(t.selected_year_value, data.unit)}</td>
                         <td>${t.abs_diff_vs_first !== null ? fmtNum(t.abs_diff_vs_first, data.unit) : '—'}</td>
-                        <td>${t.pct_diff_vs_first !== null ? `${t.pct_diff_vs_first}%` : '—'}</td>
+                        <td>${t.pct_diff_vs_first !== null ? `${Number(t.pct_diff_vs_first).toLocaleString('ru-RU')}%` : '—'}</td>
                         <td><a href="/${escapeHtml(t.region)}_quiz_map.html" target="_blank">Открыть карту →</a></td>
                     </tr>
                 `).join('');
@@ -610,7 +655,7 @@
                         type: 'bar',
                         data: {
                             labels: data.territories.map(t => t.name),
-                            datasets: [{ label: `${data.indicator_label} (${data.selected_year || '—'}, ${data.unit || ''})`, data: data.territories.map(t => t.selected_year_value), backgroundColor: ['#2563EB', '#059669', '#D97706'] }],
+                            datasets: [{ label: `${indLabel} (${data.selected_year || '—'}, ${data.unit || ''})`, data: data.territories.map(t => t.selected_year_value), backgroundColor: ['#2563EB', '#059669', '#D97706'] }],
                         },
                         options: { responsive: true, maintainAspectRatio: false },
                     });
@@ -645,36 +690,17 @@
     }
     window.runComparison = runComparison;
 
-    // ==================== 4. CATALOG ====================
-    async function loadCatalog() {
-        catalogLoaded = true;
-        const errEl = document.getElementById('cat-error');
-        try {
-            const res = await fetch('/api/analytics/catalog');
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const data = await res.json();
-            if (errEl) errEl.style.display = 'none';
-            const tbody = document.getElementById('cat-table-body');
-            if (!tbody) return;
-            tbody.innerHTML = (data.datasets || []).map(d => `
-                <tr>
-                    <td><strong>${escapeHtml(d.title)}</strong><div style="font-size:11.5px;color:var(--text-light);">${escapeHtml(d.product)}</div></td>
-                    <td><a href="${escapeHtml(d.source_url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(d.organization)}</a></td>
-                    <td>${escapeHtml(d.temporal_range)}</td>
-                    <td>${escapeHtml(d.coverage)}<div style="font-size:11.5px;color:var(--text-light);">${escapeHtml(d.spatial_resolution)}</div></td>
-                    <td>${escapeHtml(d.license)}<div style="font-size:11.5px;color:var(--text-light);">Версия: ${escapeHtml(d.version)} · ${escapeHtml(d.status)}</div></td>
-                    <td style="font-size:12px;">${escapeHtml(d.methodology)}<div style="color:#D97706;margin-top:4px;">${escapeHtml(d.limitations)}</div></td>
-                </tr>
-            `).join('');
-        } catch (err) {
-            if (errEl) {
-                errEl.style.display = 'block';
-                errEl.textContent = `Ошибка загрузки каталога: ${err.message}`;
-            }
-        }
-    }
-
     document.addEventListener('DOMContentLoaded', () => {
+        const params = new URLSearchParams(window.location.search);
+        const qRegion = (params.get('region') || '').trim().toLowerCase();
+        const qOktmo = (params.get('oktmo') || '').trim();
+        const regSel = document.getElementById('hist-region');
+        if (regSel && (qRegion === 'rostov' || qRegion === 'krasnodar')) {
+            regSel.value = qRegion;
+        }
+        if (/^\d{8}$/.test(qOktmo)) {
+            pendingInitialOktmo = qOktmo;
+        }
         loadHistoricalRegion();
     });
 })();

@@ -169,3 +169,45 @@ def test_ui_shared_theme_attribution_and_no_worldcover_diff():
     assert 'attributionControl: false' not in js
     assert 'attributionControl: true' in js
     assert 'attributionControl: false' not in idx_html
+
+
+def test_russian_indicator_names_and_nominal_warnings(anon_client):
+    js = (BASE_DIR / "public" / "analytics.js").read_text(encoding="utf-8")
+    assert "meta.name" in js and "formatIndicatorName" in js
+
+    for rk in ("rostov", "krasnodar"):
+        r = anon_client.get(f"/api/analytics/historical?region={rk}")
+        assert r.status_code == 200
+        inds = r.json()["metadata"]["indicators"]
+        for k, meta in inds.items():
+            assert meta.get("name"), f"{rk}:{k} missing Russian name"
+            assert meta.get("unit"), f"{rk}:{k} missing unit"
+
+    cmp_res = anon_client.get(
+        "/api/analytics/compare?items=rostov:60601000,krasnodar:03701000&indicator=investments_per_capita"
+    )
+    assert cmp_res.status_code == 200
+    body = cmp_res.json()
+    assert body["indicator_label"] != "investments_per_capita"
+    assert body["is_nominal"] is True
+    assert any("номинальных ценах" in w for w in body["warnings"])
+
+
+def test_simplified_analytics_tabs_no_mode_b_and_no_estimated_layers():
+    an_html = (BASE_DIR / "analytics.html").read_text(encoding="utf-8")
+    assert "tab-btn-catalog" not in an_html
+    assert "tab-catalog" not in an_html
+    assert "lc-mode-b-btn" not in an_html
+    assert "lc-mode-spatial" not in an_html
+
+    main_py = (BASE_DIR / "main.py").read_text(encoding="utf-8")
+    assert "KNOWN_POPULATION" not in main_py
+    assert "KNOWN_ECONOMY" not in main_py
+    assert "_estimate_metrics" not in main_py
+    assert "add_choropleth_layer" not in main_py
+    assert "add_economy_layer" not in main_py
+
+    quiz_js = (BASE_DIR / "quiz.js").read_text(encoding="utf-8")
+    assert "btn-chart-pop" not in quiz_js
+    assert "btn-chart-grp" not in quiz_js
+    assert "Исследовать показатели территории" in quiz_js
