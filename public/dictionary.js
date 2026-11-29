@@ -3,7 +3,6 @@
 
     const FAV_KEY = 'geoatlas_dict_favorites';
     const RECENT_KEY = 'geoatlas_dict_recent';
-    const THEME_KEY = 'geoatlas_theme';
 
     let dictData = { metadata: {}, categories: [], terms: [] };
     let termsBySlug = new Map();
@@ -56,19 +55,6 @@
         list.unshift(slug);
         try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 8))); } catch (e) {}
     }
-
-    function applyTheme(theme) {
-        const isDark = theme === 'dark';
-        document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
-        const btn = document.getElementById('dict-theme-btn');
-        if (btn) btn.textContent = isDark ? '☀️' : '🌙';
-        try { localStorage.setItem(THEME_KEY, isDark ? 'dark' : 'light'); } catch (e) {}
-    }
-
-    window.toggleDictTheme = function () {
-        const cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
-        applyTheme(cur === 'dark' ? 'light' : 'dark');
-    };
 
     function scoreTerm(term, rawQuery) {
         const q = normalizeText(rawQuery);
@@ -453,11 +439,6 @@
     }
 
     async function initDictionary() {
-        try {
-            const savedTheme = localStorage.getItem(THEME_KEY);
-            if (savedTheme === 'dark' || savedTheme === 'light') applyTheme(savedTheme);
-        } catch (e) {}
-
         try {
             const res = await fetch('/public/dictionary.json');
             dictData = await res.json();

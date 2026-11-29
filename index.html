@@ -9,6 +9,8 @@
     
     <!-- Переключатель темы (без мигания) -->
     <script src="/public/theme.js"></script>
+    <link rel="stylesheet" href="/public/nav.css">
+    <script src="/public/nav.js" defer></script>
 
     <!-- Шрифты Plus Jakarta Sans и JetBrains Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -3204,9 +3206,9 @@
                 padding: 20px 18px;
             }
             .brand-block {
-                gap: 10px;
-                width: 100%;
-                max-width: 100%;
+                gap: 8px;
+                width: auto;
+                max-width: calc(100% - 140px);
             }
             .brand-subtitle {
                 max-width: none;
@@ -3237,21 +3239,7 @@
                 letter-spacing: 2px !important;
             }
             .sfedu-logo-link img {
-                height: 46px;
-            }
-            .nav-inner {
-                flex-direction: column;
-                align-items: flex-start;
-            }
-            .nav-actions {
-                width: 100%;
-                display: flex;
-                flex-direction: column;
-                gap: 8px;
-            }
-            .nav-btn {
-                width: 100%;
-                justify-content: center;
+                height: 36px;
             }
             .footer-inner {
                 flex-direction: column;
@@ -4253,71 +4241,78 @@
     <header class="top-navbar">
         <div class="nav-inner">
             <div class="brand-block">
-                <a href="https://sfedu.ru/" target="_blank" rel="noopener noreferrer" class="brand-logo-wrap sfedu-logo-link" aria-label="Официальный сайт Южного федерального университета" title="Официальный сайт Южного федерального университета (откроется в новой вкладке)">
-                    <img src="/public/images/logo-sfedu-on-dark.png" alt="Логотип Южного федерального университета (ЮФУ)" class="logo-light-theme">
-                    <img src="/public/images/logo-sfedu-on-light.png" alt="Логотип Южного федерального университета (ЮФУ)" class="logo-dark-theme">
+                <a href="https://sfedu.ru/" target="_blank" rel="noopener noreferrer" class="brand-logo-wrap sfedu-logo-link" aria-label="Официальный сайт Южного федерального университета" title="Официальный сайт ЮФУ">
+                    <img src="/public/images/logo-sfedu-on-dark.png" alt="Логотип ЮФУ" class="logo-light-theme">
+                    <img src="/public/images/logo-sfedu-on-light.png" alt="Логотип ЮФУ" class="logo-dark-theme">
                 </a>
-                <a href="index.html" class="brand-text-link">
+                <a href="/" class="brand-text-link">
                     <div class="brand-title">
                         GeoAtlas
                         <span class="brand-tag">SFEDU GIS</span>
                     </div>
-                    <div class="brand-subtitle">Институт наук о Земле ЮФУ</div>
+                    <div class="brand-subtitle">ИНоЗ ЮФУ</div>
                 </a>
             </div>
 
-            <nav class="nav-center-block">
-                <a href="#hero-section" class="nav-flat-link" title="О комплексе GeoAtlas">
-                    <span class="nav-icon">🏢</span> <span>О комплексе</span>
-                </a>
-                <a href="#sandbox-section" class="nav-flat-link" title="Интерактивная песочница ЮФУ">
-                    <span class="nav-icon">🎮</span> <span>Песочница</span>
-                </a>
-                <a href="#features-bento" class="nav-flat-link" title="Возможности и режимы контроля">
-                    <span class="nav-icon">⚡</span> <span>Возможности</span>
-                </a>
-                <a href="#architecture-section" class="nav-flat-link" title="Стек ГЭК и академический контур">
-                    <span class="nav-icon">🛡️</span> <span>Стек ГЭК</span>
-                </a>
-                <a href="#regions-section" class="nav-flat-link" title="Каталог интерактивных карт регионов">
-                    <span class="nav-icon">🗺️</span> <span>Каталог карт</span>
-                </a>
-                <a href="/dictionary" class="nav-flat-link" title="Географический словарь терминов">
-                    <span class="nav-icon">📖</span> <span>Словарь</span>
-                </a>
-                <a href="/analytics" class="nav-flat-link" title="Исторические карты, земной покров и сравнение территорий">
-                    <span class="nav-icon">📊</span> <span>Аналитика</span>
-                </a>
+            <nav class="nav-center-block" aria-label="Основная навигация">
+                <a href="/" class="nav-flat-link active">🏠 Главная</a>
+                <a href="#regions-section" class="nav-flat-link">🗺️ Карты</a>
+                <a href="/dictionary" class="nav-flat-link">📖 Словарь</a>
+                <a href="/analytics" class="nav-flat-link">📊 Аналитика</a>
+                <div class="nav-more-wrap">
+                    <button type="button" id="ga-more-btn" class="nav-flat-link" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Ещё ▾</button>
+                    <div id="ga-more-menu" class="nav-more-menu" role="menu">
+                        <a href="#hero-section" class="nav-more-item" role="menuitem">🏢 О комплексе</a>
+                        <a href="#sandbox-section" class="nav-more-item" role="menuitem">🎮 Песочница</a>
+                        <a href="#features-bento" class="nav-more-item" role="menuitem">⚡ Возможности</a>
+                        <a href="#architecture-section" class="nav-more-item" role="menuitem">🛡️ Стек ГИС</a>
+                    </div>
+                </div>
             </nav>
-            
+
             <div class="nav-actions">
-                <button type="button" id="theme-toggle" onclick="toggleTheme()" 
-                        class="btn btn-secondary nav-btn" title="Переключить тему">
+                <button type="button" id="theme-toggle" onclick="toggleTheme()" class="btn btn-secondary nav-btn" title="Переключить тему">
                     <span id="theme-toggle-icon">🌙</span>
                 </button>
-                <a href="/dictionary" class="btn btn-secondary nav-btn mobile-dict-btn" title="Географический словарь">
-                    <span>📖 Словарь</span>
-                </a>
-                <a href="/analytics" class="btn btn-secondary nav-btn mobile-dict-btn" title="Аналитика территорий">
-                    <span>📊 Аналитика</span>
-                </a>
-                <button type="button" onclick="openDuelModal()" class="btn btn-secondary nav-btn duel-nav-btn" title="Мультиплеер 1 на 1 в реальном времени" style="border-color: #F59E0B; color: #F59E0B;">
-                    <span>⚔️ Дуэль 1 на 1</span>
+                <button type="button" onclick="openDuelModal()" class="btn btn-secondary nav-btn nav-duel-btn nav-desktop-secondary" title="Мультиплеер 1 на 1 в реальном времени">
+                    <span>⚔️ Дуэль</span>
                 </button>
-                <button type="button" onclick="window.open('/admin', '_blank')" class="btn btn-secondary nav-btn" title="Личный кабинет педагога и аналитика успеваемости">
+                <a href="/admin" target="_blank" rel="noopener noreferrer" class="btn btn-secondary nav-btn nav-desktop-secondary" title="Кабинет преподавателя">
                     <span>👨‍🏫 Кабинет</span>
+                </a>
+                <button type="button" id="auth-top-btn" onclick="openAuthModal()" class="btn btn-primary nav-btn" title="Авторизация студента">
+                    <span>🎓 Вход</span>
                 </button>
-                <button type="button" id="auth-top-btn" onclick="openAuthModal()" class="btn btn-primary nav-btn" title="Авторизация студента по корпоративной почте ЮФУ">
-                    <span>🎓 Вход для студентов</span>
-                </button>
-                <div id="student-profile-badge" class="student-badge" style="display: none; cursor: pointer;" onclick="openStudentProfileModal()" title="Личный кабинет и витрина достижений">
+                <div id="student-profile-badge" class="student-badge" style="display: none; cursor: pointer;" onclick="openStudentProfileModal()" title="Личный кабинет и достижения">
                     <div class="badge-avatar">🎓</div>
                     <div class="badge-info">
                         <span id="student-badge-name" class="badge-name">Студент</span>
                         <span id="student-badge-group" class="badge-group">Группа</span>
                     </div>
-                    <button onclick="event.stopPropagation(); logoutStudent()" class="badge-logout" title="Выйти из аккаунта">&times;</button>
+                    <button type="button" onclick="event.stopPropagation(); logoutStudent()" class="badge-logout" title="Выйти из аккаунта">&times;</button>
                 </div>
+                <button type="button" id="ga-mobile-toggle" class="nav-mobile-toggle" aria-expanded="false" aria-controls="ga-mobile-drawer" aria-label="Открыть меню навигации" onclick="toggleMobileNav(event)">☰</button>
+            </div>
+        </div>
+        <div id="ga-mobile-drawer" class="nav-mobile-drawer" aria-label="Мобильное меню">
+            <div class="nav-drawer-section-title">Основные разделы</div>
+            <div class="nav-drawer-grid">
+                <a href="/" class="nav-drawer-link active">🏠 Главная</a>
+                <a href="#regions-section" class="nav-drawer-link">🗺️ Карты</a>
+                <a href="/dictionary" class="nav-drawer-link">📖 Словарь</a>
+                <a href="/analytics" class="nav-drawer-link">📊 Аналитика</a>
+            </div>
+            <div class="nav-drawer-section-title">Ещё о комплексе</div>
+            <div class="nav-drawer-grid">
+                <a href="#hero-section" class="nav-drawer-link">🏢 О комплексе</a>
+                <a href="#sandbox-section" class="nav-drawer-link">🎮 Песочница</a>
+                <a href="#features-bento" class="nav-drawer-link">⚡ Возможности</a>
+                <a href="#architecture-section" class="nav-drawer-link">🛡️ Стек ГИС</a>
+            </div>
+            <div class="nav-drawer-section-title">Действия</div>
+            <div class="nav-drawer-grid">
+                <button type="button" class="nav-drawer-link" onclick="openDuelModal()">⚔️ Дуэль 1 на 1</button>
+                <a href="/admin" target="_blank" rel="noopener noreferrer" class="nav-drawer-link">👨‍🏫 Кабинет</a>
             </div>
         </div>
     </header>
@@ -5882,9 +5877,11 @@
                 document.title = `${brand.portal_title || 'GeoAtlas'} — ${brand.university_short || 'GIS'}`;
             }
 
-            // Логотип и подзаголовки шапки
+            // Логотип и подзаголовки шапки (сохраняем компактную подпись ИНоЗ ЮФУ)
             const subTitleEl = document.querySelector('.brand-subtitle');
-            if (subTitleEl && brand.sub_title) subTitleEl.textContent = brand.sub_title;
+            if (subTitleEl && brand.university_short && brand.university_short.length <= 28) {
+                subTitleEl.textContent = brand.university_short;
+            }
 
             const tagEl = document.querySelector('.brand-tag');
             if (tagEl && brand.brand_tag) tagEl.textContent = brand.brand_tag;

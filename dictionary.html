@@ -5,6 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Географический словарь — GeoAtlas ЮФУ</title>
     <link rel="icon" type="image/png" href="/public/images/logo-sfedu-on-dark.png">
+    <script src="/public/theme.js"></script>
+    <link rel="stylesheet" href="/public/nav.css">
+    <script src="/public/nav.js" defer></script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
@@ -54,59 +57,6 @@
         a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible {
             outline: 2px solid var(--primary);
             outline-offset: 2px;
-        }
-        .topbar {
-            position: sticky;
-            top: 0;
-            z-index: 50;
-            background: rgba(255, 255, 255, 0.9);
-            backdrop-filter: blur(12px);
-            border-bottom: 1px solid var(--border);
-        }
-        [data-theme="dark"] .topbar {
-            background: rgba(11, 17, 32, 0.9);
-        }
-        .topbar-inner {
-            max-width: 1240px;
-            margin: 0 auto;
-            padding: 12px 20px;
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 14px;
-            flex-wrap: wrap;
-        }
-        .brand {
-            display: flex;
-            align-items: center;
-            gap: 10px;
-            color: var(--text-main);
-            font-weight: 800;
-            font-size: 17px;
-        }
-        .brand img { width: 34px; height: 34px; border-radius: 8px; object-fit: contain; }
-        .brand .logo-dark-theme { display: none; }
-        [data-theme="dark"] .brand .logo-light-theme { display: none; }
-        [data-theme="dark"] .brand .logo-dark-theme { display: block; }
-        .brand-sub { font-size: 11px; color: var(--text-light); font-weight: 600; display: block; }
-        .nav-links {
-            display: flex;
-            align-items: center;
-            gap: 8px;
-            flex-wrap: wrap;
-        }
-        .nav-pill {
-            padding: 7px 13px;
-            border-radius: 10px;
-            font-size: 13.5px;
-            font-weight: 600;
-            color: var(--text-muted);
-            border: 1px solid transparent;
-            transition: background 0.15s, color 0.15s;
-        }
-        .nav-pill:hover, .nav-pill.active {
-            background: var(--primary-soft);
-            color: var(--primary);
         }
         .btn {
             display: inline-flex;
@@ -380,22 +330,60 @@
     </style>
 </head>
 <body>
-    <header class="topbar">
-        <div class="topbar-inner">
-            <a href="/" class="brand">
-                <img src="/public/images/logo-sfedu-on-dark.png" alt="Логотип ЮФУ" class="logo-light-theme">
-                <img src="/public/images/logo-sfedu-on-light.png" alt="Логотип ЮФУ" class="logo-dark-theme">
-                <span>
-                    GeoAtlas
-                    <span class="brand-sub">ЮФУ • Институт наук о Земле (ИНоЗ)</span>
-                </span>
-            </a>
-            <nav class="nav-links" aria-label="Основная навигация">
-                <a href="/" class="nav-pill">Главная</a>
-                <a href="/#regions-section" class="nav-pill">Каталог карт</a>
-                <a href="/dictionary" class="nav-pill active">📖 Словарь</a>
-                <button type="button" class="btn" id="dict-theme-btn" onclick="toggleDictTheme()" title="Переключить тему">🌙</button>
+    <header class="top-navbar">
+        <div class="nav-inner">
+            <div class="brand-block">
+                <a href="https://sfedu.ru/" target="_blank" rel="noopener noreferrer" class="brand-logo-wrap" aria-label="Официальный сайт ЮФУ">
+                    <img src="/public/images/logo-sfedu-on-dark.png" alt="Логотип ЮФУ" class="logo-light-theme">
+                    <img src="/public/images/logo-sfedu-on-light.png" alt="Логотип ЮФУ" class="logo-dark-theme">
+                </a>
+                <a href="/" class="brand-text-link">
+                    <div class="brand-title">GeoAtlas <span class="brand-tag">SFEDU GIS</span></div>
+                    <div class="brand-subtitle">ИНоЗ ЮФУ</div>
+                </a>
+            </div>
+            <nav class="nav-center-block" aria-label="Основная навигация">
+                <a href="/" class="nav-flat-link">🏠 Главная</a>
+                <a href="/#regions-section" class="nav-flat-link">🗺️ Карты</a>
+                <a href="/dictionary" class="nav-flat-link active">📖 Словарь</a>
+                <a href="/analytics" class="nav-flat-link">📊 Аналитика</a>
+                <div class="nav-more-wrap">
+                    <button type="button" id="ga-more-btn" class="nav-flat-link" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Ещё ▾</button>
+                    <div id="ga-more-menu" class="nav-more-menu" role="menu">
+                        <a href="/#hero-section" class="nav-more-item" role="menuitem">🏢 О комплексе</a>
+                        <a href="/#sandbox-section" class="nav-more-item" role="menuitem">🎮 Песочница</a>
+                        <a href="/#features-bento" class="nav-more-item" role="menuitem">⚡ Возможности</a>
+                        <a href="/#architecture-section" class="nav-more-item" role="menuitem">🛡️ Стек ГИС</a>
+                    </div>
+                </div>
             </nav>
+            <div class="nav-actions">
+                <button type="button" id="theme-toggle" onclick="toggleTheme()" class="btn nav-btn" title="Переключить тему">
+                    <span id="theme-toggle-icon">🌙</span>
+                </button>
+                <a href="/admin" class="btn nav-btn nav-desktop-secondary" title="Кабинет преподавателя">👨‍🏫 Кабинет</a>
+                <button type="button" id="ga-mobile-toggle" class="nav-mobile-toggle" aria-expanded="false" aria-controls="ga-mobile-drawer" aria-label="Открыть меню навигации" onclick="toggleMobileNav(event)">☰</button>
+            </div>
+        </div>
+        <div id="ga-mobile-drawer" class="nav-mobile-drawer" aria-label="Мобильное меню">
+            <div class="nav-drawer-section-title">Основные разделы</div>
+            <div class="nav-drawer-grid">
+                <a href="/" class="nav-drawer-link">🏠 Главная</a>
+                <a href="/#regions-section" class="nav-drawer-link">🗺️ Карты</a>
+                <a href="/dictionary" class="nav-drawer-link active">📖 Словарь</a>
+                <a href="/analytics" class="nav-drawer-link">📊 Аналитика</a>
+            </div>
+            <div class="nav-drawer-section-title">Ещё о комплексе</div>
+            <div class="nav-drawer-grid">
+                <a href="/#hero-section" class="nav-drawer-link">🏢 О комплексе</a>
+                <a href="/#sandbox-section" class="nav-drawer-link">🎮 Песочница</a>
+                <a href="/#features-bento" class="nav-drawer-link">⚡ Возможности</a>
+                <a href="/#architecture-section" class="nav-drawer-link">🛡️ Стек ГИС</a>
+            </div>
+            <div class="nav-drawer-section-title">Кабинет</div>
+            <div class="nav-drawer-grid">
+                <a href="/admin" class="nav-drawer-link">👨‍🏫 Кабинет преподавателя</a>
+            </div>
         </div>
     </header>
 

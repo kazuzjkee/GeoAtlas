@@ -7,12 +7,67 @@
     <meta name="theme-color" content="#0B1120" media="(prefers-color-scheme: dark)">
     <title>Панель преподавателя | Институт наук о Земле ЮФУ</title>
     <script src="/public/theme.js"></script>
+    <link rel="stylesheet" href="/public/nav.css">
+    <script src="/public/nav.js" defer></script>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎓</text></svg>">
     <link rel="stylesheet" href="/public/admin.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
-<body>
+<body style="padding-top:0;">
+
+<header class="top-navbar" style="margin-bottom:18px;">
+    <div class="nav-inner">
+        <div class="brand-block">
+            <a href="https://sfedu.ru/" target="_blank" rel="noopener noreferrer" class="brand-logo-wrap" aria-label="Официальный сайт ЮФУ">
+                <img src="/public/images/logo-sfedu-on-dark.png" alt="Логотип ЮФУ" class="logo-light-theme">
+                <img src="/public/images/logo-sfedu-on-light.png" alt="Логотип ЮФУ" class="logo-dark-theme">
+            </a>
+            <a href="/" class="brand-text-link">
+                <div class="brand-title">GeoAtlas <span class="brand-tag">SFEDU GIS</span></div>
+                <div class="brand-subtitle">ИНоЗ ЮФУ</div>
+            </a>
+        </div>
+        <nav class="nav-center-block" aria-label="Основная навигация">
+            <a href="/" class="nav-flat-link">🏠 Главная</a>
+            <a href="/#regions-section" class="nav-flat-link">🗺️ Карты</a>
+            <a href="/dictionary" class="nav-flat-link">📖 Словарь</a>
+            <a href="/analytics" class="nav-flat-link">📊 Аналитика</a>
+            <div class="nav-more-wrap">
+                <button type="button" id="ga-more-btn" class="nav-flat-link" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Ещё ▾</button>
+                <div id="ga-more-menu" class="nav-more-menu" role="menu">
+                    <a href="/#hero-section" class="nav-more-item" role="menuitem">🏢 О комплексе</a>
+                    <a href="/#sandbox-section" class="nav-more-item" role="menuitem">🎮 Песочница</a>
+                    <a href="/#features-bento" class="nav-more-item" role="menuitem">⚡ Возможности</a>
+                    <a href="/#architecture-section" class="nav-more-item" role="menuitem">🛡️ Стек ГИС</a>
+                </div>
+            </div>
+        </nav>
+        <div class="nav-actions">
+            <button type="button" id="theme-toggle" onclick="toggleTheme()" class="btn btn-glass nav-btn" title="Переключить тему">
+                <span id="theme-toggle-icon">🌙</span>
+            </button>
+            <a href="/admin" class="btn btn-primary nav-btn nav-desktop-secondary">👨‍🏫 Кабинет</a>
+            <button type="button" id="ga-mobile-toggle" class="nav-mobile-toggle" aria-expanded="false" aria-controls="ga-mobile-drawer" aria-label="Открыть меню навигации" onclick="toggleMobileNav(event)">☰</button>
+        </div>
+    </div>
+    <div id="ga-mobile-drawer" class="nav-mobile-drawer" aria-label="Мобильное меню">
+        <div class="nav-drawer-section-title">Основные разделы</div>
+        <div class="nav-drawer-grid">
+            <a href="/" class="nav-drawer-link">🏠 Главная</a>
+            <a href="/#regions-section" class="nav-drawer-link">🗺️ Карты</a>
+            <a href="/dictionary" class="nav-drawer-link">📖 Словарь</a>
+            <a href="/analytics" class="nav-drawer-link">📊 Аналитика</a>
+        </div>
+        <div class="nav-drawer-section-title">Ещё о комплексе</div>
+        <div class="nav-drawer-grid">
+            <a href="/#hero-section" class="nav-drawer-link">🏢 О комплексе</a>
+            <a href="/#sandbox-section" class="nav-drawer-link">🎮 Песочница</a>
+            <a href="/#features-bento" class="nav-drawer-link">⚡ Возможности</a>
+            <a href="/#architecture-section" class="nav-drawer-link">🛡️ Стек ГИС</a>
+        </div>
+    </div>
+</header>
 
 <div class="container">
     <!-- Header -->
@@ -35,10 +90,6 @@
             <span class="badge badge-blue" id="teacher-id-badge" style="font-size: 0.75rem; margin-left: 6px;">SaaS Tenant</span>
         </div>
         <div class="header-actions">
-            <button type="button" id="theme-toggle" onclick="toggleTheme()" 
-                    class="btn btn-glass" title="Переключить тему">
-                <span id="theme-toggle-icon">🌙</span>
-            </button>
             <a href="/" class="btn btn-glass" title="Вернуться к интерактивному атласу">
                 <span>←</span> <span>На карту атласа</span>
             </a>
