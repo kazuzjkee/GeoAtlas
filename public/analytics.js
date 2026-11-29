@@ -1,18 +1,22 @@
 (function () {
     'use strict';
 
-    const THEME_KEY = 'geoatlas_theme';
     const PALETTE = ['#dbeafe', '#93c5fd', '#3b82f6', '#1d4ed8', '#1e3a8a'];
     const DIFF_POS = ['#d1fae5', '#6ee7b7', '#10b981', '#047857'];
     const DIFF_NEG = ['#fee2e2', '#fca5a5', '#ef4444', '#b91c1c'];
+    const CARTO_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener noreferrer">CARTO</a>';
 
     let histData = null;
+    let histYears = [];
     let histMap = null;
+    let histTileLayer = null;
     let histGeoLayer = null;
     let histChart = null;
+    let histSelectedOktmo = null;
 
     let lcData = null;
     let lcMap = null;
+    let lcTileLayer = null;
     let lcGeoLayer = null;
     let lcChart = null;
 
@@ -25,17 +29,26 @@
         return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
-    function applyTheme(t) {
-        const dark = t === 'dark';
-        document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
-        const btn = document.getElementById('an-theme-btn');
-        if (btn) btn.textContent = dark ? '☀️' : '🌙';
-        try { localStorage.setItem(THEME_KEY, dark ? 'dark' : 'light'); } catch (e) {}
+    function currentTileStyle() {
+        return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark_all' : 'light_all';
     }
 
-    window.toggleAnalyticsTheme = function () {
-        const cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
-        applyTheme(cur === 'dark' ? 'light' : 'dark');
+    function updateMapTileThemes(theme) {
+        const style = theme === 'dark' ? 'dark_all' : 'light_all';
+        [histTileLayer, lcTileLayer].forEach(layer => {
+            if (layer && typeof layer.setUrl === 'function') {
+                layer.setUrl(`/tiles/carto/${style}/{z}/{x}/{y}.png`);
+            }
+        });
+    }
+
+    window.addEventListener('geoatlas:theme-change', (e) => {
+        updateMapTileThemes((e.detail && e.detail.theme) || 'light');
+    });
+
+    window.toggleMobileParams = function (panelId) {
+        const el = document.getElementById(panelId);
+        if (el) el.classList.toggle('collapsed-mobile');
     };
 
     window.switchAnalyticsTab = function (tabId) {
@@ -88,6 +101,18 @@
         const res = await fetch(`/api/analytics/historical?region=${encodeURIComponent(rk)}`);
         if (!res.ok) return;
         histData = await res.json();
+        histSelectedOktmo = null;
+
+        const geomWarn = document.getElementById('hist-geom-warning');
+        const issues = histData.geometry_issues || [];
+        if (geomWarn) {
+            if (issues.length) {
+                geomWarn.style.display = 'block';
+                geomWarn.textContent = `Обнаружены расхождения геометрии и паспортов (${issues.length}): ${issues.map(i => i.name).join(', ')}.`;
+            } else {
+                geomWarn.style.display = 'none';
+            }
+        }
 
         const noteEl = document.getElementById('hist-method-note');
         if (noteEl) noteEl.textContent = histData.methodology_note || '';
@@ -113,39 +138,59 @@
     function onHistoricalIndicatorChange() {
         if (!histData) return;
         const indKey = document.getElementById('hist-indicator')?.value || 'population_avg';
-        const years = (histData.years_by_indicator && histData.years_by_indicator[indKey]) || [];
-        const slider = document.getElementById('hist-year-slider');
+        histYears = (histData.years_by_indicator && histData.years_by_indicator[indKey]) || [];
+
+        const slider = document.getElementById('hist-year-idx');
         const yearBSel = document.getElementById('hist-year-b');
-        if (slider && years.length) {
-            slider.min = years[0];
-            slider.max = years[years.length - 1];
-            slider.value = years[years.length - 1];
+        if (slider) {
+            slider.min = '0';
+            slider.max = String(Math.max(0, histYears.length - 1));
+            slider.value = String(Math.max(0, histYears.length - 1));
+            slider.disabled = histYears.length <= 1;
         }
         if (yearBSel) {
-            yearBSel.innerHTML = years.map(y => `<option value="${y}">${y}</option>`).join('');
-            if (years.length > 1) yearBSel.value = String(years[0]);
+            yearBSel.innerHTML = histYears.map(y => `<option value="${y}">${y}</option>`).join('');
+            if (histYears.length > 1) yearBSel.value = String(histYears[0]);
         }
+        renderHistoricalYearPills();
         renderHistoricalMap();
     }
     window.onHistoricalIndicatorChange = onHistoricalIndicatorChange;
 
+    function renderHistoricalYearPills() {
+        const pillsEl = document.getElementById('hist-year-pills');
+        const slider = document.getElementById('hist-year-idx');
+        if (!pillsEl || !histYears.length) return;
+        const curIdx = Number(slider ? slider.value : histYears.length - 1);
+        pillsEl.innerHTML = histYears.map((y, idx) =>
+            `<button type="button" class="year-pill ${idx === curIdx ? 'active' : ''}" onclick="selectHistoricalYearIndex(${idx})">${y}</button>`
+        ).join('');
+    }
+
+    window.selectHistoricalYearIndex = function (idx) {
+        const slider = document.getElementById('hist-year-idx');
+        if (slider) slider.value = String(idx);
+        renderHistoricalYearPills();
+        renderHistoricalMap();
+    };
+
+    window.onHistoricalSliderInput = function () {
+        renderHistoricalYearPills();
+        renderHistoricalMap();
+    };
+
     function renderHistoricalMap() {
-        if (!histData) return;
+        if (!histData || !histYears.length) return;
         const indKey = document.getElementById('hist-indicator')?.value || 'population_avg';
         const mode = document.getElementById('hist-mode')?.value || 'single';
-        const slider = document.getElementById('hist-year-slider');
+        const slider = document.getElementById('hist-year-idx');
         const yearBWrap = document.getElementById('hist-year-b-wrap');
         const yearBSel = document.getElementById('hist-year-b');
-        const validYears = new Set((histData.years_by_indicator && histData.years_by_indicator[indKey]) || []);
 
-        let yrA = Number(slider ? slider.value : 2024);
-        // Snap to nearest available confirmed year if an intermediate year has no data
-        if (!validYears.has(yrA) && validYears.size > 0) {
-            const arr = Array.from(validYears);
-            yrA = arr.reduce((a, b) => Math.abs(b - yrA) < Math.abs(a - yrA) ? b : a, arr[0]);
-            if (slider) slider.value = String(yrA);
-        }
-        const yrB = Number(yearBSel ? yearBSel.value : yrA);
+        const idxA = Math.min(Math.max(0, Number(slider ? slider.value : histYears.length - 1)), histYears.length - 1);
+        const yrA = histYears[idxA];
+        const yrB = Number(yearBSel && histYears.includes(Number(yearBSel.value)) ? yearBSel.value : histYears[0]);
+
         if (yearBWrap) yearBWrap.style.display = mode === 'diff' ? 'flex' : 'none';
         const yLbl = document.getElementById('hist-year-label');
         if (yLbl) yLbl.textContent = mode === 'diff' ? `${yrA} vs ${yrB}` : String(yrA);
@@ -154,6 +199,7 @@
         const unit = indMeta.unit || '';
 
         const vals = {};
+        let missingCount = 0;
         for (const [ok, t] of Object.entries(histData.territories || {})) {
             const s = ((t.indicators || {})[indKey] || {}).series || {};
             const vA = s[String(yrA)];
@@ -163,6 +209,17 @@
             } else {
                 vals[ok] = (vA !== null && vA !== undefined) ? vA : null;
             }
+            if (vals[ok] === null) missingCount++;
+        }
+
+        const badgesEl = document.getElementById('hist-status-badges');
+        if (badgesEl) {
+            badgesEl.innerHTML = `
+                <span class="badge-chip primary">Доступный год: ${yrA}${mode === 'diff' ? ` (база ${yrB})` : ''}</span>
+                <span class="badge-chip ${missingCount > 0 ? 'warn' : ''}">Отсутствующие данные (null): ${missingCount} МО</span>
+                <span class="badge-chip">Современные границы МО</span>
+                <span class="badge-chip">Источник: Росстат / БД ПМО</span>
+            `;
         }
 
         const numList = Object.values(vals).filter(v => v !== null);
@@ -171,19 +228,25 @@
             : quantileBreaks(numList, 5);
 
         if (!histMap) {
-            histMap = L.map('hist-map', { attributionControl: false });
-            L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { maxZoom: 14 }).addTo(histMap);
+            histMap = L.map('hist-map', { attributionControl: true });
+            histTileLayer = L.tileLayer(`/tiles/carto/${currentTileStyle()}/{z}/{x}/{y}.png`, {
+                maxZoom: 14,
+                attribution: CARTO_ATTR,
+            }).addTo(histMap);
         }
         if (histGeoLayer) histMap.removeLayer(histGeoLayer);
 
         const gjFeatures = (histData.features || []).map(f => ({
             type: 'Feature',
-            properties: { oktmo: f.oktmo, name: f.name },
+            properties: { oktmo: f.oktmo, name: f.name, geometryError: Boolean(f.geometry_error) },
             geometry: f.geojson,
         }));
 
         histGeoLayer = L.geoJSON({ type: 'FeatureCollection', features: gjFeatures }, {
             style: (feat) => {
+                if (feat.properties.geometryError || !feat.properties.oktmo) {
+                    return { fillColor: '#DC2626', weight: 2, dashArray: '4 4', color: '#991B1B', fillOpacity: 0.45 };
+                }
                 const v = vals[feat.properties.oktmo];
                 return {
                     fillColor: pickColor(v, breaks, mode === 'diff'),
@@ -194,13 +257,24 @@
             },
             onEachFeature: (feat, layer) => {
                 const ok = feat.properties.oktmo;
+                if (feat.properties.geometryError || !ok) {
+                    layer.bindTooltip(`<strong>${escapeHtml(feat.properties.name)}</strong><br>Ошибка сопоставления геометрии и ОКТМО`, { sticky: true });
+                    return;
+                }
                 const v = vals[ok];
                 layer.bindTooltip(`<strong>${escapeHtml(feat.properties.name)}</strong><br>${fmtNum(v, unit)}`, { sticky: true });
-                layer.on('click', () => selectHistoricalTerritory(ok, feat.properties.name, indKey, yrA, yrB, mode, unit));
+                layer.on('click', () => {
+                    histSelectedOktmo = ok;
+                    selectHistoricalTerritory(ok, feat.properties.name, indKey, yrA, yrB, mode, unit);
+                });
             },
         }).addTo(histMap);
 
         if (histData.bounds) histMap.fitBounds(histData.bounds);
+
+        if (histSelectedOktmo && (histData.territories || {})[histSelectedOktmo]) {
+            selectHistoricalTerritory(histSelectedOktmo, '', indKey, yrA, yrB, mode, unit);
+        }
 
         const leg = document.getElementById('hist-legend');
         if (leg) {
@@ -209,7 +283,7 @@
                     <span class="legend-item"><span class="legend-swatch" style="background:${DIFF_NEG[3]}"></span>Снижение</span>
                     <span class="legend-item"><span class="legend-swatch" style="background:#e2e8f0"></span>Без изменений</span>
                     <span class="legend-item"><span class="legend-swatch" style="background:${DIFF_POS[3]}"></span>Рост</span>
-                    <span class="legend-item"><span class="legend-swatch" style="background:#94a3b8"></span>Нет данных</span>
+                    <span class="legend-item"><span class="legend-swatch" style="background:#94a3b8"></span>Нет данных (null)</span>
                 `;
             } else {
                 const labels = breaks.length ? [
@@ -221,7 +295,7 @@
                 ] : [];
                 leg.innerHTML = labels.map((l, i) =>
                     `<span class="legend-item"><span class="legend-swatch" style="background:${PALETTE[i]}"></span>${escapeHtml(l)}</span>`
-                ).join('') + `<span class="legend-item"><span class="legend-swatch" style="background:#94a3b8"></span>Нет данных</span>`;
+                ).join('') + `<span class="legend-item"><span class="legend-swatch" style="background:#94a3b8"></span>Нет данных (null)</span>`;
             }
         }
     }
@@ -247,10 +321,10 @@
             if (metaEl) metaEl.textContent = `${yrB} г.: ${fmtNum(vB, unit)} → ${yrA} г.: ${fmtNum(vA, unit)}`;
         } else {
             if (valEl) valEl.textContent = fmtNum(vA, unit);
-            if (metaEl) metaEl.textContent = `Год: ${yrA} · Площадь: ${fmtNum(t.area_km2, 'км²')}`;
+            if (metaEl) metaEl.textContent = `Год среза: ${yrA} · Площадь: ${fmtNum(t.area_km2, 'км²')}`;
         }
 
-        const yrs = Object.keys(series).sort();
+        const yrs = histYears.map(String);
         const ctx = document.getElementById('hist-chart');
         if (ctx && typeof Chart !== 'undefined') {
             if (histChart) histChart.destroy();
@@ -260,7 +334,7 @@
                     labels: yrs,
                     datasets: [{
                         label: t.name,
-                        data: yrs.map(y => series[y]),
+                        data: yrs.map(y => series[y] ?? null),
                         borderColor: '#2563EB',
                         backgroundColor: 'rgba(37,99,235,0.12)',
                         fill: true,
@@ -274,6 +348,19 @@
     }
 
     // ==================== 2. LAND COVER ====================
+    window.switchLandCoverMode = function (mode) {
+        const isMun = mode === 'municipal';
+        const mBtn = document.getElementById('lc-mode-a-btn');
+        const sBtn = document.getElementById('lc-mode-b-btn');
+        const mWrap = document.getElementById('lc-mode-municipal');
+        const sWrap = document.getElementById('lc-mode-spatial');
+        if (mBtn) mBtn.classList.toggle('active', isMun);
+        if (sBtn) sBtn.classList.toggle('active', !isMun);
+        if (mWrap) mWrap.style.display = isMun ? 'block' : 'none';
+        if (sWrap) sWrap.style.display = isMun ? 'none' : 'block';
+        if (isMun && lcMap) setTimeout(() => lcMap.invalidateSize(), 60);
+    };
+
     async function loadLandCoverRegion() {
         const rk = document.getElementById('lc-region')?.value || 'rostov';
         const warnEl = document.getElementById('lc-warning');
@@ -288,11 +375,28 @@
         const srcEl = document.getElementById('lc-source-box');
         if (srcEl) srcEl.textContent = `${meta.attribution || ''} · Проекция расчёта площадей: ${meta.crs_area || ''}`;
 
+        const geomWarn = document.getElementById('lc-geom-warning');
+        const issues = lcData.geometry_issues || [];
+        if (geomWarn) {
+            if (issues.length) {
+                geomWarn.style.display = 'block';
+                geomWarn.textContent = `Расхождения геометрии (${issues.length}): ${issues.map(i => i.name).join(', ')}.`;
+            } else {
+                geomWarn.style.display = 'none';
+            }
+        }
+
         const clsSel = document.getElementById('lc-class');
         const classes = meta.classes || {};
         if (clsSel && !clsSel.options.length) {
             clsSel.innerHTML = Object.entries(classes).map(([cid, info]) =>
                 `<option value="${escapeHtml(cid)}" ${cid === '40' ? 'selected' : ''}>${escapeHtml(info.name)}</option>`
+            ).join('');
+        }
+        const rawPal = document.getElementById('lc-raw-palette');
+        if (rawPal && !rawPal.innerHTML) {
+            rawPal.innerHTML = Object.entries(classes).map(([cid, info]) =>
+                `<span class="legend-item"><span class="legend-swatch" style="background:${escapeHtml(info.color)}"></span>${escapeHtml(cid)}: ${escapeHtml(info.name)}</span>`
             ).join('');
         }
         renderLandCoverMap();
@@ -303,75 +407,92 @@
         if (!lcData) return;
         const cid = document.getElementById('lc-class')?.value || '40';
         const yr = document.getElementById('lc-year')?.value || '2021';
-        const isDiff = yr === 'diff';
 
         const vals = {};
         for (const [ok, t] of Object.entries(lcData.territories || {})) {
-            if (isDiff) {
-                const ch = ((t.changes_2020_2021 || {})[cid] || {}).share_diff_pp;
-                vals[ok] = ch !== undefined ? ch : null;
-            } else {
-                const sh = ((((t.years || {})[yr] || {}).classes || {})[cid] || {}).share_pct;
-                vals[ok] = sh !== undefined ? sh : null;
-            }
+            const sh = ((((t.years || {})[yr] || {}).classes || {})[cid] || {}).share_pct;
+            vals[ok] = sh !== undefined ? sh : null;
         }
         const numList = Object.values(vals).filter(v => v !== null);
-        const breaks = isDiff ? [-0.5, 0.5] : quantileBreaks(numList, 5);
+        const breaks = quantileBreaks(numList, 5);
 
         if (!lcMap) {
-            lcMap = L.map('lc-map', { attributionControl: false });
-            L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', { maxZoom: 14 }).addTo(lcMap);
+            lcMap = L.map('lc-map', { attributionControl: true });
+            lcTileLayer = L.tileLayer(`/tiles/carto/${currentTileStyle()}/{z}/{x}/{y}.png`, {
+                maxZoom: 14,
+                attribution: CARTO_ATTR,
+            }).addTo(lcMap);
         }
         if (lcGeoLayer) lcMap.removeLayer(lcGeoLayer);
 
         const gjFeatures = (lcData.features || []).map(f => ({
             type: 'Feature',
-            properties: { oktmo: f.oktmo, name: f.name },
+            properties: { oktmo: f.oktmo, name: f.name, geometryError: Boolean(f.geometry_error) },
             geometry: f.geojson,
         }));
 
         lcGeoLayer = L.geoJSON({ type: 'FeatureCollection', features: gjFeatures }, {
-            style: (feat) => ({
-                fillColor: pickColor(vals[feat.properties.oktmo], breaks, isDiff),
-                weight: 1.2,
-                color: '#475569',
-                fillOpacity: 0.78,
-            }),
+            style: (feat) => {
+                if (feat.properties.geometryError || !feat.properties.oktmo) {
+                    return { fillColor: '#DC2626', weight: 2, dashArray: '4 4', color: '#991B1B', fillOpacity: 0.45 };
+                }
+                return {
+                    fillColor: pickColor(vals[feat.properties.oktmo], breaks, false),
+                    weight: 1.2,
+                    color: '#475569',
+                    fillOpacity: 0.78,
+                };
+            },
             onEachFeature: (feat, layer) => {
                 const ok = feat.properties.oktmo;
-                const v = vals[ok];
-                const unit = isDiff ? 'п.п.' : '%';
-                layer.bindTooltip(`<strong>${escapeHtml(feat.properties.name)}</strong><br>${fmtNum(v, unit)}`, { sticky: true });
-                layer.on('click', () => selectLandCoverTerritory(ok, yr));
+                if (feat.properties.geometryError || !ok) {
+                    layer.bindTooltip(`<strong>${escapeHtml(feat.properties.name)}</strong><br>Ошибка сопоставления геометрии`, { sticky: true });
+                    return;
+                }
+                const clsObj = ((((lcData.territories || {})[ok] || {}).years || {})[yr] || {}).classes?.[cid];
+                const areaTxt = clsObj ? ` · ${fmtNum(clsObj.area_km2, 'км²')}` : '';
+                layer.bindTooltip(`<strong>${escapeHtml(feat.properties.name)}</strong><br>${fmtNum(vals[ok], '%')}${areaTxt}`, { sticky: true });
+                layer.on('click', () => selectLandCoverTerritory(ok, yr, cid));
             },
         }).addTo(lcMap);
 
         if (lcData.bounds) lcMap.fitBounds(lcData.bounds);
         const leg = document.getElementById('lc-legend');
-        if (leg && !isDiff && breaks.length) {
+        if (leg && breaks.length) {
             const labels = [`≤ ${breaks[0]}%`, `≤ ${breaks[1]}%`, `≤ ${breaks[2]}%`, `≤ ${breaks[3]}%`, `> ${breaks[3]}%`];
-            leg.innerHTML = labels.map((l, i) => `<span class="legend-item"><span class="legend-swatch" style="background:${PALETTE[i]}"></span>${l}</span>`).join('');
-        } else if (leg && isDiff) {
-            leg.innerHTML = `<span class="legend-item"><span class="legend-swatch" style="background:${DIFF_NEG[3]}"></span>Снижение доли</span><span class="legend-item"><span class="legend-swatch" style="background:${DIFF_POS[3]}"></span>Рост доли</span>`;
+            leg.innerHTML = labels.map((l, i) => `<span class="legend-item"><span class="legend-swatch" style="background:${PALETTE[i]}"></span>${l}</span>`).join('')
+                + `<span class="legend-item"><span class="legend-swatch" style="background:#94a3b8"></span>Нет данных</span>`;
         }
     }
     window.renderLandCoverMap = renderLandCoverMap;
 
-    function selectLandCoverTerritory(oktmo, yr) {
+    function selectLandCoverTerritory(oktmo, yr, selectedCid) {
         const t = (lcData.territories || {})[oktmo];
         if (!t) return;
-        const activeYr = yr === 'diff' ? '2021' : yr;
-        const yObj = (t.years || {})[activeYr] || {};
+        const yObj = (t.years || {})[yr] || {};
+        const clsMeta = (lcData.metadata && lcData.metadata.classes) || {};
+        const selCls = (yObj.classes || {})[selectedCid] || {};
+        const selName = (clsMeta[selectedCid] || {}).name || selectedCid;
+
         const titleEl = document.getElementById('lc-sel-title');
         const metaEl = document.getElementById('lc-sel-meta');
-        if (titleEl) titleEl.textContent = `${t.name} (${activeYr} г.)`;
-        if (metaEl) metaEl.textContent = `Площадь: ${t.area_km2} км² · Валидное покрытие: ${yObj.valid_coverage_pct ?? '—'}% · NoData: ${yObj.nodata_km2 ?? 0} км²`;
+        const listEl = document.getElementById('lc-sel-classes');
+        if (titleEl) titleEl.textContent = `${t.name} (${yr} г.)`;
+        if (metaEl) {
+            metaEl.innerHTML = `Выбранный класс (<strong>${escapeHtml(selName)}</strong>): <strong>${fmtNum(selCls.share_pct, '%')}</strong> (${fmtNum(selCls.area_km2, 'км²')})<br>`
+                + `Общая площадь: ${fmtNum(t.area_km2, 'км²')} · Валидное покрытие: ${yObj.valid_coverage_pct ?? '—'}% · NoData: ${fmtNum(yObj.nodata_km2 ?? 0, 'км²')}`;
+        }
 
-        const clsMeta = (lcData.metadata && lcData.metadata.classes) || {};
         const rows = Object.entries(yObj.classes || {})
             .map(([cid, d]) => ({ name: (clsMeta[cid] || {}).name || cid, color: (clsMeta[cid] || {}).color || '#64748b', share: d.share_pct, area: d.area_km2 }))
             .filter(x => x.share > 0.1)
             .sort((a, b) => b.share - a.share);
+
+        if (listEl) {
+            listEl.innerHTML = rows.slice(0, 6).map(r =>
+                `<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;"><span><span class="legend-swatch" style="background:${escapeHtml(r.color)};margin-right:6px;"></span>${escapeHtml(r.name)}</span><strong>${r.share}% (${r.area} км²)</strong></div>`
+            ).join('');
+        }
 
         const ctx = document.getElementById('lc-chart');
         if (ctx && typeof Chart !== 'undefined') {
@@ -390,106 +511,135 @@
     // ==================== 3. TERRITORY COMPARISON ====================
     async function initCompareTab() {
         compareLoaded = true;
-        const [rRes, kRes] = await Promise.all([
-            fetch('/api/analytics/historical?region=rostov').then(r => r.json()),
-            fetch('/api/analytics/historical?region=krasnodar').then(r => r.json()),
-        ]);
-        const options = [];
-        for (const [ok, t] of Object.entries(rRes.territories || {})) {
-            options.push({ val: `rostov:${ok}`, label: `Ростовская обл. — ${t.name}` });
-        }
-        for (const [ok, t] of Object.entries(kRes.territories || {})) {
-            options.push({ val: `krasnodar:${ok}`, label: `Краснодарский край — ${t.name}` });
-        }
-        options.sort((a, b) => a.label.localeCompare(b.label, 'ru'));
+        const errEl = document.getElementById('cmp-error');
+        try {
+            const [rRes, kRes] = await Promise.all([
+                fetch('/api/analytics/historical?region=rostov').then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }),
+                fetch('/api/analytics/historical?region=krasnodar').then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }),
+            ]);
+            const options = [];
+            for (const [ok, t] of Object.entries(rRes.territories || {})) options.push({ val: `rostov:${ok}`, label: `Ростовская обл. — ${t.name}` });
+            for (const [ok, t] of Object.entries(kRes.territories || {})) options.push({ val: `krasnodar:${ok}`, label: `Краснодарский край — ${t.name}` });
+            options.sort((a, b) => a.label.localeCompare(b.label, 'ru'));
 
-        ['cmp-t1', 'cmp-t2', 'cmp-t3'].forEach((id, idx) => {
-            const sel = document.getElementById(id);
-            if (!sel) return;
-            const prefix = idx === 2 ? '<option value="">— Не выбрана —</option>' : '';
-            sel.innerHTML = prefix + options.map(o => `<option value="${escapeHtml(o.val)}">${escapeHtml(o.label)}</option>`).join('');
-            if (idx === 0 && options.length > 0) sel.value = 'rostov:60601000';
-            if (idx === 1 && options.length > 1) sel.value = 'rostov:60701000';
-        });
+            ['cmp-t1', 'cmp-t2', 'cmp-t3'].forEach((id, idx) => {
+                const sel = document.getElementById(id);
+                if (!sel) return;
+                const prefix = idx === 2 ? '<option value="">— Не выбрана —</option>' : '';
+                sel.innerHTML = prefix + options.map(o => `<option value="${escapeHtml(o.val)}">${escapeHtml(o.label)}</option>`).join('');
+                if (idx === 0 && options.length > 0) sel.value = 'rostov:60601000';
+                if (idx === 1 && options.length > 1) sel.value = 'rostov:60701000';
+            });
 
-        const inds = (rRes.metadata && rRes.metadata.indicators) || {};
-        const indSel = document.getElementById('cmp-indicator');
-        if (indSel) {
-            indSel.innerHTML = Object.entries(inds).map(([k, m]) =>
-                `<option value="${escapeHtml(k)}">${escapeHtml(m.label || k)} (${escapeHtml(m.unit || '')})</option>`
-            ).join('');
+            const inds = (rRes.metadata && rRes.metadata.indicators) || {};
+            const indSel = document.getElementById('cmp-indicator');
+            if (indSel) {
+                indSel.innerHTML = Object.entries(inds).map(([k, m]) =>
+                    `<option value="${escapeHtml(k)}">${escapeHtml(m.label || k)} (${escapeHtml(m.unit || '')})</option>`
+                ).join('');
+            }
+            await runComparison({ syncYears: true });
+        } catch (err) {
+            if (errEl) {
+                errEl.style.display = 'block';
+                errEl.textContent = `Не удалось загрузить справочник территорий для сравнения: ${err.message}`;
+            }
         }
-        const yrSel = document.getElementById('cmp-year');
-        if (yrSel) {
-            const yrs = [];
-            for (let y = 2025; y >= 2006; y--) yrs.push(`<option value="${y}" ${y === 2024 ? 'selected' : ''}>${y}</option>`);
-            yrSel.innerHTML = yrs.join('');
-        }
-        runComparison();
     }
 
-    async function runComparison() {
+    async function runComparison(opts = { syncYears: false }) {
+        const errEl = document.getElementById('cmp-error');
         const t1 = document.getElementById('cmp-t1')?.value;
         const t2 = document.getElementById('cmp-t2')?.value;
         const t3 = document.getElementById('cmp-t3')?.value;
         const ind = document.getElementById('cmp-indicator')?.value || 'population_avg';
-        const yr = document.getElementById('cmp-year')?.value || '2024';
+        const yrSel = document.getElementById('cmp-year');
         const items = [t1, t2, t3].filter(Boolean).join(',');
-        const res = await fetch(`/api/analytics/compare?items=${encodeURIComponent(items)}&indicator=${encodeURIComponent(ind)}&year=${encodeURIComponent(yr)}`);
-        if (!res.ok) return;
-        const data = await res.json();
 
-        const wEl = document.getElementById('cmp-warnings');
-        if (wEl) {
-            wEl.innerHTML = (data.warnings || []).map(w => `<div class="warn-banner">⚠️ ${escapeHtml(w)}</div>`).join('');
-        }
-
-        const tbody = document.getElementById('cmp-table-body');
-        if (tbody) {
-            tbody.innerHTML = (data.territories || []).map(t => `
-                <tr>
-                    <td><strong>${escapeHtml(t.name)}</strong></td>
-                    <td>${escapeHtml(t.region_title)}</td>
-                    <td>${fmtNum(t.selected_year_value, data.unit)}</td>
-                    <td>${t.abs_diff_vs_first !== null ? fmtNum(t.abs_diff_vs_first, data.unit) : '—'}</td>
-                    <td>${t.pct_diff_vs_first !== null ? `${t.pct_diff_vs_first}%` : '—'}</td>
-                    <td><a href="/${escapeHtml(t.region)}_quiz_map.html" target="_blank">Открыть карту →</a></td>
-                </tr>
-            `).join('');
-        }
-
-        if (typeof Chart !== 'undefined') {
-            const barCtx = document.getElementById('cmp-bar-chart');
-            if (barCtx) {
-                if (cmpBarChart) cmpBarChart.destroy();
-                cmpBarChart = new Chart(barCtx.getContext('2d'), {
-                    type: 'bar',
-                    data: {
-                        labels: data.territories.map(t => t.name),
-                        datasets: [{ label: `${data.indicator_label} (${data.selected_year || ''})`, data: data.territories.map(t => t.selected_year_value), backgroundColor: ['#2563EB', '#059669', '#D97706'] }],
-                    },
-                    options: { responsive: true, maintainAspectRatio: false },
-                });
+        const yrParam = (!opts.syncYears && yrSel && yrSel.value) ? `&year=${encodeURIComponent(yrSel.value)}` : '';
+        try {
+            const res = await fetch(`/api/analytics/compare?items=${encodeURIComponent(items)}&indicator=${encodeURIComponent(ind)}${yrParam}`);
+            if (!res.ok) {
+                const body = await res.json().catch(() => ({}));
+                throw new Error(body.detail || `Ошибка сервера (HTTP ${res.status})`);
             }
-            const lineCtx = document.getElementById('cmp-line-chart');
-            const yrs = (data.available_years || []).map(String);
-            const colors = ['#2563EB', '#059669', '#D97706'];
-            if (lineCtx) {
-                if (cmpLineChart) cmpLineChart.destroy();
-                cmpLineChart = new Chart(lineCtx.getContext('2d'), {
-                    type: 'line',
-                    data: {
-                        labels: yrs,
-                        datasets: data.territories.map((t, i) => ({
-                            label: t.name,
-                            data: yrs.map(y => t.series[y] ?? null),
-                            borderColor: colors[i % colors.length],
-                            spanGaps: false,
-                            tension: 0.25,
-                        })),
-                    },
-                    options: { responsive: true, maintainAspectRatio: false },
-                });
+            const data = await res.json();
+            if (errEl) errEl.style.display = 'none';
+
+            if (yrSel) {
+                const commonYrs = (data.common_years || []).slice().reverse();
+                if (commonYrs.length) {
+                    const prev = yrSel.value;
+                    yrSel.innerHTML = commonYrs.map(y => `<option value="${y}">${y}</option>`).join('');
+                    yrSel.value = (!opts.syncYears && commonYrs.map(String).includes(prev)) ? prev : String(data.selected_year || commonYrs[0]);
+                    yrSel.disabled = false;
+                } else {
+                    yrSel.innerHTML = '<option value="">Нет общих лет</option>';
+                    yrSel.disabled = true;
+                }
+            }
+
+            const wEl = document.getElementById('cmp-warnings');
+            const warnings = [...(data.warnings || [])];
+            if (!data.common_years || !data.common_years.length) {
+                warnings.unshift('У выбранных территорий отсутствуют общие годы с непустыми данными по данному показателю.');
+            }
+            if (wEl) {
+                wEl.innerHTML = warnings.map(w => `<div class="warn-banner">⚠️ ${escapeHtml(w)}</div>`).join('');
+            }
+
+            const tbody = document.getElementById('cmp-table-body');
+            if (tbody) {
+                tbody.innerHTML = (data.territories || []).map((t, idx) => `
+                    <tr>
+                        <td><strong>${escapeHtml(t.name)}</strong>${(t.is_base || idx === 0) ? ' <span class="badge-chip primary">База</span>' : ''}</td>
+                        <td>${escapeHtml(t.region_title)}</td>
+                        <td>${fmtNum(t.selected_year_value, data.unit)}</td>
+                        <td>${t.abs_diff_vs_first !== null ? fmtNum(t.abs_diff_vs_first, data.unit) : '—'}</td>
+                        <td>${t.pct_diff_vs_first !== null ? `${t.pct_diff_vs_first}%` : '—'}</td>
+                        <td><a href="/${escapeHtml(t.region)}_quiz_map.html" target="_blank">Открыть карту →</a></td>
+                    </tr>
+                `).join('');
+            }
+
+            if (typeof Chart !== 'undefined') {
+                const barCtx = document.getElementById('cmp-bar-chart');
+                if (barCtx) {
+                    if (cmpBarChart) cmpBarChart.destroy();
+                    cmpBarChart = new Chart(barCtx.getContext('2d'), {
+                        type: 'bar',
+                        data: {
+                            labels: data.territories.map(t => t.name),
+                            datasets: [{ label: `${data.indicator_label} (${data.selected_year || '—'}, ${data.unit || ''})`, data: data.territories.map(t => t.selected_year_value), backgroundColor: ['#2563EB', '#059669', '#D97706'] }],
+                        },
+                        options: { responsive: true, maintainAspectRatio: false },
+                    });
+                }
+                const lineCtx = document.getElementById('cmp-line-chart');
+                const yrs = (data.available_years || []).map(String);
+                const colors = ['#2563EB', '#059669', '#D97706'];
+                if (lineCtx) {
+                    if (cmpLineChart) cmpLineChart.destroy();
+                    cmpLineChart = new Chart(lineCtx.getContext('2d'), {
+                        type: 'line',
+                        data: {
+                            labels: yrs,
+                            datasets: data.territories.map((t, i) => ({
+                                label: t.name,
+                                data: yrs.map(y => t.series[y] ?? null),
+                                borderColor: colors[i % colors.length],
+                                spanGaps: false,
+                                tension: 0.25,
+                            })),
+                        },
+                        options: { responsive: true, maintainAspectRatio: false },
+                    });
+                }
+            }
+        } catch (err) {
+            if (errEl) {
+                errEl.style.display = 'block';
+                errEl.textContent = `Ошибка сравнения территорий: ${err.message}`;
             }
         }
     }
@@ -498,28 +648,33 @@
     // ==================== 4. CATALOG ====================
     async function loadCatalog() {
         catalogLoaded = true;
-        const res = await fetch('/api/analytics/catalog');
-        if (!res.ok) return;
-        const data = await res.json();
-        const tbody = document.getElementById('cat-table-body');
-        if (!tbody) return;
-        tbody.innerHTML = (data.datasets || []).map(d => `
-            <tr>
-                <td><strong>${escapeHtml(d.title)}</strong><div style="font-size:11.5px;color:var(--text-light);">${escapeHtml(d.product)}</div></td>
-                <td><a href="${escapeHtml(d.source_url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(d.organization)}</a></td>
-                <td>${escapeHtml(d.temporal_range)}</td>
-                <td>${escapeHtml(d.coverage)}<div style="font-size:11.5px;color:var(--text-light);">${escapeHtml(d.spatial_resolution)}</div></td>
-                <td>${escapeHtml(d.license)}<div style="font-size:11.5px;color:var(--text-light);">Версия: ${escapeHtml(d.version)} · ${escapeHtml(d.status)}</div></td>
-                <td style="font-size:12px;">${escapeHtml(d.methodology)}<div style="color:#D97706;margin-top:4px;">${escapeHtml(d.limitations)}</div></td>
-            </tr>
-        `).join('');
+        const errEl = document.getElementById('cat-error');
+        try {
+            const res = await fetch('/api/analytics/catalog');
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const data = await res.json();
+            if (errEl) errEl.style.display = 'none';
+            const tbody = document.getElementById('cat-table-body');
+            if (!tbody) return;
+            tbody.innerHTML = (data.datasets || []).map(d => `
+                <tr>
+                    <td><strong>${escapeHtml(d.title)}</strong><div style="font-size:11.5px;color:var(--text-light);">${escapeHtml(d.product)}</div></td>
+                    <td><a href="${escapeHtml(d.source_url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(d.organization)}</a></td>
+                    <td>${escapeHtml(d.temporal_range)}</td>
+                    <td>${escapeHtml(d.coverage)}<div style="font-size:11.5px;color:var(--text-light);">${escapeHtml(d.spatial_resolution)}</div></td>
+                    <td>${escapeHtml(d.license)}<div style="font-size:11.5px;color:var(--text-light);">Версия: ${escapeHtml(d.version)} · ${escapeHtml(d.status)}</div></td>
+                    <td style="font-size:12px;">${escapeHtml(d.methodology)}<div style="color:#D97706;margin-top:4px;">${escapeHtml(d.limitations)}</div></td>
+                </tr>
+            `).join('');
+        } catch (err) {
+            if (errEl) {
+                errEl.style.display = 'block';
+                errEl.textContent = `Ошибка загрузки каталога: ${err.message}`;
+            }
+        }
     }
 
     document.addEventListener('DOMContentLoaded', () => {
-        try {
-            const saved = localStorage.getItem(THEME_KEY);
-            if (saved === 'dark' || saved === 'light') applyTheme(saved);
-        } catch (e) {}
         loadHistoricalRegion();
     });
 })();

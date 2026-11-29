@@ -3,12 +3,14 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#2563EB">
     <title>Аналитика территорий — GeoAtlas ЮФУ</title>
     <link rel="icon" type="image/png" href="/public/images/logo-sfedu-on-dark.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="/public/theme.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
     <style>
@@ -27,6 +29,10 @@
             --shadow-md: 0 10px 28px rgba(15, 23, 42, 0.08);
             --radius-md: 14px;
             --radius-lg: 20px;
+            --warn-bg: rgba(217, 119, 6, 0.10);
+            --warn-border: rgba(217, 119, 6, 0.35);
+            --err-bg: rgba(220, 38, 38, 0.10);
+            --err-border: rgba(220, 38, 38, 0.35);
         }
         [data-theme="dark"] {
             --bg-main: #0B1120;
@@ -54,208 +60,341 @@
             flex-direction: column;
         }
         a { color: var(--primary); text-decoration: none; }
-        .topbar {
-            position: sticky; top: 0; z-index: 100;
-            background: rgba(255,255,255,0.92); backdrop-filter: blur(12px);
+        a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible {
+            outline: 2px solid var(--primary);
+            outline-offset: 2px;
+        }
+
+        /* Shared GeoAtlas Top Navbar */
+        .top-navbar {
+            position: sticky; top: 0; z-index: 200;
+            background: rgba(255, 255, 255, 0.92);
+            backdrop-filter: blur(12px);
             border-bottom: 1px solid var(--border);
         }
-        [data-theme="dark"] .topbar { background: rgba(11,17,32,0.92); }
-        .topbar-inner {
-            max-width: 1320px; margin: 0 auto; padding: 12px 20px;
-            display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+        [data-theme="dark"] .top-navbar { background: rgba(11, 17, 32, 0.92); }
+        .nav-inner {
+            max-width: 1360px; margin: 0 auto; padding: 11px 20px;
+            display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
         }
-        .brand { display: flex; align-items: center; gap: 10px; color: var(--text-main); font-weight: 800; font-size: 17px; }
-        .brand img { width: 34px; height: 34px; border-radius: 8px; object-fit: contain; }
-        .brand .logo-dark-theme { display: none; }
-        [data-theme="dark"] .brand .logo-light-theme { display: none; }
-        [data-theme="dark"] .brand .logo-dark-theme { display: block; }
-        .brand-sub { font-size: 11px; color: var(--text-light); font-weight: 600; display: block; }
-        .nav-links { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-        .nav-pill {
-            padding: 7px 13px; border-radius: 10px; font-size: 13.5px; font-weight: 600; color: var(--text-muted);
+        .brand-block { display: flex; align-items: center; gap: 10px; }
+        .brand-logo-wrap img { width: 36px; height: 36px; border-radius: 9px; object-fit: contain; display: block; }
+        .brand-logo-wrap .logo-dark-theme { display: none; }
+        [data-theme="dark"] .brand-logo-wrap .logo-light-theme { display: none; }
+        [data-theme="dark"] .brand-logo-wrap .logo-dark-theme { display: block; }
+        .brand-text-link { color: var(--text-main); display: flex; flex-direction: column; }
+        .brand-title { font-weight: 800; font-size: 16.5px; display: flex; align-items: center; gap: 6px; line-height: 1.2; }
+        .brand-tag {
+            font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 6px;
+            background: var(--primary-soft); color: var(--primary); letter-spacing: 0.03em;
         }
-        .nav-pill:hover, .nav-pill.active { background: var(--primary-soft); color: var(--primary); }
+        .brand-subtitle { font-size: 11px; color: var(--text-light); font-weight: 500; }
+        .nav-center-block { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+        .nav-flat-link {
+            display: inline-flex; align-items: center; gap: 5px;
+            padding: 7px 12px; border-radius: 10px; font-size: 13.5px; font-weight: 600;
+            color: var(--text-muted); transition: background 0.15s, color 0.15s;
+        }
+        .nav-flat-link:hover, .nav-flat-link.active { background: var(--primary-soft); color: var(--primary); }
+        .nav-actions { display: flex; align-items: center; gap: 8px; }
         .btn {
-            display: inline-flex; align-items: center; gap: 6px; padding: 8px 14px;
+            display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 14px;
             border-radius: 10px; font-size: 13.5px; font-weight: 600; cursor: pointer;
             border: 1px solid var(--border); background: var(--bg-card); color: var(--text-main);
         }
         .btn:hover { border-color: var(--primary); }
         .btn-primary { background: var(--primary); color: #FFF; border-color: var(--primary); }
-        .container { max-width: 1320px; width: 100%; margin: 0 auto; padding: 24px 20px 52px; flex: 1; }
-        .tabs-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 18px; }
+        .btn-primary:hover { background: var(--primary-hover); }
+        .btn-sm { padding: 6px 10px; font-size: 12.5px; border-radius: 8px; }
+
+        /* Page Shell */
+        .container { max-width: 1360px; width: 100%; margin: 0 auto; padding: 20px 20px 52px; flex: 1; }
+        .section-header {
+            display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+            margin-bottom: 16px;
+        }
+        .eyebrow {
+            display: inline-block; font-size: 11.5px; font-weight: 700; text-transform: uppercase;
+            letter-spacing: 0.04em; color: var(--primary); background: var(--primary-soft);
+            padding: 3px 10px; border-radius: 999px; margin-bottom: 6px;
+        }
+        .page-title { margin: 0; font-size: clamp(22px, 2.6vw, 28px); font-weight: 800; line-height: 1.2; }
+        .page-desc { margin: 4px 0 0; font-size: 13.5px; color: var(--text-muted); max-width: 760px; }
+
+        /* Tabs */
+        .tabs-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
         .tab-btn {
-            padding: 10px 16px; border-radius: 12px; border: 1px solid var(--border);
+            padding: 9px 15px; border-radius: 12px; border: 1px solid var(--border);
             background: var(--bg-card); color: var(--text-muted); font-weight: 700; font-size: 13.5px; cursor: pointer;
         }
         .tab-btn.active { background: var(--primary); color: #FFF; border-color: var(--primary); }
+
         .card {
             background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg);
-            padding: 20px; box-shadow: var(--shadow-md); margin-bottom: 18px;
+            padding: 18px; box-shadow: var(--shadow-md); margin-bottom: 18px; max-width: 100%;
+        }
+
+        /* Map-First Workspace Grid */
+        .workspace-grid {
+            display: grid;
+            grid-template-columns: 320px minmax(0, 1fr);
+            gap: 16px;
+            align-items: start;
+        }
+        .workspace-grid > * { min-width: 0; max-width: 100%; }
+        .params-panel {
+            background: var(--bg-sunken); border: 1px solid var(--border); border-radius: var(--radius-md);
+            padding: 14px; display: flex; flex-direction: column; gap: 12px;
+        }
+        .params-panel.collapsed-mobile { display: flex; }
+        .mobile-filter-toggle { display: none; width: 100%; margin-bottom: 10px; }
+
+        .ctrl-group { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+        .ctrl-group label { font-size: 11px; font-weight: 700; color: var(--text-light); text-transform: uppercase; letter-spacing: 0.03em; }
+        .ctrl-input {
+            width: 100%; padding: 8px 11px; border-radius: 10px; border: 1px solid var(--border);
+            background: var(--bg-card); color: var(--text-main); font-size: 13.5px; font-family: inherit;
+        }
+
+        .year-pills { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
+        .year-pill {
+            padding: 4px 8px; border-radius: 7px; border: 1px solid var(--border);
+            background: var(--bg-card); color: var(--text-muted); font-size: 11.5px; font-weight: 600; cursor: pointer;
+        }
+        .year-pill.active { background: var(--primary); color: #FFF; border-color: var(--primary); }
+
+        .map-stage { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+        .map-box {
+            height: 520px; width: 100%; max-width: 100%;
+            border-radius: var(--radius-md); border: 1px solid var(--border);
+            overflow: hidden; background: var(--bg-sunken);
+        }
+        .status-badges { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11.5px; }
+        .badge-chip {
+            display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px;
+            border-radius: 8px; background: var(--bg-sunken); border: 1px solid var(--border); color: var(--text-muted); font-weight: 600;
+        }
+        .badge-chip.primary { background: var(--primary-soft); color: var(--primary); border-color: transparent; }
+        .badge-chip.warn { background: var(--warn-bg); border-color: var(--warn-border); }
+        .badge-chip.err { background: var(--err-bg); border-color: var(--err-border); color: #DC2626; }
+
+        .legend-bar { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; font-size: 12px; }
+        .legend-item { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 6px; background: var(--bg-sunken); border: 1px solid var(--border); }
+        .legend-swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; flex-shrink: 0; }
+
+        .territory-detail-grid {
+            display: grid; grid-template-columns: minmax(250px, 1fr) minmax(0, 1.4fr); gap: 14px;
+            background: var(--bg-sunken); border: 1px solid var(--border); border-radius: var(--radius-md);
+            padding: 14px; margin-top: 14px;
+        }
+        .territory-detail-grid > * { min-width: 0; }
+
+        .mode-switch { display: inline-flex; gap: 6px; background: var(--bg-sunken); padding: 4px; border-radius: 11px; border: 1px solid var(--border); margin-bottom: 12px; flex-wrap: wrap; }
+        .mode-btn {
+            padding: 7px 12px; border-radius: 8px; border: none; background: transparent;
+            color: var(--text-muted); font-size: 13px; font-weight: 700; cursor: pointer;
+        }
+        .mode-btn.active { background: var(--bg-card); color: var(--primary); box-shadow: var(--shadow-sm); }
+
+        .warn-banner {
+            padding: 10px 14px; border-radius: 10px; border: 1px solid var(--warn-border);
+            background: var(--warn-bg); color: var(--text-main); font-size: 12.5px; margin-bottom: 12px;
+        }
+        .err-banner {
+            padding: 10px 14px; border-radius: 10px; border: 1px solid var(--err-border);
+            background: var(--err-bg); color: var(--text-main); font-size: 12.5px; margin-bottom: 12px;
         }
         .controls-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 14px; }
-        .ctrl-group { display: flex; flex-direction: column; gap: 4px; min-width: 165px; }
-        .ctrl-group label { font-size: 11.5px; font-weight: 700; color: var(--text-light); text-transform: uppercase; }
-        .ctrl-input {
-            padding: 9px 12px; border-radius: 10px; border: 1px solid var(--border);
-            background: var(--bg-sunken); color: var(--text-main); font-size: 13.5px; font-family: inherit;
-        }
-        .split-grid { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 18px; align-items: stretch; }
-        .split-grid > * { min-width: 0; max-width: 100%; }
-        .map-box { height: 470px; width: 100%; max-width: 100%; border-radius: var(--radius-md); border: 1px solid var(--border); overflow: hidden; background: var(--bg-sunken); }
-        .side-panel {
-            background: var(--bg-sunken); border: 1px solid var(--border); border-radius: var(--radius-md);
-            padding: 16px; display: flex; flex-direction: column; justify-content: space-between; gap: 12px; min-width: 0;
-        }
-        .legend-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; font-size: 12px; }
-        .legend-item { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 6px; background: var(--bg-sunken); border: 1px solid var(--border); }
-        .legend-swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
-        .warn-banner {
-            padding: 10px 14px; border-radius: 10px; border: 1px solid rgba(217, 119, 6, 0.35);
-            background: rgba(217, 119, 6, 0.08); color: var(--text-main); font-size: 12.5px; margin-bottom: 12px;
-        }
-        .table-wrap { overflow-x: auto; }
+        .table-wrap { overflow-x: auto; max-width: 100%; }
         table.data-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
-        table.data-table th, table.data-table td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; }
+        table.data-table th, table.data-table td { padding: 9px 11px; border-bottom: 1px solid var(--border); text-align: left; }
         table.data-table th { font-size: 11.5px; text-transform: uppercase; color: var(--text-light); }
         .footer { border-top: 1px solid var(--border); padding: 16px 20px; text-align: center; font-size: 12.5px; color: var(--text-light); background: var(--bg-card); }
+
         @media (max-width: 960px) {
-            .split-grid { grid-template-columns: 1fr; }
-            .map-box { height: 360px; }
+            .workspace-grid { grid-template-columns: 1fr; }
+            .territory-detail-grid { grid-template-columns: 1fr; }
+            .map-box { height: 370px; }
+            .mobile-filter-toggle { display: inline-flex; }
+            .params-panel.collapsed-mobile { display: none; }
         }
     </style>
 </head>
 <body>
-    <header class="topbar">
-        <div class="topbar-inner">
-            <a href="/" class="brand">
-                <img src="/public/images/logo-sfedu-on-dark.png" alt="Логотип ЮФУ" class="logo-light-theme">
-                <img src="/public/images/logo-sfedu-on-light.png" alt="Логотип ЮФУ" class="logo-dark-theme">
-                <span>
-                    GeoAtlas
-                    <span class="brand-sub">Аналитика территорий • ИНоЗ ЮФУ</span>
-                </span>
-            </a>
-            <nav class="nav-links" aria-label="Навигация">
-                <a href="/" class="nav-pill">Главная</a>
-                <a href="/#regions-section" class="nav-pill">Карты</a>
-                <a href="/dictionary" class="nav-pill">📖 Словарь</a>
-                <a href="/analytics" class="nav-pill active">📊 Аналитика</a>
-                <button type="button" class="btn" id="an-theme-btn" onclick="toggleAnalyticsTheme()">🌙</button>
+    <header class="top-navbar">
+        <div class="nav-inner">
+            <div class="brand-block">
+                <a href="https://sfedu.ru/" target="_blank" rel="noopener noreferrer" class="brand-logo-wrap" aria-label="Официальный сайт ЮФУ">
+                    <img src="/public/images/logo-sfedu-on-dark.png" alt="Логотип ЮФУ" class="logo-light-theme">
+                    <img src="/public/images/logo-sfedu-on-light.png" alt="Логотип ЮФУ" class="logo-dark-theme">
+                </a>
+                <a href="/" class="brand-text-link">
+                    <div class="brand-title">GeoAtlas <span class="brand-tag">SFEDU GIS</span></div>
+                    <div class="brand-subtitle">Институт наук о Земле ЮФУ</div>
+                </a>
+            </div>
+            <nav class="nav-center-block" aria-label="Навигация">
+                <a href="/" class="nav-flat-link">🏠 Главная</a>
+                <a href="/#regions-section" class="nav-flat-link">🗺️ Карты</a>
+                <a href="/dictionary" class="nav-flat-link">📖 Словарь</a>
+                <a href="/analytics" class="nav-flat-link active">📊 Аналитика</a>
             </nav>
+            <div class="nav-actions">
+                <button type="button" id="theme-toggle" onclick="toggleTheme()" class="btn" title="Переключить тему">
+                    <span id="theme-toggle-icon">🌙</span>
+                </button>
+            </div>
         </div>
     </header>
 
     <main class="container">
+        <div class="section-header">
+            <div>
+                <span class="eyebrow">Научно-учебный модуль</span>
+                <h1 class="page-title">Аналитика территорий Юга России</h1>
+                <p class="page-desc">Муниципальные временные ряды (БД ПМО Росстата), спутниковый земной покров (ESA WorldCover 10m) и сопоставление муниципальных образований.</p>
+            </div>
+        </div>
+
         <div class="tabs-bar" role="tablist">
-            <button type="button" class="tab-btn active" data-an-tab="tab-historical" onclick="switchAnalyticsTab('tab-historical')">🕰️ Исторические карты</button>
-            <button type="button" class="tab-btn" data-an-tab="tab-land-cover" onclick="switchAnalyticsTab('tab-land-cover')">🛰️ Анализ земного покрова</button>
-            <button type="button" class="tab-btn" data-an-tab="tab-compare" onclick="switchAnalyticsTab('tab-compare')">⚖️ Сравнение территорий</button>
-            <button type="button" class="tab-btn" data-an-tab="tab-catalog" onclick="switchAnalyticsTab('tab-catalog')">📚 Каталог геоданных</button>
+            <button type="button" class="tab-btn active" id="tab-btn-historical" data-an-tab="tab-historical" onclick="switchAnalyticsTab('tab-historical')">🕰️ Исторические карты</button>
+            <button type="button" class="tab-btn" id="tab-btn-landcover" data-an-tab="tab-land-cover" onclick="switchAnalyticsTab('tab-land-cover')">🛰️ Земной покров</button>
+            <button type="button" class="tab-btn" id="tab-btn-compare" data-an-tab="tab-compare" onclick="switchAnalyticsTab('tab-compare')">⚖️ Сравнение территорий</button>
+            <button type="button" class="tab-btn" id="tab-btn-catalog" data-an-tab="tab-catalog" onclick="switchAnalyticsTab('tab-catalog')">📚 Каталог геоданных</button>
         </div>
 
         <!-- 1. ИСТОРИЧЕСКИЕ КАРТЫ -->
         <section id="tab-historical" class="card">
-            <h1 style="margin:0 0 6px;font-size:22px;">🕰️ Исторические карты муниципалитетов</h1>
-            <p id="hist-method-note" style="margin:0 0 14px;font-size:13px;color:var(--text-muted);">Загрузка методологии...</p>
-            <div class="controls-row">
-                <div class="ctrl-group">
-                    <label>Регион</label>
-                    <select id="hist-region" class="ctrl-input" onchange="loadHistoricalRegion()">
-                        <option value="rostov">Ростовская область (55)</option>
-                        <option value="krasnodar">Краснодарский край (44)</option>
-                    </select>
-                </div>
-                <div class="ctrl-group" style="min-width:240px;">
-                    <label>Показатель</label>
-                    <select id="hist-indicator" class="ctrl-input" onchange="onHistoricalIndicatorChange()"></select>
-                </div>
-                <div class="ctrl-group">
-                    <label>Режим</label>
-                    <select id="hist-mode" class="ctrl-input" onchange="renderHistoricalMap()">
-                        <option value="single">Один год</option>
-                        <option value="diff">Сравнение двух лет</option>
-                    </select>
-                </div>
-                <div class="ctrl-group" style="flex:1;min-width:210px;">
-                    <label>Год: <strong id="hist-year-label">—</strong></label>
-                    <input type="range" id="hist-year-slider" min="2006" max="2025" step="1" oninput="renderHistoricalMap()">
-                </div>
-                <div class="ctrl-group" id="hist-year-b-wrap" style="display:none;">
-                    <label>Сравнить с годом</label>
-                    <select id="hist-year-b" class="ctrl-input" onchange="renderHistoricalMap()"></select>
-                </div>
-            </div>
-            <div class="split-grid">
-                <div>
+            <div id="hist-geom-warning" class="err-banner" style="display:none;"></div>
+            <button type="button" class="btn mobile-filter-toggle" onclick="toggleMobileParams('hist-params')">⚙️ Параметры исследования</button>
+            <div class="workspace-grid">
+                <aside id="hist-params" class="params-panel collapsed-mobile">
+                    <div class="ctrl-group">
+                        <label for="hist-region">Регион</label>
+                        <select id="hist-region" class="ctrl-input" onchange="loadHistoricalRegion()">
+                            <option value="rostov">Ростовская область (55 МО)</option>
+                            <option value="krasnodar">Краснодарский край (44 МО)</option>
+                        </select>
+                    </div>
+                    <div class="ctrl-group">
+                        <label for="hist-indicator">Показатель</label>
+                        <select id="hist-indicator" class="ctrl-input" onchange="onHistoricalIndicatorChange()"></select>
+                    </div>
+                    <div class="ctrl-group">
+                        <label for="hist-mode">Режим отображения</label>
+                        <select id="hist-mode" class="ctrl-input" onchange="renderHistoricalMap()">
+                            <option value="single">Срез за год</option>
+                            <option value="diff">Сравнение двух лет</option>
+                        </select>
+                    </div>
+                    <div class="ctrl-group">
+                        <label for="hist-year-idx">Доступный год: <strong id="hist-year-label">—</strong></label>
+                        <input type="range" id="hist-year-idx" min="0" max="0" step="1" value="0" oninput="onHistoricalSliderInput()">
+                        <div id="hist-year-pills" class="year-pills" aria-label="Доступные годы показателя"></div>
+                    </div>
+                    <div class="ctrl-group" id="hist-year-b-wrap" style="display:none;">
+                        <label for="hist-year-b">Базовый год для сравнения</label>
+                        <select id="hist-year-b" class="ctrl-input" onchange="renderHistoricalMap()"></select>
+                    </div>
+                    <div id="hist-method-note" style="font-size:12px;color:var(--text-muted);border-top:1px solid var(--border);padding-top:10px;"></div>
+                    <div id="hist-source-box" style="font-size:11.5px;color:var(--text-light);"></div>
+                </aside>
+
+                <div class="map-stage">
+                    <div id="hist-status-badges" class="status-badges"></div>
                     <div id="hist-map" class="map-box"></div>
                     <div id="hist-legend" class="legend-bar"></div>
-                </div>
-                <div class="side-panel">
-                    <div>
-                        <h3 id="hist-sel-title" style="margin:0 0 4px;font-size:17px;">Выберите муниципалитет на карте</h3>
-                        <div id="hist-sel-val" style="font-size:22px;font-weight:800;color:var(--primary);margin:6px 0;">—</div>
-                        <div id="hist-sel-meta" style="font-size:12px;color:var(--text-light);">Нажмите на территорию для просмотра динамики за все доступные годы.</div>
+
+                    <div class="territory-detail-grid">
+                        <div>
+                            <h3 id="hist-sel-title" style="margin:0 0 4px;font-size:16.5px;">Выберите муниципалитет на карте</h3>
+                            <div id="hist-sel-val" style="font-size:22px;font-weight:800;color:var(--primary);margin:6px 0;">—</div>
+                            <div id="hist-sel-meta" style="font-size:12.5px;color:var(--text-muted);">Нажмите на территорию на карте для просмотра временного ряда без интерполяции пропусков.</div>
+                        </div>
+                        <div style="position:relative;height:210px;"><canvas id="hist-chart"></canvas></div>
                     </div>
-                    <div style="position:relative;height:240px;"><canvas id="hist-chart"></canvas></div>
-                    <div id="hist-source-box" style="font-size:11.5px;color:var(--text-light);"></div>
                 </div>
             </div>
         </section>
 
-        <!-- 2. АНАЛИЗ ЗЕМНОГО ПОКРОВА -->
+        <!-- 2. ЗЕМНОЙ ПОКРОВ -->
         <section id="tab-land-cover" class="card" style="display:none;">
-            <h1 style="margin:0 0 6px;font-size:22px;">🛰️ Анализ земного покрова (ESA WorldCover 10m)</h1>
+            <div class="mode-switch" role="group" aria-label="Режим анализа земного покрова">
+                <button type="button" class="mode-btn active" id="lc-mode-a-btn" onclick="switchLandCoverMode('municipal')">Режим A: Структура по муниципалитетам</button>
+                <button type="button" class="mode-btn" id="lc-mode-b-btn" onclick="switchLandCoverMode('spatial')">Режим B: Пространственное распределение (растр)</button>
+            </div>
+
             <div id="lc-warning" class="warn-banner">Загрузка сведений о классификации...</div>
-            <div class="controls-row">
-                <div class="ctrl-group">
-                    <label>Регион</label>
-                    <select id="lc-region" class="ctrl-input" onchange="loadLandCoverRegion()">
-                        <option value="rostov">Ростовская область</option>
-                        <option value="krasnodar">Краснодарский край</option>
-                    </select>
-                </div>
-                <div class="ctrl-group" style="min-width:230px;">
-                    <label>Класс земного покрова</label>
-                    <select id="lc-class" class="ctrl-input" onchange="renderLandCoverMap()"></select>
-                </div>
-                <div class="ctrl-group">
-                    <label>Год / сравнение</label>
-                    <select id="lc-year" class="ctrl-input" onchange="renderLandCoverMap()">
-                        <option value="2021">2021 (v200)</option>
-                        <option value="2020">2020 (v100)</option>
-                        <option value="diff">Изменение 2021 vs 2020 (п.п.)</option>
-                    </select>
+
+            <!-- Режим A -->
+            <div id="lc-mode-municipal">
+                <div id="lc-geom-warning" class="err-banner" style="display:none;"></div>
+                <button type="button" class="btn mobile-filter-toggle" onclick="toggleMobileParams('lc-params')">⚙️ Параметры слоя</button>
+                <div class="workspace-grid">
+                    <aside id="lc-params" class="params-panel collapsed-mobile">
+                        <div class="ctrl-group">
+                            <label for="lc-region">Регион</label>
+                            <select id="lc-region" class="ctrl-input" onchange="loadLandCoverRegion()">
+                                <option value="rostov">Ростовская область (55 МО)</option>
+                                <option value="krasnodar">Краснодарский край (44 МО)</option>
+                            </select>
+                        </div>
+                        <div class="ctrl-group">
+                            <label for="lc-class">Класс земного покрова</label>
+                            <select id="lc-class" class="ctrl-input" onchange="renderLandCoverMap()"></select>
+                        </div>
+                        <div class="ctrl-group">
+                            <label for="lc-year">Продукт / год</label>
+                            <select id="lc-year" class="ctrl-input" onchange="renderLandCoverMap()">
+                                <option value="2021">2021 — WorldCover v200</option>
+                                <option value="2020">2020 — WorldCover v100</option>
+                            </select>
+                        </div>
+                        <div style="font-size:12px;color:var(--text-muted);border-top:1px solid var(--border);padding-top:10px;">
+                            <strong>Методика расчёта:</strong> площади пикселей (10 м) агрегированы с коррекцией на широту; эталонная площадь — Albers Equal-Area (ESRI:102025). Пропуски (NoData) учитываются отдельно.
+                        </div>
+                        <div id="lc-source-box" style="font-size:11.5px;color:var(--text-light);"></div>
+                    </aside>
+
+                    <div class="map-stage">
+                        <div id="lc-map" class="map-box"></div>
+                        <div id="lc-legend" class="legend-bar"></div>
+
+                        <div class="territory-detail-grid">
+                            <div>
+                                <h3 id="lc-sel-title" style="margin:0 0 4px;font-size:16.5px;">Выберите муниципалитет на карте</h3>
+                                <div id="lc-sel-meta" style="font-size:12.5px;color:var(--text-muted);margin-bottom:8px;">Нажмите на район для просмотра структуры классов, валидного покрытия и NoData.</div>
+                                <div id="lc-sel-classes" style="font-size:12px;"></div>
+                            </div>
+                            <div style="position:relative;height:230px;"><canvas id="lc-chart"></canvas></div>
+                        </div>
+                    </div>
                 </div>
             </div>
-            <div class="split-grid">
-                <div>
-                    <div id="lc-map" class="map-box"></div>
-                    <div id="lc-legend" class="legend-bar"></div>
+
+            <!-- Режим B -->
+            <div id="lc-mode-spatial" style="display:none;">
+                <div class="warn-banner">
+                    <strong>Техническая оценка (Режим B — исходный растр 10 м):</strong> отображение оригинальных пикселей ESA WorldCover 10m на карте без имитации через муниципальные полигоны требует выделенного тайлового сервера растров (TiTiler / MapServer / WMS) или предварительно нарезанного набора XYZ-тайлов (сотни мегабайт COG-тайлов на регион), а также разрешения домена тайлов в политике CSP. В текущей контейнерной конфигурации GeoAtlas используется предрассчитанная муниципальная сводка (<a href="#" onclick="switchLandCoverMode('municipal');return false;">Режим A</a>).
                 </div>
-                <div class="side-panel">
-                    <div>
-                        <h3 id="lc-sel-title" style="margin:0 0 4px;font-size:17px;">Выберите муниципалитет на карте</h3>
-                        <div id="lc-sel-meta" style="font-size:12.5px;color:var(--text-muted);"></div>
-                    </div>
-                    <div style="position:relative;height:250px;"><canvas id="lc-chart"></canvas></div>
-                    <div id="lc-source-box" style="font-size:11.5px;color:var(--text-light);"></div>
-                </div>
+                <h3 style="margin:0 0 8px;font-size:16px;">Оригинальная классификация ESA WorldCover 10m (11 классов)</h3>
+                <div id="lc-raw-palette" class="legend-bar"></div>
             </div>
         </section>
 
         <!-- 3. СРАВНЕНИЕ ТЕРРИТОРИЙ -->
         <section id="tab-compare" class="card" style="display:none;">
-            <h1 style="margin:0 0 6px;font-size:22px;">⚖️ Сравнение муниципальных территорий</h1>
-            <p style="margin:0 0 14px;font-size:13px;color:var(--text-muted);">Выберите 2 или 3 территории (внутри одного региона или между Ростовской областью и Краснодарским краем).</p>
+            <h2 style="margin:0 0 6px;font-size:20px;">⚖️ Сравнение муниципальных территорий</h2>
+            <p style="margin:0 0 14px;font-size:13px;color:var(--text-muted);">Выберите 2 или 3 территории. Список годов строится строго по общим доступным данным (<code>common_years</code>).</p>
             <div class="controls-row">
-                <div class="ctrl-group" style="min-width:220px;"><label>Территория 1 (база)</label><select id="cmp-t1" class="ctrl-input"></select></div>
-                <div class="ctrl-group" style="min-width:220px;"><label>Территория 2</label><select id="cmp-t2" class="ctrl-input"></select></div>
-                <div class="ctrl-group" style="min-width:220px;"><label>Территория 3 (опционально)</label><select id="cmp-t3" class="ctrl-input"><option value="">— Не выбрана —</option></select></div>
-                <div class="ctrl-group" style="min-width:220px;"><label>Показатель</label><select id="cmp-indicator" class="ctrl-input"></select></div>
-                <div class="ctrl-group"><label>Год</label><select id="cmp-year" class="ctrl-input"></select></div>
-                <button type="button" class="btn btn-primary" onclick="runComparison()">Сравнить</button>
+                <div class="ctrl-group" style="min-width:220px;"><label for="cmp-t1">Территория 1 (базовая)</label><select id="cmp-t1" class="ctrl-input" onchange="runComparison({syncYears:true})"></select></div>
+                <div class="ctrl-group" style="min-width:220px;"><label for="cmp-t2">Территория 2</label><select id="cmp-t2" class="ctrl-input" onchange="runComparison({syncYears:true})"></select></div>
+                <div class="ctrl-group" style="min-width:220px;"><label for="cmp-t3">Территория 3 (опционально)</label><select id="cmp-t3" class="ctrl-input" onchange="runComparison({syncYears:true})"><option value="">— Не выбрана —</option></select></div>
+                <div class="ctrl-group" style="min-width:220px;"><label for="cmp-indicator">Показатель</label><select id="cmp-indicator" class="ctrl-input" onchange="runComparison({syncYears:true})"></select></div>
+                <div class="ctrl-group" style="min-width:120px;"><label for="cmp-year">Общий год</label><select id="cmp-year" class="ctrl-input" onchange="runComparison({syncYears:false})"></select></div>
+                <button type="button" class="btn btn-primary" onclick="runComparison({syncYears:false})">Обновить</button>
             </div>
+            <div id="cmp-error" class="err-banner" style="display:none;"></div>
             <div id="cmp-warnings"></div>
             <div class="table-wrap" style="margin-bottom:18px;">
                 <table class="data-table">
@@ -263,7 +402,7 @@
                     <tbody id="cmp-table-body"></tbody>
                 </table>
             </div>
-            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;">
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:16px;">
                 <div style="padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--bg-sunken);height:270px;"><canvas id="cmp-bar-chart"></canvas></div>
                 <div style="padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--bg-sunken);height:270px;"><canvas id="cmp-line-chart"></canvas></div>
             </div>
@@ -271,11 +410,12 @@
 
         <!-- 4. КАТАЛОГ ГЕОДАННЫХ -->
         <section id="tab-catalog" class="card" style="display:none;">
-            <h1 style="margin:0 0 6px;font-size:22px;">📚 Каталог географических данных GeoAtlas</h1>
-            <p style="margin:0 0 14px;font-size:13px;color:var(--text-muted);">Источники, лицензии, пространственное разрешение, методология и ограничения используемых наборов данных.</p>
+            <h2 style="margin:0 0 6px;font-size:20px;">📚 Каталог географических данных GeoAtlas</h2>
+            <p style="margin:0 0 14px;font-size:13px;color:var(--text-muted);">Источники, лицензии, пространственное разрешение, статус проверки, методология и ограничения наборов данных.</p>
+            <div id="cat-error" class="err-banner" style="display:none;"></div>
             <div class="table-wrap">
                 <table class="data-table">
-                    <thead><tr><th>Набор</th><th>Источник</th><th>Период</th><th>Охват и разрешение</th><th>Лицензия и версия</th><th>Методология и ограничения</th></tr></thead>
+                    <thead><tr><th>Набор</th><th>Источник</th><th>Период</th><th>Охват и разрешение</th><th>Лицензия и статус</th><th>Методология и ограничения</th></tr></thead>
                     <tbody id="cat-table-body"></tbody>
                 </table>
             </div>

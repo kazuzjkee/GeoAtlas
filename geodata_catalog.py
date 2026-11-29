@@ -11,10 +11,26 @@ from typing import Any, Dict, List
 BASE_DIR = Path(__file__).resolve().parent
 
 
+def _dataset_status(entry_id: str, fallback_path: Path) -> str:
+    try:
+        import geodata_monitor
+        entry = next((e for e in geodata_monitor.DATA_REGISTRY if e.get("id") == entry_id), None)
+        if entry is not None:
+            res = geodata_monitor.evaluate_dataset(entry, base_dir=BASE_DIR, check_remote=False)
+            if res["check_result"] == "pass":
+                return "verified"
+            if res["check_result"] == "warn":
+                return "verified_with_warnings"
+            return "invalid" if fallback_path.is_file() else "missing"
+    except Exception:
+        pass
+    return "verified" if fallback_path.is_file() else "missing"
+
+
 def get_geodata_catalog() -> List[Dict[str, Any]]:
-    lc_exists = (BASE_DIR / "public" / "maps" / "land_cover_summary.json").is_file()
-    rostov_exists = (BASE_DIR / "public" / "maps" / "rostov_passports.json").is_file()
-    krasnodar_exists = (BASE_DIR / "public" / "maps" / "krasnodar_passports.json").is_file()
+    lc_status = _dataset_status("esa_worldcover_10m", BASE_DIR / "public" / "maps" / "land_cover_summary.json")
+    rostov_status = _dataset_status("rostov_passports", BASE_DIR / "public" / "maps" / "rostov_passports.json")
+    krasnodar_status = _dataset_status("krasnodar_passports", BASE_DIR / "public" / "maps" / "krasnodar_passports.json")
 
     return [
         {
@@ -30,7 +46,7 @@ def get_geodata_catalog() -> List[Dict[str, Any]]:
             "methodology": "Сопоставление по 8-значному коду ОКТМО; плотность населения и естественный прирост — производные показатели. Исторические значения отображаются на современных границах.",
             "downloaded_at": "2026-11-28",
             "version": "v20260928",
-            "status": "verified" if rostov_exists else "missing",
+            "status": rostov_status,
             "limitations": "Пропуски (null) сохраняются без замены на 0; отдельные показатели (рождаемость/смертность) доступны за 2010–2023 гг.",
         },
         {
@@ -46,7 +62,7 @@ def get_geodata_catalog() -> List[Dict[str, Any]]:
             "methodology": "Сопоставление по ОКТМО с учётом муниципальной реформы 5 округов (переход от старых ОКТМО к актуальным окружным кодам).",
             "downloaded_at": "2026-11-28",
             "version": "v20260928",
-            "status": "verified" if krasnodar_exists else "missing",
+            "status": krasnodar_status,
             "limitations": "При межрегиональных и межвременных сравнениях следует учитывать преобразование 5 муниципальных районов в муниципальные округа.",
         },
         {
@@ -62,7 +78,7 @@ def get_geodata_catalog() -> List[Dict[str, Any]]:
             "methodology": "Спутниковая классификация Sentinel-1/Sentinel-2 (11 классов). Площадь пикселей рассчитана с учётом широты и пересечения с полигонами; эталонная площадь — Albers Equal-Area.",
             "downloaded_at": "2026-11-29",
             "version": "v100 (2020) / v200 (2021)",
-            "status": "verified" if lc_exists else "pending_etl",
+            "status": lc_status,
             "limitations": "Отражает физический покров, а не юридические категории земель. v100 (2020) и v200 (2021) созданы разными версиями алгоритма — различия между ними требуют осторожной интерпретации.",
         },
         {

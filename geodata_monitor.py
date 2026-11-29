@@ -177,6 +177,25 @@ DATA_REGISTRY: List[Dict[str, Any]] = [
         "last_downloaded_at": "2026-11-28",
         "remote_check_type": "static_local",
     },
+    {
+        "id": "esa_worldcover_10m",
+        "name": "Земной покров (ESA WorldCover 10m, муниципальная агрегация)",
+        "kind": "land_cover_json",
+        "region": "Ростовская область и Краснодарский край",
+        "local_path": "public/maps/land_cover_summary.json",
+        "expected_territories": 99,
+        "expected_regions": {"rostov": 55, "krasnodar": 44},
+        "expected_years": ["2020", "2021"],
+        "source": "European Space Agency (ESA)",
+        "source_url": "https://esa-worldcover.org/en/data-access",
+        "owner_org": "European Space Agency (ESA)",
+        "license": "CC BY 4.0",
+        "attribution": "© ESA WorldCover project 2020 / 2021 (CC BY 4.0)",
+        "declared_version": "v100/v200",
+        "published_at": "2022-10-28",
+        "last_downloaded_at": "2026-11-29",
+        "remote_check_type": "static_local",
+    },
 ]
 
 _REQUIRED_REGISTRY_FIELDS = (
@@ -417,6 +436,145 @@ def _validate_passport_json(
     }
 
 
+def _validate_land_cover_json(
+    entry: Dict[str, Any],
+    base_dir: Path,
+) -> Dict[str, Any]:
+    file_path = base_dir / entry["local_path"]
+    errors: List[str] = []
+    warnings: List[str] = []
+
+    if not file_path.exists():
+        return {
+            "check_result": "fail",
+            "errors": [f"Отсутствует файл набора данных земного покрова: {entry['local_path']}"],
+            "warnings": [],
+            "indicators": [],
+            "latest_stat_year": None,
+            "coverage_pct": 0.0,
+            "missing_total": 0,
+            "generated_at": None,
+            "actual_version": None,
+            "territory_count": 0,
+        }
+
+    try:
+        payload = json.loads(file_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        return {
+            "check_result": "fail",
+            "errors": [f"Ошибка чтения JSON земного покрова: {exc}"],
+            "warnings": [],
+            "indicators": [],
+            "latest_stat_year": None,
+            "coverage_pct": 0.0,
+            "missing_total": 0,
+            "generated_at": None,
+            "actual_version": None,
+            "territory_count": 0,
+        }
+
+    meta = payload.get("metadata") or {}
+    regions = payload.get("regions") or {}
+    products = meta.get("products") or {}
+    classes_meta = meta.get("classes") or {}
+
+    for req_meta in ("license", "attribution", "source_url", "methodology_warning"):
+        if not meta.get(req_meta):
+            errors.append(f"Отсутствует обязательное метаполе metadata.{req_meta}")
+    if not classes_meta:
+        errors.append("Отсутствует справочник классов metadata.classes")
+    if "2020" not in products or "2021" not in products:
+        errors.append("В metadata.products должны быть указаны версии продуктов за 2020 и 2021 гг.")
+
+    actual_version = "v100/v200" if ("v100" in str(products.get("2020", "")) and "v200" in str(products.get("2021", ""))) else str(products)
+    if entry.get("declared_version") and actual_version != entry["declared_version"]:
+        warnings.append(f"Версия продуктов отличается от заявленной: {actual_version} != {entry['declared_version']}")
+
+    expected_regions = entry.get("expected_regions") or {"rostov": 55, "krasnodar": 44}
+    expected_years = entry.get("expected_years") or ["2020", "2021"]
+    total_territories = 0
+    coverage_samples: List[float] = []
+
+    for rk, exp_cnt in expected_regions.items():
+        reg_obj = regions.get(rk)
+        if not reg_obj:
+            errors.append(f"Отсутствует регион '{rk}' в наборе земного покрова")
+            continue
+        terrs = reg_obj.get("territories") or {}
+        total_territories += len(terrs)
+        if len(terrs) != exp_cnt:
+            errors.append(f"Регион {rk}: ожидалось {exp_cnt} территорий, найдено {len(terrs)}")
+
+        for ok, t_obj in terrs.items():
+            area_km2 = t_obj.get("area_km2")
+            if area_km2 is None or float(area_km2) <= 0:
+                errors.append(f"Некорректная площадь территории {rk}:{ok} ({area_km2})")
+                continue
+            yrs_obj = t_obj.get("years") or {}
+            for yr in expected_years:
+                ydata = yrs_obj.get(yr)
+                if not ydata:
+                    errors.append(f"Отсутствует год {yr} для {rk}:{ok}")
+                    continue
+                cov = ydata.get("valid_coverage_pct")
+                nodata_km2 = ydata.get("nodata_km2")
+                if cov is None or float(cov) <= 0:
+                    errors.append(f"Нулевое или отсутствующее покрытие valid_coverage_pct для {rk}:{ok}/{yr}")
+                else:
+                    coverage_samples.append(float(cov))
+                    if float(cov) < 95.0:
+                        warnings.append(f"Низкое покрытие ({cov}%) для {rk}:{ok}/{yr}")
+                if nodata_km2 is None or float(nodata_km2) < 0:
+                    errors.append(f"Некорректный nodata_km2 для {rk}:{ok}/{yr}")
+
+                cls_map = ydata.get("classes") or {}
+                if not cls_map:
+                    errors.append(f"Отсутствуют классы земного покрова для {rk}:{ok}/{yr}")
+                    continue
+                share_sum = 0.0
+                for cid, cobj in cls_map.items():
+                    if cid not in classes_meta:
+                        errors.append(f"Неизвестный класс '{cid}' в {rk}:{ok}/{yr}")
+                    c_area = float(cobj.get("area_km2", -1))
+                    c_share = float(cobj.get("share_pct", -1))
+                    if c_area < 0 or c_share < 0:
+                        errors.append(f"Отрицательная площадь или доля класса {cid} в {rk}:{ok}/{yr}")
+                    share_sum += c_share
+                if not (98.5 <= share_sum <= 101.5):
+                    errors.append(f"Сумма долей классов {share_sum:.2f}% вне допуска [98.5, 101.5] в {rk}:{ok}/{yr}")
+
+    avg_cov = round(sum(coverage_samples) / len(coverage_samples), 2) if coverage_samples else 0.0
+    check_res = "fail" if errors else ("warn" if warnings else "pass")
+    return {
+        "check_result": check_res,
+        "errors": errors,
+        "warnings": warnings,
+        "indicators": [
+            {
+                "key": "esa_worldcover_classes",
+                "code": "WC-10m",
+                "name": "Доли классов земного покрова (11 классов)",
+                "unit": "% / км²",
+                "first_year": 2020,
+                "latest_year": 2021,
+                "territories_with_data": total_territories,
+                "expected_territories": sum(expected_regions.values()),
+                "missing_count": max(0, sum(expected_regions.values()) - total_territories),
+                "coverage_pct": avg_cov,
+                "source": entry["source"],
+                "derived_formula": "Площадь пикселей по широте / эталонная площадь Альберса",
+            }
+        ],
+        "latest_stat_year": 2021 if not errors else None,
+        "coverage_pct": avg_cov,
+        "missing_total": max(0, sum(expected_regions.values()) - total_territories),
+        "generated_at": entry.get("last_downloaded_at"),
+        "actual_version": actual_version,
+        "territory_count": total_territories,
+    }
+
+
 def _validate_spatial_entry(entry: Dict[str, Any], base_dir: Path) -> Dict[str, Any]:
     target = base_dir / entry["local_path"]
     errors: List[str] = []
@@ -499,6 +657,8 @@ def evaluate_dataset(
 
     if entry["kind"] == "passport_json":
         val_res = _validate_passport_json(entry, base_dir)
+    elif entry["kind"] == "land_cover_json":
+        val_res = _validate_land_cover_json(entry, base_dir)
     else:
         val_res = _validate_spatial_entry(entry, base_dir)
 
@@ -593,7 +753,7 @@ def get_public_sources_summary(base_dir: Path = BASE_DIR) -> Dict[str, Any]:
     """Safe public summary of data sources & update dates without internal paths or infra details."""
     sources: List[Dict[str, Any]] = []
     for entry in DATA_REGISTRY:
-        if entry["kind"] not in ("passport_json", "shapefile"):
+        if entry["kind"] not in ("passport_json", "shapefile", "land_cover_json"):
             continue
         updated_at = entry.get("published_at") or entry.get("last_downloaded_at")
         if entry["kind"] == "passport_json":

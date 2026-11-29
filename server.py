@@ -847,9 +847,16 @@ def get_dictionary_term_of_the_day(date: Optional[str] = None) -> Dict[str, Any]
     }
 
 
+_ANALYTICS_REFORM_OKTMO_ALIASES: Dict[str, Dict[str, str]] = {
+    "krasnodar": {
+        "городской округ Анапа": "03501000",
+    },
+}
+
+
 def _norm_territory_name(name: str) -> str:
     s = (name or "").lower().replace("ё", "е")
-    for tok in ("муниципальный район", "муниципальный округ", "городской округ", "г.о.", "м.р.", "район", "округ", "город", "г."):
+    for tok in ("муниципальный район", "муниципальный округ", "городской округ", "город-курорт", "г.о.", "м.р.", "район", "округ", "город", "г."):
         s = s.replace(tok, "")
     return re.sub(r"[^a-zа-я0-9]", "", s)
 
@@ -870,28 +877,74 @@ def _load_analytics_region_bundle(region_id: str) -> Dict[str, Any]:
         meta_data = json.load(f)
 
     territories = passports_data.get("territories") or {}
-    name_to_oktmo = {_norm_territory_name(t.get("name", "")): ok for ok, t in territories.items()}
+    raw_name_to_oktmo = {(t.get("name") or "").strip().lower(): ok for ok, t in territories.items()}
+    norm_name_to_oktmo = {_norm_territory_name(t.get("name", "")): ok for ok, t in territories.items()}
+    explicit_aliases = _ANALYTICS_REFORM_OKTMO_ALIASES.get(rk, {})
 
     features = []
+    geometry_issues: List[Dict[str, Any]] = []
+    seen_feature_oktmos: set[str] = set()
+
     for item in (meta_data.get("EMBEDDED_PUZZLE_DATA") or []):
         gj = item.get("geojson")
         if not gj:
             continue
-        nm = item.get("name", "")
-        ok = name_to_oktmo.get(_norm_territory_name(nm), "")
-        if not ok:
-            # Fuzzy prefix match fallback
-            nk = _norm_territory_name(nm)
-            for k_nm, k_ok in name_to_oktmo.items():
-                if nk and (nk in k_nm or k_nm in nk):
-                    ok = k_ok
-                    break
+        nm = (item.get("name") or "").strip()
+        raw_ok = "".join(ch for ch in str(item.get("oktmo") or "") if ch.isdigit())[:8]
+
+        ok = ""
+        match_method = ""
+        if raw_ok and raw_ok in territories:
+            ok = raw_ok
+            match_method = "oktmo"
+        elif nm in explicit_aliases and explicit_aliases[nm] in territories:
+            ok = explicit_aliases[nm]
+            match_method = "explicit_reform_alias"
+        elif nm.lower() in raw_name_to_oktmo:
+            ok = raw_name_to_oktmo[nm.lower()]
+            match_method = "exact_name"
+        else:
+            norm_key = _norm_territory_name(nm)
+            if norm_key and norm_key in norm_name_to_oktmo:
+                ok = norm_name_to_oktmo[norm_key]
+                match_method = "normalized_name"
+
+        geom_error = False
+        if not ok or ok not in territories:
+            geom_error = True
+            geometry_issues.append({
+                "id": item.get("id"),
+                "name": nm or "Без названия",
+                "reason": "Не найдено точное соответствие по ОКТМО или названию в паспорте территории",
+            })
+            ok = ""
+        elif ok in seen_feature_oktmos:
+            geom_error = True
+            geometry_issues.append({
+                "id": item.get("id"),
+                "name": nm or "Без названия",
+                "oktmo": ok,
+                "reason": f"Дублирующее сопоставление геометрии для ОКТМО {ok}",
+            })
+        else:
+            seen_feature_oktmos.add(ok)
+
         features.append({
             "oktmo": ok,
             "name": nm,
             "center": item.get("center"),
             "geojson": gj,
+            "match_method": match_method or "unmatched",
+            "geometry_error": geom_error,
         })
+
+    for ok, t in territories.items():
+        if ok not in seen_feature_oktmos:
+            geometry_issues.append({
+                "oktmo": ok,
+                "name": t.get("name", ok),
+                "reason": "Территория есть в паспортах, но отсутствует в сопоставленной геометрии",
+            })
 
     # Compute exact available years per indicator
     ind_meta = (passports_data.get("metadata") or {}).get("indicators") or {}
@@ -913,6 +966,7 @@ def _load_analytics_region_bundle(region_id: str) -> Dict[str, Any]:
         "years_by_indicator": years_by_indicator,
         "territories": territories,
         "features": features,
+        "geometry_issues": geometry_issues,
     }
 
 
@@ -964,6 +1018,7 @@ def api_analytics_land_cover(region: str = "rostov") -> Dict[str, Any]:
         "metadata": lc_data.get("metadata") or {},
         "territories": reg_lc.get("territories") or {},
         "features": bundle["features"],
+        "geometry_issues": bundle.get("geometry_issues") or [],
     }
 
 
@@ -1030,6 +1085,7 @@ def api_analytics_compare(
 
     for idx, s in enumerate(selected):
         v = s["series"].get(chosen_year) if chosen_year else None
+        s["is_base"] = idx == 0
         s["selected_year_value"] = v
         if idx == 0 or v is None or base_val is None:
             s["abs_diff_vs_first"] = 0 if idx == 0 and v is not None else None

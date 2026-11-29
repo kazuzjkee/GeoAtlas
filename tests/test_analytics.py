@@ -109,3 +109,63 @@ def test_analytics_page_catalog_and_cleanup_integrity(anon_client):
         "russia_quiz_map.html",
         "land_cover_summary.json",
     }
+
+
+def test_geometry_matching_exact_for_all_55_and_44(anon_client):
+    for rk, expected_n in (("rostov", 55), ("krasnodar", 44)):
+        res = anon_client.get(f"/api/analytics/historical?region={rk}")
+        assert res.status_code == 200
+        body = res.json()
+        assert body["geometry_issues"] == []
+        feats = body["features"]
+        assert len(feats) == expected_n
+        assert all(f["oktmo"] and not f["geometry_error"] for f in feats)
+        assert len({f["oktmo"] for f in feats}) == expected_n
+
+
+def test_compare_common_years_and_base_territory(anon_client):
+    r = anon_client.get(
+        "/api/analytics/compare?items=rostov:60601000,krasnodar:03701000&indicator=population_avg"
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["common_years"]
+    assert int(body["selected_year"]) == body["common_years"][-1]
+    assert body["territories"][0]["is_base"] is True
+    assert body["territories"][1]["is_base"] is False
+
+
+def test_land_cover_nodata_and_geodata_monitor_validation(tmp_path):
+    import geodata_monitor
+
+    lc_entry = next(e for e in geodata_monitor.DATA_REGISTRY if e["id"] == "esa_worldcover_10m")
+    res = geodata_monitor.evaluate_dataset(lc_entry, base_dir=BASE_DIR, check_remote=False)
+    assert res["check_result"] in ("pass", "warn")
+    assert res["territory_count"] == 99
+    assert res["coverage_pct"] >= 95.0
+    assert res["license"] == "CC BY 4.0"
+
+    # Corrupt a copy to verify status is NOT just file-existence
+    maps_dir = tmp_path / "public" / "maps"
+    maps_dir.mkdir(parents=True)
+    bad_lc = json.loads((BASE_DIR / "public" / "maps" / "land_cover_summary.json").read_text(encoding="utf-8"))
+    del bad_lc["regions"]["krasnodar"]
+    (maps_dir / "land_cover_summary.json").write_text(json.dumps(bad_lc), encoding="utf-8")
+
+    bad_res = geodata_monitor.evaluate_dataset(lc_entry, base_dir=tmp_path, check_remote=False)
+    assert bad_res["check_result"] == "fail"
+    assert any("krasnodar" in err for err in bad_res["errors"])
+
+
+def test_ui_shared_theme_attribution_and_no_worldcover_diff():
+    html = (BASE_DIR / "analytics.html").read_text(encoding="utf-8")
+    js = (BASE_DIR / "public" / "analytics.js").read_text(encoding="utf-8")
+    idx_html = (BASE_DIR / "index.html").read_text(encoding="utf-8")
+
+    assert '/public/theme.js' in html
+    assert 'id="theme-toggle"' in html
+    assert 'value="diff"' not in html or 'Изменение 2021 vs 2020' not in html
+    assert 'changes_2020_2021' not in js
+    assert 'attributionControl: false' not in js
+    assert 'attributionControl: true' in js
+    assert 'attributionControl: false' not in idx_html
