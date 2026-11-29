@@ -68,3 +68,30 @@ def test_dictionary_routes_public_access(anon_client):
 
     r_static = anon_client.get("/public/dictionary.json")
     assert r_static.status_code == 200
+
+
+def test_dictionary_term_of_the_day_and_logo_assets(anon_client):
+    # Logo assets referenced by dictionary.html and index.html must load with 200
+    assert anon_client.get("/public/images/logo-sfedu-on-dark.png").status_code == 200
+    assert anon_client.get("/public/images/logo-sfedu-on-light.png").status_code == 200
+
+    dict_html = anon_client.get("/dictionary").text
+    assert "/public/sfedu_logo.png" not in dict_html
+    assert "/public/images/logo-sfedu-on-dark.png" in dict_html
+    assert "/public/images/logo-sfedu-on-light.png" in dict_html
+
+    # Term of the Day must be deterministic per Moscow calendar date
+    t1 = anon_client.get("/api/dictionary/term-of-the-day?date=2026-11-29")
+    t2 = anon_client.get("/api/dictionary/term-of-the-day?date=2026-11-29")
+    assert t1.status_code == 200
+    b1, b2 = t1.json(), t2.json()
+    assert b1["timezone"] == "Europe/Moscow"
+    assert b1["date_msk"] == "2026-11-29"
+    assert b1["total_terms"] >= 240
+    assert b1["term"] == b2["term"]
+    assert b1["term"]["title"] and b1["term"]["category_name"] and b1["term"]["short_def"]
+
+    # Default current-date call also succeeds
+    cur = anon_client.get("/api/dictionary/term-of-the-day")
+    assert cur.status_code == 200
+    assert cur.json()["term"]["slug"]

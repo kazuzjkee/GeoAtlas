@@ -800,6 +800,53 @@ def get_dictionary_api() -> Response:
     return FileResponse(dict_path, media_type="application/json; charset=utf-8")
 
 
+@app.get("/api/dictionary/term-of-the-day")
+def get_dictionary_term_of_the_day(date: Optional[str] = None) -> Dict[str, Any]:
+    """Deterministic Term of the Day in Europe/Moscow from real public/dictionary.json."""
+    dict_path = os.path.join(BASE_DIR, "public", "dictionary.json")
+    if not os.path.exists(dict_path):
+        raise HTTPException(status_code=404, detail="База географического словаря не найдена")
+
+    with open(dict_path, "r", encoding="utf-8") as f:
+        payload = json.load(f)
+
+    valid_terms = sorted(
+        [
+            t for t in (payload.get("terms") or [])
+            if t.get("slug") and t.get("title") and t.get("short_def") and t.get("academic_def") and t.get("category_name")
+        ],
+        key=lambda x: x["slug"],
+    )
+    if not valid_terms:
+        raise HTTPException(status_code=404, detail="В словаре нет подходящих терминов")
+
+    msk = db._moscow_tz()
+    date_msk = datetime.now(msk).strftime("%Y-%m-%d")
+    if date:
+        try:
+            date_msk = datetime.strptime(date.strip(), "%Y-%m-%d").strftime("%Y-%m-%d")
+        except ValueError:
+            pass
+
+    digest = hashlib.sha256(date_msk.encode("utf-8")).hexdigest()
+    idx = int(digest, 16) % len(valid_terms)
+    chosen = valid_terms[idx]
+
+    return {
+        "timezone": "Europe/Moscow",
+        "date_msk": date_msk,
+        "total_terms": len(valid_terms),
+        "categories": payload.get("categories") or [],
+        "term": {
+            "slug": chosen["slug"],
+            "title": chosen["title"],
+            "category": chosen["category"],
+            "category_name": chosen["category_name"],
+            "short_def": chosen["short_def"],
+        },
+    }
+
+
 @app.get("/api/auth/config")
 def get_auth_public_config() -> Dict[str, Any]:
     oidc = auth_service.get_oidc_config()

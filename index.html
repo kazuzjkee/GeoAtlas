@@ -3047,6 +3047,7 @@
             #hero-section,
             #regions-section,
             #passport-showcase-section,
+            #dictionary-promo-section,
             #sandbox-section,
             #features-bento,
             #architecture-section {
@@ -3109,6 +3110,7 @@
 
             #regions-section,
             #passport-showcase-section,
+            #dictionary-promo-section,
             #sandbox-section,
             #features-bento,
             #architecture-section {
@@ -4111,6 +4113,72 @@
             background: #0F172A;
             border-color: #1E293B;
         }
+        .mobile-dict-btn {
+            display: none;
+        }
+        @media (max-width: 1023.98px) {
+            .mobile-dict-btn {
+                display: inline-flex;
+            }
+        }
+        .dict-promo-card {
+            background: #FFFFFF;
+            border: 1px solid var(--border);
+            border-radius: var(--radius-lg);
+            padding: 24px 28px;
+            box-shadow: var(--shadow-md);
+            display: grid;
+            grid-template-columns: 1.2fr 1fr;
+            gap: 24px;
+            align-items: stretch;
+            width: 100%;
+            box-sizing: border-box;
+        }
+        .dict-totd-box {
+            background: var(--bg-sunken);
+            border: 1px solid var(--border);
+            border-radius: 14px;
+            padding: 18px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            gap: 10px;
+        }
+        .dict-promo-cat-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 5px;
+            padding: 6px 11px;
+            border-radius: 999px;
+            font-size: 12.5px;
+            font-weight: 600;
+            background: var(--bg-sunken);
+            border: 1px solid var(--border);
+            color: var(--text-main);
+            text-decoration: none;
+            transition: border-color 0.15s, color 0.15s;
+        }
+        .dict-promo-cat-pill:hover {
+            border-color: var(--primary);
+            color: var(--primary);
+        }
+        [data-theme="dark"] .dict-promo-card {
+            background: #111C33;
+            border-color: #1E293B;
+        }
+        [data-theme="dark"] .dict-totd-box,
+        [data-theme="dark"] .dict-promo-cat-pill {
+            background: #0F172A;
+            border-color: #1E293B;
+            color: #E2E8F0;
+        }
+        @media (max-width: 900px) {
+            .dict-promo-card {
+                grid-template-columns: 1fr;
+                padding: 18px;
+                gap: 16px;
+            }
+        }
         .passport-showcase-header {
             display: flex;
             flex-wrap: wrap;
@@ -4224,6 +4292,9 @@
                         class="btn btn-secondary nav-btn" title="Переключить тему">
                     <span id="theme-toggle-icon">🌙</span>
                 </button>
+                <a href="/dictionary" class="btn btn-secondary nav-btn mobile-dict-btn" title="Географический словарь">
+                    <span>📖 Словарь</span>
+                </a>
                 <button type="button" onclick="openDuelModal()" class="btn btn-secondary nav-btn duel-nav-btn" title="Мультиплеер 1 на 1 в реальном времени" style="border-color: #F59E0B; color: #F59E0B;">
                     <span>⚔️ Дуэль 1 на 1</span>
                 </button>
@@ -4489,6 +4560,51 @@
                     </div>
                     <div class="passport-showcase-canvas-wrap">
                         <canvas id="ps-demo-chart"></canvas>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- БЛОК ГЕОГРАФИЧЕСКОГО СЛОВАРЯ И ТЕРМИНА ДНЯ -->
+        <section class="snap-slide" id="dictionary-promo-section">
+            <div class="section-header-block">
+                <span class="section-tag-pill">📖 Географический словарь GeoAtlas</span>
+                <h2 class="section-h2">База географических терминов, формул и понятий</h2>
+                <p class="section-sub">
+                    Академические определения, простые объяснения, формулы и примеры по всем разделам географии и ГИС (<strong id="home-dict-total">— терминов</strong>).
+                </p>
+            </div>
+            <div class="dict-promo-card">
+                <div style="display:flex; flex-direction:column; justify-content:space-between; gap:14px;">
+                    <div>
+                        <form action="/dictionary" method="get" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
+                            <input type="search" name="q" id="home-dict-search" placeholder="Найти термин (например: Альберс, плотность, ОКТМО)..."
+                                   style="flex:1; min-width:200px; padding:11px 14px; border-radius:11px; border:1px solid var(--border); background:var(--bg-sunken); color:var(--text-main); font-size:14px;">
+                            <button type="submit" class="btn btn-primary btn-sm">Найти в словаре</button>
+                        </form>
+                        <div style="font-size:12px; font-weight:700; color:var(--text-light); margin-bottom:8px;">ПОПУЛЯРНЫЕ КАТЕГОРИИ</div>
+                        <div id="home-dict-cats" style="display:flex; flex-wrap:wrap; gap:8px;">
+                            <a href="/dictionary?category=physical" class="dict-promo-cat-pill">🏔️ Физическая география</a>
+                            <a href="/dictionary?category=socioeconomic" class="dict-promo-cat-pill">👥 Социально-экономическая</a>
+                            <a href="/dictionary?category=cartography" class="dict-promo-cat-pill">🗺️ Картография и ГИС</a>
+                            <a href="/dictionary?category=ecology" class="dict-promo-cat-pill">🌿 Экология</a>
+                        </div>
+                    </div>
+                    <div>
+                        <a href="/dictionary" class="btn btn-secondary btn-sm">Открыть полный словарь →</a>
+                    </div>
+                </div>
+                <div class="dict-totd-box" id="home-totd-box">
+                    <div>
+                        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+                            <span style="font-size:11.5px; font-weight:800; color:var(--primary); text-transform:uppercase;">✨ Термин дня (МСК)</span>
+                            <span id="home-totd-cat" style="font-size:11.5px; color:var(--text-light); font-weight:600;">—</span>
+                        </div>
+                        <h3 id="home-totd-title" style="margin:8px 0 6px; font-size:19px; font-weight:800; color:var(--text-main);">Загрузка термина дня...</h3>
+                        <p id="home-totd-def" style="margin:0; font-size:13.5px; color:var(--text-muted); line-height:1.5;">—</p>
+                    </div>
+                    <div style="margin-top:8px;">
+                        <a id="home-totd-link" href="/dictionary" class="btn btn-primary btn-sm">Читать статью →</a>
                     </div>
                 </div>
             </div>
@@ -5236,20 +5352,24 @@
                 <span class="hud-tooltip">03 • Паспорт территории</span>
                 <span class="hud-pip"></span>
             </button>
-            <button type="button" class="hud-dot" data-slide="3" aria-label="04 • Песочница">
-                <span class="hud-tooltip">04 • Песочница</span>
+            <button type="button" class="hud-dot" data-slide="3" aria-label="04 • Словарь">
+                <span class="hud-tooltip">04 • Словарь</span>
                 <span class="hud-pip"></span>
             </button>
-            <button type="button" class="hud-dot" data-slide="4" aria-label="05 • Модули">
-                <span class="hud-tooltip">05 • Модули</span>
+            <button type="button" class="hud-dot" data-slide="4" aria-label="05 • Песочница">
+                <span class="hud-tooltip">05 • Песочница</span>
                 <span class="hud-pip"></span>
             </button>
-            <button type="button" class="hud-dot" data-slide="5" aria-label="06 • Архитектура">
-                <span class="hud-tooltip">06 • Архитектура</span>
+            <button type="button" class="hud-dot" data-slide="5" aria-label="06 • Модули">
+                <span class="hud-tooltip">06 • Модули</span>
                 <span class="hud-pip"></span>
             </button>
-            <button type="button" class="hud-dot" data-slide="6" aria-label="07 • О проекте">
-                <span class="hud-tooltip">07 • О проекте</span>
+            <button type="button" class="hud-dot" data-slide="6" aria-label="07 • Архитектура">
+                <span class="hud-tooltip">07 • Архитектура</span>
+                <span class="hud-pip"></span>
+            </button>
+            <button type="button" class="hud-dot" data-slide="7" aria-label="08 • О проекте">
+                <span class="hud-tooltip">08 • О проекте</span>
                 <span class="hud-pip"></span>
             </button>
         </div>
@@ -6777,7 +6897,7 @@
                 '.region-card'
             ];
 
-            const slides = document.querySelectorAll('#hero-section, #regions-section, #passport-showcase-section, #sandbox-section, #features-bento, #architecture-section, .footer');
+            const slides = document.querySelectorAll('#hero-section, #regions-section, #passport-showcase-section, #dictionary-promo-section, #sandbox-section, #features-bento, #architecture-section, .footer');
             slides.forEach(section => {
                 const items = section.querySelectorAll(targetSelectors.join(', '));
                 items.forEach(item => {
@@ -7023,6 +7143,7 @@
                 '#hero-section',
                 '#regions-section',
                 '#passport-showcase-section',
+                '#dictionary-promo-section',
                 '#sandbox-section',
                 '#features-bento',
                 '#architecture-section',
@@ -7712,6 +7833,29 @@
         }
 
         // Инициализация компонентов при загрузке страницы
+        async function loadHomepageDictionaryPromo() {
+            try {
+                const res = await fetch('/api/dictionary/term-of-the-day');
+                if (!res.ok) return;
+                const data = await res.json();
+                const totalEl = document.getElementById('home-dict-total');
+                if (totalEl && data.total_terms) {
+                    totalEl.textContent = `${data.total_terms} терминов`;
+                }
+                const t = data.term;
+                if (t) {
+                    const titleEl = document.getElementById('home-totd-title');
+                    const catEl = document.getElementById('home-totd-cat');
+                    const defEl = document.getElementById('home-totd-def');
+                    const linkEl = document.getElementById('home-totd-link');
+                    if (titleEl) titleEl.textContent = t.title;
+                    if (catEl) catEl.textContent = t.category_name;
+                    if (defEl) defEl.textContent = t.short_def;
+                    if (linkEl) linkEl.href = `/dictionary/${encodeURIComponent(t.slug)}`;
+                }
+            } catch (e) {}
+        }
+
         window.addEventListener('DOMContentLoaded', () => {
             initBranding();
             loadSiteVisitsCounter();
@@ -7722,6 +7866,7 @@
             updateStudentHeader();
             syncAuthSession();
             loadPassportShowcaseDemo();
+            loadHomepageDictionaryPromo();
             setupCardSpotlight();
             setupCardTilt();
             setupRevealObserver();

@@ -442,8 +442,13 @@
         }
         const params = new URLSearchParams(window.location.search);
         const q = params.get('q');
+        const cat = params.get('category');
         const searchEl = document.getElementById('dict-search');
         if (q && searchEl) searchEl.value = q;
+        if (cat && (dictData.categories || []).some(c => c.id === cat)) {
+            activeCategory = cat;
+            renderCategories();
+        }
         renderDictTerms();
     }
 

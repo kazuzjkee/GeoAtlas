@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Географический словарь — GeoAtlas ЮФУ</title>
-    <link rel="icon" type="image/png" href="/public/sfedu_logo.png">
+    <link rel="icon" type="image/png" href="/public/images/logo-sfedu-on-dark.png">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
@@ -84,7 +84,10 @@
             font-weight: 800;
             font-size: 17px;
         }
-        .brand img { width: 34px; height: 34px; border-radius: 8px; }
+        .brand img { width: 34px; height: 34px; border-radius: 8px; object-fit: contain; }
+        .brand .logo-dark-theme { display: none; }
+        [data-theme="dark"] .brand .logo-light-theme { display: none; }
+        [data-theme="dark"] .brand .logo-dark-theme { display: block; }
         .brand-sub { font-size: 11px; color: var(--text-light); font-weight: 600; display: block; }
         .nav-links {
             display: flex;
@@ -380,7 +383,8 @@
     <header class="topbar">
         <div class="topbar-inner">
             <a href="/" class="brand">
-                <img src="/public/sfedu_logo.png" alt="Логотип ЮФУ">
+                <img src="/public/images/logo-sfedu-on-dark.png" alt="Логотип ЮФУ" class="logo-light-theme">
+                <img src="/public/images/logo-sfedu-on-light.png" alt="Логотип ЮФУ" class="logo-dark-theme">
                 <span>
                     GeoAtlas
                     <span class="brand-sub">ЮФУ • Институт наук о Земле (ИНоЗ)</span>
