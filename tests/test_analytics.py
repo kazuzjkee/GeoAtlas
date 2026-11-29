@@ -108,6 +108,7 @@ def test_analytics_page_catalog_and_cleanup_integrity(anon_client):
         "russia_meta.json",
         "russia_quiz_map.html",
         "land_cover_summary.json",
+        "worldcover_tiles.mbtiles",
     }
 
 
@@ -211,3 +212,69 @@ def test_simplified_analytics_tabs_no_mode_b_and_no_estimated_layers():
     assert "btn-chart-pop" not in quiz_js
     assert "btn-chart-grp" not in quiz_js
     assert "Исследовать показатели территории" in quiz_js
+
+
+def test_worldcover_mbtiles_and_raster_endpoints(anon_client):
+    import sqlite3
+
+    mbt_path = BASE_DIR / "public" / "maps" / "worldcover_tiles.mbtiles"
+    assert mbt_path.is_file(), "worldcover_tiles.mbtiles must be generated"
+    conn = sqlite3.connect(f"file:{mbt_path}?mode=ro", uri=True)
+    try:
+        meta = dict(conn.execute("SELECT name, value FROM metadata").fetchall())
+        assert meta["license"] == "CC BY 4.0"
+        classes = json.loads(meta["classes"])
+        assert [c["code"] for c in classes] == [10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 100]
+        cnt_2020 = conn.execute("SELECT COUNT(*) FROM tiles WHERE year='2020'").fetchone()[0]
+        cnt_2021 = conn.execute("SELECT COUNT(*) FROM tiles WHERE year='2021'").fetchone()[0]
+        assert cnt_2020 > 100 and cnt_2021 > 100
+        sample_z, sample_x, sample_y = conn.execute(
+            "SELECT zoom_level, tile_column, tile_row FROM tiles WHERE year='2021' AND zoom_level=8 LIMIT 1"
+        ).fetchone()
+    finally:
+        conn.close()
+
+    # Tile endpoint: all classes & single-class filter
+    r_all = anon_client.get(f"/api/analytics/land-cover/tiles/2021/{sample_z}/{sample_x}/{sample_y}.png")
+    assert r_all.status_code == 200
+    assert r_all.headers["content-type"].startswith("image/png")
+    assert r_all.content.startswith(b"\x89PNG")
+
+    r_cls = anon_client.get(f"/api/analytics/land-cover/tiles/2021/{sample_z}/{sample_x}/{sample_y}.png?class_id=40")
+    assert r_cls.status_code == 200
+    assert r_cls.content.startswith(b"\x89PNG")
+
+    # Point inspection endpoint inside Rostov Oblast (Azov district ~ 47.0, 39.4)
+    r_pt = anon_client.get("/api/analytics/land-cover/point?year=2021&lat=47.0&lon=39.4")
+    assert r_pt.status_code == 200
+    pt = r_pt.json()
+    assert pt["has_data"] is True
+    assert pt["class_id"] in {10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 100}
+    assert pt["version"] == "v200"
+    assert pt["resolution"] == "10 м"
+    assert "ESA WorldCover" in pt["source"]
+
+    # Point outside region returns has_data=False cleanly
+    r_out = anon_client.get("/api/analytics/land-cover/point?year=2020&lat=55.75&lon=37.61")
+    assert r_out.status_code == 200
+    assert r_out.json()["has_data"] is False
+
+
+def test_analytics_csv_utf8_bom_and_png_export_support(anon_client):
+    for url in (
+        "/api/analytics/export/csv?mode=historical&region=rostov&indicator=population_avg&year=2024",
+        "/api/analytics/export/csv?mode=land_cover&region=krasnodar&year=2021&class_id=40",
+        "/api/analytics/export/csv?mode=compare&items=rostov:60601000,krasnodar:03701000&indicator=population_avg&year=2024",
+    ):
+        r = anon_client.get(url)
+        assert r.status_code == 200
+        assert r.content.startswith(b"\xef\xbb\xbf")  # UTF-8 BOM for Excel
+        text = r.content.decode("utf-8-sig")
+        assert "ОКТМО" in text
+        assert "Источник" in text
+
+    an_html = (BASE_DIR / "analytics.html").read_text(encoding="utf-8")
+    an_js = (BASE_DIR / "public" / "analytics.js").read_text(encoding="utf-8")
+    assert "lc-mode-sat-btn" in an_html
+    assert "exportAnalyticsMapPng" in an_js
+    assert "exportAnalyticsCsv" in an_js

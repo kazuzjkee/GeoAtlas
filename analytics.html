@@ -301,6 +301,10 @@
                     </div>
                     <div id="hist-method-note" style="font-size:12px;color:var(--text-muted);border-top:1px solid var(--border);padding-top:10px;"></div>
                     <div id="hist-source-box" style="font-size:11.5px;color:var(--text-light);"></div>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;padding-top:4px;">
+                        <button type="button" class="btn btn-sm" id="hist-export-csv-btn" onclick="exportAnalyticsCsv('historical')">📥 Экспорт CSV</button>
+                        <button type="button" class="btn btn-sm" id="hist-export-png-btn" onclick="exportAnalyticsMapPng('historical')">🖼️ Сохранить PNG</button>
+                    </div>
                 </aside>
 
                 <div class="map-stage">
@@ -322,50 +326,74 @@
 
         <!-- 2. ЗЕМНОЙ ПОКРОВ -->
         <section id="tab-land-cover" class="card" style="display:none;">
-            <h2 style="margin:0 0 8px;font-size:19px;">🛰️ Структура земного покрова по муниципалитетам (ESA WorldCover 10m)</h2>
+            <div class="mode-switch" role="group" aria-label="Режим анализа земного покрова">
+                <button type="button" class="mode-btn active" id="lc-mode-mun-btn" onclick="switchLandCoverMode('municipal')">📊 Структура по муниципалитетам</button>
+                <button type="button" class="mode-btn" id="lc-mode-sat-btn" onclick="switchLandCoverMode('satellite')">🛰️ Спутниковая карта земного покрова</button>
+            </div>
             <div id="lc-warning" class="warn-banner">Загрузка сведений о классификации...</div>
 
-            <div id="lc-mode-municipal">
-                <div id="lc-geom-warning" class="err-banner" style="display:none;"></div>
-                <button type="button" class="btn mobile-filter-toggle" onclick="toggleMobileParams('lc-params')">⚙️ Параметры слоя</button>
-                <div class="workspace-grid">
-                    <aside id="lc-params" class="params-panel collapsed-mobile">
-                        <div class="ctrl-group">
-                            <label for="lc-region">Регион</label>
-                            <select id="lc-region" class="ctrl-input" onchange="loadLandCoverRegion()">
-                                <option value="rostov">Ростовская область (55 МО)</option>
-                                <option value="krasnodar">Краснодарский край (44 МО)</option>
-                            </select>
+            <div id="lc-geom-warning" class="err-banner" style="display:none;"></div>
+            <button type="button" class="btn mobile-filter-toggle" onclick="toggleMobileParams('lc-params')">⚙️ Параметры слоя</button>
+            <div class="workspace-grid">
+                <aside id="lc-params" class="params-panel collapsed-mobile">
+                    <div class="ctrl-group">
+                        <label for="lc-region">Регион</label>
+                        <select id="lc-region" class="ctrl-input" onchange="loadLandCoverRegion()">
+                            <option value="rostov">Ростовская область (55 МО)</option>
+                            <option value="krasnodar">Краснодарский край (44 МО)</option>
+                        </select>
+                    </div>
+                    <div class="ctrl-group">
+                        <label for="lc-year">Версия продукта ESA WorldCover</label>
+                        <select id="lc-year" class="ctrl-input" onchange="onLandCoverParamChange()">
+                            <option value="2021">2021 — ESA WorldCover 2021 v200</option>
+                            <option value="2020">2020 — ESA WorldCover 2020 v100</option>
+                        </select>
+                    </div>
+                    <div class="ctrl-group">
+                        <label for="lc-class">Класс земного покрова</label>
+                        <select id="lc-class" class="ctrl-input" onchange="onLandCoverParamChange()"></select>
+                    </div>
+                    <div class="ctrl-group" id="lc-opacity-wrap" style="display:none;">
+                        <label for="lc-opacity">Прозрачность растра: <strong id="lc-opacity-val">80%</strong></label>
+                        <input type="range" id="lc-opacity" min="20" max="100" step="5" value="80" oninput="updateSatelliteOpacity()">
+                    </div>
+                    <details style="font-size:12px;color:var(--text-muted);border-top:1px solid var(--border);padding-top:10px;">
+                        <summary style="cursor:pointer;font-weight:700;color:var(--text-main);">📘 Методология и источники</summary>
+                        <div style="margin-top:6px;display:flex;flex-direction:column;gap:5px;">
+                            <div><strong>Источник:</strong> ESA WorldCover 10m (CC BY 4.0), разрешение 10 м.</div>
+                            <div><strong>Земной покров vs землепользование:</strong> отражает физический покров (леса, пашня, застройка, вода), а не юридические категории земель.</div>
+                            <div><strong>Классификация:</strong> строится по радарным и оптическим снимкам Sentinel-1/2 (11 классов).</div>
+                            <div><strong>Версии v100 и v200:</strong> 2020 (v100) и 2021 (v200) получены разными версиями алгоритмов — их прямую разность нельзя трактовать как достоверное изменение территории.</div>
                         </div>
-                        <div class="ctrl-group">
-                            <label for="lc-class">Класс земного покрова</label>
-                            <select id="lc-class" class="ctrl-input" onchange="renderLandCoverMap()"></select>
-                        </div>
-                        <div class="ctrl-group">
-                            <label for="lc-year">Продукт / год</label>
-                            <select id="lc-year" class="ctrl-input" onchange="renderLandCoverMap()">
-                                <option value="2021">2021 — WorldCover v200</option>
-                                <option value="2020">2020 — WorldCover v100</option>
-                            </select>
-                        </div>
-                        <div style="font-size:12px;color:var(--text-muted);border-top:1px solid var(--border);padding-top:10px;">
-                            <strong>Методика расчёта:</strong> площади пикселей (10 м) агрегированы с коррекцией на широту; эталонная площадь — Albers Equal-Area (ESRI:102025). Пропуски (NoData) учитываются отдельно.
-                        </div>
-                        <div id="lc-source-box" style="font-size:11.5px;color:var(--text-light);"></div>
-                    </aside>
+                    </details>
+                    <div id="lc-source-box" style="font-size:11.5px;color:var(--text-light);"></div>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;padding-top:4px;">
+                        <button type="button" class="btn btn-sm" id="lc-export-csv-btn" onclick="exportAnalyticsCsv('land_cover')">📥 Экспорт CSV</button>
+                        <button type="button" class="btn btn-sm" id="lc-export-png-btn" onclick="exportAnalyticsMapPng('land_cover')">🖼️ Сохранить PNG</button>
+                    </div>
+                </aside>
 
-                    <div class="map-stage">
-                        <div id="lc-map" class="map-box"></div>
-                        <div id="lc-legend" class="legend-bar"></div>
+                <div class="map-stage">
+                    <div id="lc-status-badges" class="status-badges"></div>
+                    <div id="lc-map" class="map-box"></div>
+                    <div id="lc-legend" class="legend-bar"></div>
 
-                        <div class="territory-detail-grid">
-                            <div>
-                                <h3 id="lc-sel-title" style="margin:0 0 4px;font-size:16.5px;">Выберите муниципалитет на карте</h3>
-                                <div id="lc-sel-meta" style="font-size:12.5px;color:var(--text-muted);margin-bottom:8px;">Нажмите на район для просмотра структуры классов, валидного покрытия и NoData.</div>
-                                <div id="lc-sel-classes" style="font-size:12px;"></div>
-                            </div>
-                            <div style="position:relative;height:230px;"><canvas id="lc-chart"></canvas></div>
+                    <div id="lc-point-box" class="territory-detail-grid" style="display:none;">
+                        <div style="grid-column:1 / -1;">
+                            <h3 id="lc-pt-title" style="margin:0 0 6px;font-size:16px;">Нажмите на точку на спутниковой карте</h3>
+                            <div id="lc-pt-meta" style="font-size:13px;color:var(--text-muted);">Клик по любой точке Ростовской области или Краснодарского края считывает оригинальный класс 10-метрового растра ESA WorldCover.</div>
+                            <div id="lc-pt-actions" style="margin-top:8px;"></div>
                         </div>
+                    </div>
+
+                    <div id="lc-mun-detail-box" class="territory-detail-grid">
+                        <div>
+                            <h3 id="lc-sel-title" style="margin:0 0 4px;font-size:16.5px;">Выберите муниципалитет на карте</h3>
+                            <div id="lc-sel-meta" style="font-size:12.5px;color:var(--text-muted);margin-bottom:8px;">Нажмите на район для просмотра структуры классов, валидного покрытия и NoData.</div>
+                            <div id="lc-sel-classes" style="font-size:12px;"></div>
+                        </div>
+                        <div style="position:relative;height:230px;"><canvas id="lc-chart"></canvas></div>
                     </div>
                 </div>
             </div>
@@ -382,6 +410,7 @@
                 <div class="ctrl-group" style="min-width:220px;"><label for="cmp-indicator">Показатель</label><select id="cmp-indicator" class="ctrl-input" onchange="runComparison({syncYears:true})"></select></div>
                 <div class="ctrl-group" style="min-width:120px;"><label for="cmp-year">Общий год</label><select id="cmp-year" class="ctrl-input" onchange="runComparison({syncYears:false})"></select></div>
                 <button type="button" class="btn btn-primary" onclick="runComparison({syncYears:false})">Обновить</button>
+                <button type="button" class="btn" id="cmp-export-csv-btn" onclick="exportAnalyticsCsv('compare')">📥 Экспорт CSV</button>
             </div>
             <div id="cmp-error" class="err-banner" style="display:none;"></div>
             <div id="cmp-warnings"></div>
