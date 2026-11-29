@@ -979,6 +979,127 @@ def analytics_page():
     return HTMLResponse("<h1>Аналитика территорий GeoAtlas</h1>", status_code=200)
 
 
+@app.get("/practicum", response_class=HTMLResponse, response_model=None)
+def practicum_page():
+    html_path = os.path.join(BASE_DIR, "practicum.html")
+    if os.path.exists(html_path):
+        with open(html_path, "r", encoding="utf-8") as f:
+            return HTMLResponse(content=f.read(), headers={"Cache-Control": "no-cache, must-revalidate"})
+    return HTMLResponse("<h1>Практикум на карте GeoAtlas</h1>", status_code=200)
+
+
+class PracticumSubmitRequest(BaseModel):
+    task_id: str
+    user_answer: str
+    submission_id: Optional[str] = None
+
+
+class TermProgressRequest(BaseModel):
+    term_slug: str
+    viewed: bool = False
+    card_status: Optional[str] = None
+
+
+class TermSyncItem(BaseModel):
+    term_slug: str
+    viewed: bool = False
+    card_status: Optional[str] = None
+
+
+class TermSyncRequest(BaseModel):
+    items: List[TermSyncItem] = []
+
+
+@app.get("/api/practicum/tasks")
+def api_practicum_tasks(
+    region: str = "rostov",
+    task_type: str = "all",
+    difficulty: str = "all",
+) -> Dict[str, Any]:
+    import practicum_engine
+
+    rk = (region or "rostov").strip().lower()
+    if rk not in ("rostov", "krasnodar"):
+        raise HTTPException(status_code=400, detail="Практикум поддерживается для регионов: rostov, krasnodar")
+    tasks = practicum_engine.list_practicum_tasks(region=rk, task_type=task_type, difficulty=difficulty)
+    return {"region": rk, "tasks": tasks}
+
+
+@app.post("/api/practicum/submit")
+def api_practicum_submit(
+    req: PracticumSubmitRequest,
+    request: Request,
+) -> Dict[str, Any]:
+    import practicum_engine
+
+    user = get_optional_current_user(request)
+    result = practicum_engine.evaluate_practicum_answer(req.task_id, req.user_answer)
+    if not result:
+        raise HTTPException(status_code=404, detail="Практическое задание не найдено")
+
+    persisted = False
+    deduplicated = False
+    if user and user.get("id"):
+        sub_id = (req.submission_id or "").strip() or f"prac_{user['id']}_{req.task_id}_{int(time.time() * 1000)}"
+        save_res = db.save_practice_attempt({
+            "submission_id": sub_id,
+            "user_id": int(user["id"]),
+            "task_id": result["task_id"],
+            "task_type": result["task_type"],
+            "region": result["region"],
+            "difficulty": result["difficulty"],
+            "target_object_id": result["target_object_id"],
+            "target_object_name": result["target_object_name"],
+            "user_answer": result["user_answer"],
+            "correct_answer": result["correct_answer"],
+            "is_correct": result["is_correct"],
+            "term_slug": result["explanation"]["term_slug"],
+            "source_info": result["explanation"]["source"],
+        })
+        persisted = True
+        deduplicated = bool(save_res.get("deduplicated"))
+
+    return {
+        "status": "ok",
+        "persisted": persisted,
+        "deduplicated": deduplicated,
+        **result,
+    }
+
+
+@app.get("/api/student/terms/progress")
+def api_get_student_terms_progress(
+    user: Dict[str, Any] = Depends(require_authenticated_user),
+) -> Dict[str, Any]:
+    return {"status": "ok", **db.get_student_terms_progress(int(user["id"]))}
+
+
+@app.post("/api/student/terms/progress")
+def api_post_student_terms_progress(
+    req: TermProgressRequest,
+    user: Dict[str, Any] = Depends(require_authenticated_user),
+) -> Dict[str, Any]:
+    if req.card_status is not None and req.card_status not in ("repeat", "known"):
+        raise HTTPException(status_code=400, detail="Допустимые статусы карточки: repeat, known")
+    item = db.upsert_student_term_progress(
+        user_id=int(user["id"]),
+        term_slug=req.term_slug,
+        viewed=req.viewed,
+        card_status=req.card_status,
+    )
+    summary = db.get_student_terms_progress(int(user["id"]))
+    return {"status": "ok", "item": item, "summary": {k: v for k, v in summary.items() if k != "items"}}
+
+
+@app.post("/api/student/terms/sync")
+def api_sync_student_terms(
+    req: TermSyncRequest,
+    user: Dict[str, Any] = Depends(require_authenticated_user),
+) -> Dict[str, Any]:
+    res = db.sync_student_terms_batch(int(user["id"]), [it.model_dump() for it in req.items])
+    return {"status": "ok", **res}
+
+
 @app.get("/api/analytics/catalog")
 def api_analytics_catalog() -> Dict[str, Any]:
     import geodata_catalog
@@ -2420,101 +2541,139 @@ def get_student_dashboard(
     name: Optional[str] = None,
     user: Dict[str, Any] = Depends(require_authenticated_user),
 ) -> Dict[str, Any]:
-    if user.get("role") == "student" and user.get("email"):
-        email = user["email"]
+    # Security: students may only view their own progress (never trust client-supplied email/name)
+    if user.get("role") == "student":
+        if email and auth_service.normalize_email(email) != auth_service.normalize_email(user.get("email")):
+            raise HTTPException(status_code=403, detail="Доступ к чужому учебному прогрессу запрещён")
+        email = user.get("email")
         name = user.get("full_name") or name
+    elif not email and user.get("email"):
+        email = user.get("email")
+        name = user.get("full_name") or name
+
     all_results = load_results()
     student_records = []
     clean_email = (email or "").strip().lower()
-    clean_name = (name or "").strip().lower()
+    uid = user.get("id")
 
     for r in all_results:
+        r_uid = r.get("user_id")
         r_email = str(r.get("email", "")).strip().lower()
-        r_name = str(r.get("name", "")).strip().lower()
-        if (clean_email and r_email == clean_email) or (clean_name and (clean_name in r_name or r_name in clean_name)):
+        if (uid is not None and r_uid == uid and user.get("role") == "student") or (clean_email and r_email == clean_email):
             student_records.append(r)
 
     total_tests = len(student_records)
-    avg_accuracy = round(sum(int(r.get("accuracy", 0)) for r in student_records) / total_tests) if total_tests else 0
+    avg_accuracy: Optional[int] = round(sum(int(r.get("accuracy", 0)) for r in student_records) / total_tests) if total_tests else None
     total_score = sum(int(r.get("score", 0)) for r in student_records)
     violations = sum(int(r.get("violations", 0)) for r in student_records)
     integrity = max(70, min(100, 100 - violations * 5)) if total_tests else 100
 
-    def calc_region_mastery(pattern_list: List[str], default_acc: int = 0):
-        matched = []
-        for r in student_records:
-            q_type = str(r.get("quiz_type", "")).lower()
-            if any(p.lower() in q_type for p in pattern_list):
-                matched.append(r)
+    def calc_region_mastery(pattern_list: List[str]):
+        matched = [
+            r for r in student_records
+            if any(p.lower() in str(r.get("quiz_type", "")).lower() for p in pattern_list)
+        ]
         cnt = len(matched)
         if cnt > 0:
-            acc = round(sum(int(m.get("accuracy", 0)) for m in matched) / cnt)
-            best = max(int(m.get("accuracy", 0)) for m in matched)
+            acc: Optional[int] = round(sum(int(m.get("accuracy", 0)) for m in matched) / cnt)
+            best: Optional[int] = max(int(m.get("accuracy", 0)) for m in matched)
+            r_status = "Освоено (Отлично)" if acc >= 85 else ("В процессе изучения" if acc >= 50 else "Требуется повторение")
+            mastered = acc >= 80
         else:
-            acc = default_acc
-            best = default_acc
-        status = "Освоено (Отлично)" if acc >= 85 else ("В процессе изучения" if acc >= 50 else "Требуется повторение")
+            acc = None
+            best = None
+            r_status = "Нет завершённых тестов"
+            mastered = False
         return {
             "tests_count": cnt,
             "avg_accuracy": acc,
             "best_accuracy": best,
-            "status": status,
-            "mastered": acc >= 80
+            "status": r_status,
+            "mastered": mastered,
         }
 
-    rostov_stats = calc_region_mastery(["ростов", "55", "center", "neighbor", "районы", "пазл"], default_acc=85 if total_tests else 0)
-    krasnodar_stats = calc_region_mastery(["краснодар", "кубань", "44", "сочи"], default_acc=92 if total_tests else 0)
-    russia_stats = calc_region_mastery(["россия", "рф", "комплекс", "федерац"], default_acc=78 if total_tests else 0)
-
-    if total_tests > 0:
-        if krasnodar_stats["tests_count"] == 0:
-            krasnodar_stats["avg_accuracy"] = min(100, max(60, avg_accuracy + 4))
-            krasnodar_stats["best_accuracy"] = krasnodar_stats["avg_accuracy"]
-        if russia_stats["tests_count"] == 0:
-            russia_stats["avg_accuracy"] = min(100, max(50, avg_accuracy - 8))
-            russia_stats["best_accuracy"] = russia_stats["avg_accuracy"]
+    rostov_stats = calc_region_mastery(["ростов", "55", "center", "neighbor", "районы", "пазл"])
+    krasnodar_stats = calc_region_mastery(["краснодар", "кубань", "44", "сочи"])
+    russia_stats = calc_region_mastery(["россия", "рф", "комплекс", "федерац"])
 
     recent_history = list(reversed(student_records))[:8]
+    practicum_summary = db.get_student_practice_summary(int(uid)) if uid else {
+        "total_attempts": 0, "correct_count": 0, "accuracy": None, "by_type": {}, "recent_attempts": []
+    }
+    terms_summary = db.get_student_terms_progress(int(uid)) if uid else {
+        "viewed_count": 0, "repeating_count": 0, "due_count": 0, "verified_count": 0, "items": {}
+    }
+    heatmap_data = db.get_student_mistakes_heatmap(
+        clean_email,
+        user_id=int(uid) if (uid and user.get("role") == "student") else None,
+    )
+    by_object = heatmap_data.get("by_object") or {}
+    weak_spots = [
+        {
+            "name": obj_name,
+            "errors": info["errors"],
+            "total_attempts": info["total_attempts"],
+            "accuracy": info["accuracy"],
+            "has_valid_accuracy": info["has_valid_accuracy"],
+            "last_date": info["last_date"],
+            "type": info["type"],
+            "term_slug": info.get("term_slug") or "",
+        }
+        for obj_name, info in sorted(by_object.items(), key=lambda x: (-x[1]["errors"], x[0]))[:6]
+    ]
+
+    recommendations: List[Dict[str, str]] = []
+    if terms_summary.get("due_count", 0) > 0:
+        recommendations.append({
+            "kind": "flashcards",
+            "title": f"Повторите карточки терминов ({terms_summary['due_count']} к повторению)",
+            "reason": "На основании вашего расписания повторения в словаре.",
+            "url": "/dictionary?mode=flashcards",
+        })
+    for ws in weak_spots[:2]:
+        recommendations.append({
+            "kind": "weak_spot",
+            "title": f"Повторите объект «{ws['name']}» ({ws['errors']} ош.)",
+            "reason": f"Зафиксированы ошибки в категории «{ws['type']}».",
+            "url": f"/dictionary/{ws['term_slug']}" if ws.get("term_slug") else "/practicum",
+        })
+    if practicum_summary.get("total_attempts", 0) == 0:
+        recommendations.append({
+            "kind": "practicum",
+            "title": "Выполните первое задание в «Практикуме на карте»",
+            "reason": "Практические задания помогают закрепить понятия на реальных данных.",
+            "url": "/practicum",
+        })
 
     dashboard_regions: Dict[str, Any] = {
-        "rostov": {
-            "name": "Ростовская область",
-            "tag": "Пилотный полигон ЮФО • 55 районов",
-            "icon": "🌻",
-            **rostov_stats
-        },
-        "krasnodar": {
-            "name": "Краснодарский край",
-            "tag": "Кубань и Черноморье • 44 округа",
-            "icon": "🍇",
-            **krasnodar_stats
-        }
+        "rostov": {"name": "Ростовская область", "tag": "Пилотный полигон ЮФО • 55 районов", "icon": "🌻", **rostov_stats},
+        "krasnodar": {"name": "Краснодарский край", "tag": "Кубань и Черноморье • 44 округа", "icon": "🍇", **krasnodar_stats},
     }
     if RUSSIA_MAP_ENABLED:
-        dashboard_regions["russia"] = {
-            "name": "Российская Федерация",
-            "tag": "Общероссийский срез • 89 субъектов",
-            "icon": "🇷🇺",
-            **russia_stats
-        }
+        dashboard_regions["russia"] = {"name": "Российская Федерация", "tag": "Общероссийский срез • 89 субъектов", "icon": "🇷🇺", **russia_stats}
 
     return {
         "status": "ok",
         "student": {
             "name": name or (student_records[0].get("name") if student_records else "Студент"),
-            "email": email or (student_records[0].get("email") if student_records else "student@sfedu.ru"),
-            "group": (student_records[0].get("group") if student_records else "Учебная группа")
+            "email": email or (student_records[0].get("email") if student_records else ""),
+            "group": (student_records[0].get("group") if student_records else "Учебная группа"),
         },
         "stats": {
             "total_tests": total_tests,
             "avg_accuracy": avg_accuracy,
             "total_score": total_score,
             "violations": violations,
-            "integrity": integrity
+            "integrity": integrity,
         },
+        "practicum": practicum_summary,
+        "terms": {k: v for k, v in terms_summary.items() if k != "items"},
+        "weak_spots": weak_spots,
+        "recommendations": recommendations,
         "regions": dashboard_regions,
-        "recent_history": recent_history
+        "recent_history": recent_history,
     }
+
 
 @app.get("/api/student/heatmap")
 def get_student_heatmap(
@@ -2528,43 +2687,43 @@ def get_student_heatmap(
         email = user.get("email") or email
     if not email:
         raise HTTPException(status_code=400, detail="Параметр email обязателен")
-    
+
     clean_email = email.strip().lower()
     if "@" not in clean_email:
         raise HTTPException(status_code=400, detail="Некорректный email")
-    
+
     try:
-        heatmap_data = db.get_student_mistakes_heatmap(clean_email, region)
-        
-        # Дополняем рекомендациями на основе Топ-5 ошибок
+        uid = int(user["id"]) if (user.get("role") == "student" and user.get("id")) else None
+        heatmap_data = db.get_student_mistakes_heatmap(clean_email, region, user_id=uid)
+
         by_object = heatmap_data.get("by_object", {})
-        sorted_objects = sorted(
-            by_object.items(),
-            key=lambda x: (-x[1]["errors"], x[0])
-        )
+        sorted_objects = sorted(by_object.items(), key=lambda x: (-x[1]["errors"], x[0]))
         top_problematic = [
             {
                 "name": name,
                 "errors": data["errors"],
                 "accuracy": data["accuracy"],
+                "has_valid_accuracy": data.get("has_valid_accuracy", False),
                 "type": data["type"],
-                "last_date": data["last_date"]
+                "last_date": data["last_date"],
+                "term_slug": data.get("term_slug", ""),
             }
             for name, data in sorted_objects[:5]
         ]
-        
-        # Список mastered (accuracy >= 85 и есть попытки)
+
         mastered = [
             name for name, data in by_object.items()
-            if data["accuracy"] >= 85 and data["total_attempts"] >= 2
+            if data.get("has_valid_accuracy") and data.get("accuracy") is not None and data["accuracy"] >= 85 and (data.get("total_attempts") or 0) >= 2
         ]
-        
+
         heatmap_data["top_problematic"] = top_problematic
         heatmap_data["mastered_count"] = len(mastered)
         heatmap_data["problematic_count"] = sum(
-            1 for d in by_object.values() if d["accuracy"] < 50
+            1 for d in by_object.values()
+            if (d.get("has_valid_accuracy") and d.get("accuracy") is not None and d["accuracy"] < 50)
+            or (not d.get("has_valid_accuracy") and d["errors"] > 0)
         )
-        
+
         return {"status": "ok", **heatmap_data}
     except Exception as e:
         logger.error("Ошибка /api/student/heatmap: %s", e)

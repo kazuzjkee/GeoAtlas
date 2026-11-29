@@ -3,6 +3,7 @@
 
     const FAV_KEY = 'geoatlas_dict_favorites';
     const RECENT_KEY = 'geoatlas_dict_recent';
+    const FLASH_KEY = 'geoatlas_flashcards_v1';
 
     let dictData = { metadata: {}, categories: [], terms: [] };
     let termsBySlug = new Map();
@@ -297,11 +298,15 @@
         }
 
         pushRecent(term.slug);
+        markTermViewed(term.slug);
         renderPersonalBars();
 
         const isFav = getFavorites().includes(term.slug);
         const relTerms = (term.related || []).map(s => termsBySlug.get(s)).filter(Boolean);
         const simTerms = getSimilarTerms(term);
+        const mapLinks = Array.isArray(term.map_links) ? term.map_links : [];
+        const analyticsLinks = mapLinks.filter(m => m.type === 'analytics_indicator' || m.type === 'land_cover');
+        const cartoLinks = mapLinks.filter(m => m.type === 'quiz_map');
 
         artView.innerHTML = `
             <div class="breadcrumbs" aria-label="Хлебные крошки">
@@ -319,6 +324,7 @@
                         ${term.synonyms && term.synonyms.length ? `<div style="font-size:13px;color:var(--text-light);">Синонимы: ${term.synonyms.map(escapeHtml).join(', ')}</div>` : ''}
                     </div>
                     <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                        <button type="button" class="btn btn-primary" onclick="openFlashcardsMode('${escapeHtml(term.slug)}')">🧠 Запомнить термин</button>
                         <button type="button" class="btn ${isFav ? 'btn-primary' : ''}" id="article-fav-btn" onclick="toggleArticleFav('${escapeHtml(term.slug)}')">
                             ${isFav ? '⭐ В избранном' : '☆ В избранное'}
                         </button>
@@ -346,20 +352,42 @@
                     ${term.units ? `<div style="margin-top:6px;"><strong>Единицы измерения:</strong> <code>${escapeHtml(term.units)}</code></div>` : ''}
                 </div>
 
-                ${relTerms.length ? `
+                ${mapLinks.length ? `
                 <div class="article-section">
-                    <h3>Связанные понятия</h3>
-                    <div class="chip-row">
-                        ${relTerms.map(r => `<a href="/dictionary/${escapeHtml(r.slug)}" class="chip" onclick="event.preventDefault(); openDictArticle('${escapeHtml(r.slug)}');">${escapeHtml(r.title)}</a>`).join('')}
+                    <h3>🗺️ Изучить на карте</h3>
+                    <div class="chip-row" style="margin-bottom:${analyticsLinks.length ? '10px' : '0'};">
+                        ${cartoLinks.map(m => `<a href="${escapeHtml(m.url)}" class="btn btn-sm">${escapeHtml(m.label)} →</a>`).join('')}
+                        ${!cartoLinks.length ? `<a href="/analytics" class="btn btn-sm">Открыть интерактивную аналитику →</a>` : ''}
                     </div>
+                    ${analyticsLinks.length ? `
+                    <div style="margin-top:8px;">
+                        <strong style="font-size:13px;">📊 Посмотреть статистику и сравнить территории:</strong>
+                        <div class="chip-row" style="margin-top:6px;">
+                            ${analyticsLinks.map(m => `<a href="${escapeHtml(m.url)}" class="btn btn-sm btn-primary">${escapeHtml(m.label)} →</a>`).join('')}
+                        </div>
+                    </div>` : ''}
                 </div>` : ''}
 
-                ${simTerms.length ? `
+                ${(relTerms.length || simTerms.length) ? `
                 <div class="article-section">
-                    <h3>Похожие термины</h3>
-                    <div class="chip-row">
-                        ${simTerms.map(s => `<a href="/dictionary/${escapeHtml(s.slug)}" class="chip" onclick="event.preventDefault(); openDictArticle('${escapeHtml(s.slug)}');">${escapeHtml(s.title)}</a>`).join('')}
+                    <h3>Тематическая подборка и взаимосвязи</h3>
+                    <div style="font-size:12.5px;color:var(--text-muted);margin-bottom:8px;">
+                        Раздел: <strong>${escapeHtml(term.category_name)}</strong> → <strong>${escapeHtml(term.title)}</strong>
                     </div>
+                    ${relTerms.length ? `
+                    <div style="margin-bottom:8px;">
+                        <strong style="font-size:12px;color:var(--text-light);">Связанные понятия:</strong>
+                        <div class="chip-row" style="margin-top:4px;">
+                            ${relTerms.map(r => `<a href="/dictionary/${escapeHtml(r.slug)}" class="chip" onclick="event.preventDefault(); openDictArticle('${escapeHtml(r.slug)}');">${escapeHtml(r.title)}</a>`).join('')}
+                        </div>
+                    </div>` : ''}
+                    ${simTerms.length ? `
+                    <div>
+                        <strong style="font-size:12px;color:var(--text-light);">Похожие и часто сопоставляемые термины:</strong>
+                        <div class="chip-row" style="margin-top:4px;">
+                            ${simTerms.map(s => `<a href="/dictionary/${escapeHtml(s.slug)}" class="chip" onclick="event.preventDefault(); openDictArticle('${escapeHtml(s.slug)}');">${escapeHtml(s.title)}</a>`).join('')}
+                        </div>
+                    </div>` : ''}
                 </div>` : ''}
 
                 <div class="article-section">
@@ -386,8 +414,10 @@
     window.backToDictionary = function (catId) {
         const catView = document.getElementById('dict-catalog-view');
         const artView = document.getElementById('dict-article-view');
+        const fcView = document.getElementById('dict-flashcards-view');
         if (catView) catView.style.display = 'block';
         if (artView) artView.style.display = 'none';
+        if (fcView) fcView.style.display = 'none';
         if (catId) {
             activeCategory = catId;
             renderCategories();
@@ -480,6 +510,202 @@
         });
 
         handleInitialRoute();
+        syncGuestFlashcardsIfAuth();
+        const urlParams = new URLSearchParams(window.location.search);
+        if (urlParams.get('mode') === 'flashcards') {
+            openFlashcardsMode();
+        }
+    }
+
+    // ==================== FLASHCARDS & TERM PROGRESS ====================
+    let fcStateMap = {};
+    let fcQueue = [];
+    let fcIdx = 0;
+    let fcFlipped = false;
+    let fcCatFilter = 'all';
+    let fcOnlyHard = false;
+
+    function loadLocalFlashcards() {
+        try {
+            const obj = JSON.parse(localStorage.getItem(FLASH_KEY) || '{}');
+            return (obj && typeof obj === 'object') ? obj : {};
+        } catch (e) { return {}; }
+    }
+
+    function saveLocalFlashcards(map) {
+        try { localStorage.setItem(FLASH_KEY, JSON.stringify(map)); } catch (e) {}
+    }
+
+    function markTermViewed(slug) {
+        fcStateMap = loadLocalFlashcards();
+        if (!fcStateMap[slug]) {
+            fcStateMap[slug] = { term_slug: slug, viewed: true, card_status: 'none', repetitions: 0, next_review_at: null };
+        } else {
+            fcStateMap[slug].viewed = true;
+        }
+        saveLocalFlashcards(fcStateMap);
+        fetch('/api/student/terms/progress', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ term_slug: slug, viewed: true }),
+        }).catch(() => {});
+    }
+
+    async function syncGuestFlashcardsIfAuth() {
+        fcStateMap = loadLocalFlashcards();
+        const items = Object.values(fcStateMap);
+        try {
+            const res = items.length
+                ? await fetch('/api/student/terms/sync', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ items }),
+                })
+                : await fetch('/api/student/terms/progress');
+            if (res.ok) {
+                const data = await res.json();
+                if (data.items) {
+                    fcStateMap = { ...fcStateMap, ...data.items };
+                    saveLocalFlashcards(fcStateMap);
+                }
+            }
+        } catch (e) {}
+    }
+
+    window.openFlashcardsMode = function (focusSlug) {
+        const catView = document.getElementById('dict-catalog-view');
+        const artView = document.getElementById('dict-article-view');
+        const fcView = document.getElementById('dict-flashcards-view');
+        if (!fcView) return;
+        if (catView) catView.style.display = 'none';
+        if (artView) artView.style.display = 'none';
+        fcView.style.display = 'block';
+
+        fcStateMap = loadLocalFlashcards();
+        buildFlashcardsQueue(focusSlug);
+        renderFlashcardView();
+    };
+
+    function buildFlashcardsQueue(focusSlug) {
+        const now = Date.now() / 1000;
+        let pool = (dictData.terms || []).slice();
+        if (fcCatFilter !== 'all') pool = pool.filter(t => t.category === fcCatFilter);
+        if (fcOnlyHard) {
+            pool = pool.filter(t => {
+                const st = fcStateMap[t.slug];
+                return st && (st.card_status === 'repeat' || (st.next_review_at && st.next_review_at <= now));
+            });
+        }
+        pool.sort((a, b) => {
+            if (focusSlug && a.slug === focusSlug) return -1;
+            if (focusSlug && b.slug === focusSlug) return 1;
+            const sa = fcStateMap[a.slug]?.card_status === 'repeat' ? 0 : 1;
+            const sb = fcStateMap[b.slug]?.card_status === 'repeat' ? 0 : 1;
+            return sa - sb;
+        });
+        fcQueue = pool;
+        fcIdx = 0;
+        fcFlipped = false;
+    }
+
+    window.onFlashcardFilterChange = function () {
+        const catSel = document.getElementById('fc-cat-select');
+        const hardChk = document.getElementById('fc-hard-only');
+        fcCatFilter = catSel ? catSel.value : 'all';
+        fcOnlyHard = hardChk ? hardChk.checked : false;
+        buildFlashcardsQueue();
+        renderFlashcardView();
+    };
+
+    window.flipFlashcard = function () {
+        fcFlipped = !fcFlipped;
+        renderFlashcardView();
+    };
+
+    window.rateFlashcard = function (status) {
+        const t = fcQueue[fcIdx];
+        if (!t) return;
+        const now = Date.now() / 1000;
+        const cur = fcStateMap[t.slug] || { term_slug: t.slug, viewed: true, card_status: 'none', repetitions: 0 };
+        const reps = status === 'known' ? (Number(cur.repetitions || 0) + 1) : 0;
+        const nextSec = status === 'repeat' ? 600 : ([1, 3, 7, 14][Math.min(3, Math.max(0, reps - 1))] * 86400);
+        fcStateMap[t.slug] = {
+            ...cur,
+            card_status: status,
+            repetitions: reps,
+            last_reviewed_at: now,
+            next_review_at: now + nextSec,
+        };
+        saveLocalFlashcards(fcStateMap);
+        fetch('/api/student/terms/progress', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ term_slug: t.slug, viewed: true, card_status: status }),
+        }).catch(() => {});
+
+        fcIdx = (fcIdx + 1) % Math.max(1, fcQueue.length);
+        fcFlipped = false;
+        renderFlashcardView();
+    };
+
+    window.nextFlashcard = function () {
+        if (!fcQueue.length) return;
+        fcIdx = (fcIdx + 1) % fcQueue.length;
+        fcFlipped = false;
+        renderFlashcardView();
+    };
+
+    function renderFlashcardView() {
+        const fcView = document.getElementById('dict-flashcards-view');
+        if (!fcView) return;
+        const cats = (dictData.categories || []).map(c =>
+            `<option value="${escapeHtml(c.id)}" ${fcCatFilter === c.id ? 'selected' : ''}>${escapeHtml(c.name)}</option>`
+        ).join('');
+        const t = fcQueue[fcIdx];
+        const st = t ? (fcStateMap[t.slug] || {}) : {};
+        const statusBadge = st.card_status === 'repeat' ? '🔄 Нужно повторить' : (st.card_status === 'known' ? `✅ Знаю (повт.: ${st.repetitions || 1})` : '🆕 Новая');
+
+        fcView.innerHTML = `
+            <div class="article-card">
+                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:14px;">
+                    <div>
+                        <span class="eyebrow">Самооценка и интервальное повторение</span>
+                        <h2 style="margin:0;">🃏 Карточки для повторения</h2>
+                    </div>
+                    <button type="button" class="btn" onclick="backToDictionary()">← Вернуться к словарю</button>
+                </div>
+                <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:16px;">
+                    <select id="fc-cat-select" class="btn" onchange="onFlashcardFilterChange()">
+                        <option value="all">Все категории</option>
+                        ${cats}
+                    </select>
+                    <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;cursor:pointer;">
+                        <input type="checkbox" id="fc-hard-only" ${fcOnlyHard ? 'checked' : ''} onchange="onFlashcardFilterChange()">
+                        Только требующие повторения
+                    </label>
+                    <span style="margin-left:auto;font-size:13px;color:var(--text-light);font-weight:700;">${fcQueue.length ? `${fcIdx + 1} / ${fcQueue.length}` : '0 / 0'}</span>
+                </div>
+                ${t ? `
+                <div onclick="flipFlashcard()" tabindex="0" role="button" aria-label="Перевернуть карточку" style="padding:28px 22px;border-radius:16px;background:var(--bg-sunken);border:1.5px solid var(--border);cursor:pointer;text-align:center;min-height:200px;display:flex;flex-direction:column;justify-content:center;gap:10px;">
+                    <div style="font-size:12px;color:var(--text-light);font-weight:700;">${escapeHtml(t.category_name)} · ${statusBadge}</div>
+                    <h3 style="margin:0;font-size:24px;">${escapeHtml(t.title)}</h3>
+                    ${fcFlipped ? `
+                        <p style="margin:8px 0 0;font-size:15px;font-weight:600;">${escapeHtml(t.short_def)}</p>
+                        <p style="margin:0;font-size:13.5px;color:var(--text-muted);">${escapeHtml(t.simple_explanation)}</p>
+                        <div style="font-size:12.5px;color:var(--text-light);">Пример: ${escapeHtml(t.example)}</div>
+                    ` : '<div style="font-size:13px;color:var(--primary);font-weight:600;">Нажмите на карточку, чтобы открыть определение</div>'}
+                </div>
+                <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:16px;">
+                    <button type="button" class="btn" onclick="flipFlashcard()">🔄 Перевернуть</button>
+                    <button type="button" class="btn" style="border-color:#F59E0B;color:#D97706;" onclick="rateFlashcard('repeat')">🔄 Нужно повторить</button>
+                    <button type="button" class="btn btn-primary" onclick="rateFlashcard('known')">✅ Знаю</button>
+                    <button type="button" class="btn" onclick="nextFlashcard()">Пропустить →</button>
+                </div>` : '<div class="empty-state">Нет карточек для выбранного фильтра. Снимите фильтр «Только требующие повторения» или выберите другую категорию.</div>'}
+                <p style="margin:14px 0 0;font-size:12px;color:var(--text-light);text-align:center;">
+                    Примечание: карточки предназначены для самооценки и интервального повторения; объективное подтверждение освоения фиксируется в практических заданиях и тестах.
+                </p>
+            </div>
+        `;
     }
 
     document.addEventListener('DOMContentLoaded', initDictionary);

@@ -2,7 +2,7 @@
   "metadata": {
     "title": "Географический словарь GeoAtlas",
     "organization": "Южный федеральный университет • Институт наук о Земле (ИНоЗ)",
-    "total_terms": 249,
+    "total_terms": 250,
     "total_categories": 6,
     "version": "1.0.0"
   },
@@ -47,7 +47,7 @@
       "name": "Природопользование и экология",
       "icon": "🌿",
       "description": "Природные ресурсы, экосистемы, антропогенное воздействие, устойчивое развитие и охрана окружающей среды.",
-      "count": 42
+      "count": 43
     }
   ],
   "terms": [
@@ -932,7 +932,16 @@
         "Росстат. Методологические положения по статистике населения и социально-экономических показателей.",
         "Бабурин В. Л., Мазуров Ю. Л. Географические основы управления. — М.: Дело."
       ],
-      "category_name": "Социально-экономическая география"
+      "category_name": "Социально-экономическая география",
+      "map_links": [
+        {
+          "type": "analytics_indicator",
+          "region": "rostov",
+          "indicator": "housing_commissioned",
+          "label": "Аналитика: Ввод жилых домов",
+          "url": "/analytics?region=rostov&indicator=housing_commissioned"
+        }
+      ]
     },
     {
       "id": "vektornye-dannye",
@@ -1032,7 +1041,23 @@
         "Бабурин В. Л., Мазуров Ю. Л. Географические основы управления. — М.: Дело.",
         "Документы ООН и ЮНЕП по устойчивому развитию и охране окружающей среды."
       ],
-      "category_name": "Природопользование и экология"
+      "category_name": "Природопользование и экология",
+      "map_links": [
+        {
+          "type": "quiz_map",
+          "region": "rostov",
+          "layer": "rivers",
+          "label": "Карта рек и водоёмов (Ростовская обл.)",
+          "url": "/rostov_quiz_map.html"
+        },
+        {
+          "type": "land_cover",
+          "region": "rostov",
+          "class_id": "80",
+          "label": "Земной покров: Постоянные водоёмы (класс 80)",
+          "url": "/analytics?tab=land-cover&region=rostov&class_id=80"
+        }
+      ]
     },
     {
       "id": "vodookhrannaya-zona",
@@ -1598,7 +1623,16 @@
         "Михайлов В. Н., Добровольский А. Д., Добролюбов С. А. Гидрология. — М.: Высшая школа.",
         "Добровольский Г. В., Урусевская И. С. География почв. — М.: Изд-во МГУ."
       ],
-      "category_name": "Физическая география"
+      "category_name": "Физическая география",
+      "map_links": [
+        {
+          "type": "quiz_map",
+          "region": "rostov",
+          "layer": "rivers",
+          "label": "Карта рек и водоёмов (Ростовская обл.)",
+          "url": "/rostov_quiz_map.html"
+        }
+      ]
     },
     {
       "id": "gidrosfera",
@@ -1696,7 +1730,16 @@
         "Росстат. Методологические положения по статистике населения и социально-экономических показателей.",
         "Бабурин В. Л., Мазуров Ю. Л. Географические основы управления. — М.: Дело."
       ],
-      "category_name": "Социально-экономическая география"
+      "category_name": "Социально-экономическая география",
+      "map_links": [
+        {
+          "type": "land_cover",
+          "region": "rostov",
+          "class_id": "50",
+          "label": "Земной покров: Застроенные территории (класс 50)",
+          "url": "/analytics?tab=land-cover&region=rostov&class_id=50"
+        }
+      ]
     },
     {
       "id": "gorodskaya-aglomeratsiya",
@@ -2247,7 +2290,16 @@
         "Росстат. Методологические положения по статистике населения и социально-экономических показателей.",
         "Бабурин В. Л., Мазуров Ю. Л. Географические основы управления. — М.: Дело."
       ],
-      "category_name": "Социально-экономическая география"
+      "category_name": "Социально-экономическая география",
+      "map_links": [
+        {
+          "type": "analytics_indicator",
+          "region": "rostov",
+          "indicator": "natural_growth",
+          "label": "Аналитика: Естественный прирост (Ростовская обл.)",
+          "url": "/analytics?region=rostov&indicator=natural_growth"
+        }
+      ]
     },
     {
       "id": "zheleznodorozhnyy-transport",
@@ -2658,7 +2710,16 @@
         "Колосовский Н. Н. Теория экономического районирования. — М.: Мысль.",
         "Росстат. Методологические положения по статистике населения и социально-экономических показателей."
       ],
-      "category_name": "Экономическая география"
+      "category_name": "Экономическая география",
+      "map_links": [
+        {
+          "type": "analytics_indicator",
+          "region": "rostov",
+          "indicator": "investments_per_capita",
+          "label": "Аналитика: Инвестиции на душу населения",
+          "url": "/analytics?region=rostov&indicator=investments_per_capita"
+        }
+      ]
     },
     {
       "id": "investicii-na-dushu",
@@ -2690,7 +2751,16 @@
         "Колосовский Н. Н. Теория экономического районирования. — М.: Мысль.",
         "Росстат. Методологические положения по статистике населения и социально-экономических показателей."
       ],
-      "category_name": "Экономическая география"
+      "category_name": "Экономическая география",
+      "map_links": [
+        {
+          "type": "analytics_indicator",
+          "region": "rostov",
+          "indicator": "investments_per_capita",
+          "label": "Аналитика: Инвестиции на душу населения",
+          "url": "/analytics?region=rostov&indicator=investments_per_capita"
+        }
+      ]
     },
     {
       "id": "indeks-dzhini",
@@ -4474,7 +4544,23 @@
         "ГОСТ Р 52438-2005 «Географические информационные системы. Термины и определения».",
         "Open Geospatial Consortium (OGC) — стандарты пространственных данных и систем координат."
       ],
-      "category_name": "Картография и ГИС"
+      "category_name": "Картография и ГИС",
+      "map_links": [
+        {
+          "type": "quiz_map",
+          "region": "rostov",
+          "layer": "districts",
+          "label": "Карта муниципальных границ (Ростовская обл.)",
+          "url": "/rostov_quiz_map.html"
+        },
+        {
+          "type": "analytics_indicator",
+          "region": "rostov",
+          "indicator": "population_avg",
+          "label": "Статистика по кодам ОКТМО",
+          "url": "/analytics?region=rostov"
+        }
+      ]
     },
     {
       "id": "opornyy-karkas-rasseleniya",
@@ -4955,7 +5041,23 @@
         "Росстат. Методологические положения по статистике населения и социально-экономических показателей.",
         "Бабурин В. Л., Мазуров Ю. Л. Географические основы управления. — М.: Дело."
       ],
-      "category_name": "Социально-экономическая география"
+      "category_name": "Социально-экономическая география",
+      "map_links": [
+        {
+          "type": "analytics_indicator",
+          "region": "rostov",
+          "indicator": "population_density",
+          "label": "Аналитика: Плотность населения (Ростовская обл.)",
+          "url": "/analytics?region=rostov&indicator=population_density"
+        },
+        {
+          "type": "analytics_indicator",
+          "region": "krasnodar",
+          "indicator": "population_density",
+          "label": "Аналитика: Плотность населения (Краснодарский край)",
+          "url": "/analytics?region=krasnodar&indicator=population_density"
+        }
+      ]
     },
     {
       "id": "pogoda",
@@ -5379,7 +5481,16 @@
         "Колосовский Н. Н. Теория экономического районирования. — М.: Мысль.",
         "Росстат. Методологические положения по статистике населения и социально-экономических показателей."
       ],
-      "category_name": "Экономическая география"
+      "category_name": "Экономическая география",
+      "map_links": [
+        {
+          "type": "analytics_indicator",
+          "region": "rostov",
+          "indicator": "agriculture_output",
+          "label": "Аналитика: Продукция сельского хозяйства",
+          "url": "/analytics?region=rostov&indicator=agriculture_output"
+        }
+      ]
     },
     {
       "id": "proektsiya-merkatora",
@@ -5610,7 +5721,15 @@
         "ГОСТ Р 52438-2005 «Географические информационные системы. Термины и определения».",
         "Open Geospatial Consortium (OGC) — стандарты пространственных данных и систем координат."
       ],
-      "category_name": "Картография и ГИС"
+      "category_name": "Картография и ГИС",
+      "map_links": [
+        {
+          "type": "land_cover",
+          "region": "rostov",
+          "label": "Расчёт площадей в равновеликой проекции (Земной покров)",
+          "url": "/analytics?tab=land-cover&region=rostov"
+        }
+      ]
     },
     {
       "id": "ravnougolnaya-proektsiya",
@@ -6070,7 +6189,16 @@
         "Росстат. Методологические положения по статистике населения и социально-экономических показателей.",
         "Бабурин В. Л., Мазуров Ю. Л. Географические основы управления. — М.: Дело."
       ],
-      "category_name": "Социально-экономическая география"
+      "category_name": "Социально-экономическая география",
+      "map_links": [
+        {
+          "type": "analytics_indicator",
+          "region": "rostov",
+          "indicator": "births",
+          "label": "Аналитика: Число родившихся (Ростовская обл.)",
+          "url": "/analytics?region=rostov&indicator=births"
+        }
+      ]
     },
     {
       "id": "sanitarno-zashchitnaya-zona",
@@ -6201,7 +6329,23 @@
         "Колосовский Н. Н. Теория экономического районирования. — М.: Мысль.",
         "Росстат. Методологические положения по статистике населения и социально-экономических показателей."
       ],
-      "category_name": "Экономическая география"
+      "category_name": "Экономическая география",
+      "map_links": [
+        {
+          "type": "analytics_indicator",
+          "region": "krasnodar",
+          "indicator": "agriculture_output",
+          "label": "Аналитика: Сельское хозяйство (Краснодарский край)",
+          "url": "/analytics?region=krasnodar&indicator=agriculture_output"
+        },
+        {
+          "type": "land_cover",
+          "region": "rostov",
+          "class_id": "40",
+          "label": "Земной покров: Сельскохозяйственные земли (класс 40)",
+          "url": "/analytics?tab=land-cover&region=rostov&class_id=40"
+        }
+      ]
     },
     {
       "id": "setevoy-analiz",
@@ -6332,7 +6476,16 @@
         "Росстат. Методологические положения по статистике населения и социально-экономических показателей.",
         "Бабурин В. Л., Мазуров Ю. Л. Географические основы управления. — М.: Дело."
       ],
-      "category_name": "Социально-экономическая география"
+      "category_name": "Социально-экономическая география",
+      "map_links": [
+        {
+          "type": "analytics_indicator",
+          "region": "rostov",
+          "indicator": "deaths",
+          "label": "Аналитика: Число умерших (Ростовская обл.)",
+          "url": "/analytics?region=rostov&indicator=deaths"
+        }
+      ]
     },
     {
       "id": "smog",
@@ -7567,7 +7720,16 @@
         "Росстат. Методологические положения по статистике населения и социально-экономических показателей.",
         "Бабурин В. Л., Мазуров Ю. Л. Географические основы управления. — М.: Дело."
       ],
-      "category_name": "Социально-экономическая география"
+      "category_name": "Социально-экономическая география",
+      "map_links": [
+        {
+          "type": "analytics_indicator",
+          "region": "rostov",
+          "indicator": "population_avg",
+          "label": "Аналитика: Численность населения (Ростовская обл.)",
+          "url": "/analytics?region=rostov&indicator=population_avg"
+        }
+      ]
     },
     {
       "id": "shirota",
@@ -8147,6 +8309,55 @@
         "Бабурин В. Л., Мазуров Ю. Л. Географические основы управления. — М.: Дело."
       ],
       "category_name": "Социально-экономическая география"
+    },
+    {
+      "id": "zemnoy-pokrov",
+      "slug": "zemnoy-pokrov",
+      "title": "Земной покров",
+      "synonyms": [
+        "ландшафтный покров",
+        "land cover"
+      ],
+      "keywords": [
+        "ESA WorldCover",
+        "спутник",
+        "классификация",
+        "леса",
+        "пашня",
+        "застройка"
+      ],
+      "category": "ecology",
+      "category_name": "Природопользование и экология",
+      "short_def": "Физический (биофизический) покров земной поверхности, наблюдаемый со спутников или на местности (леса, травы, пашня, застройка, вода, открытый грунт).",
+      "academic_def": "Совокупность природных и антропогенных поверхностей Земли (древесная и травянистая растительность, сельскохозяйственные угодья, урбанизированные ареалы, водные объекты, снежно-ледовый и обнажённый субстрат), выделяемая по спектральным и радарным признакам дистанционного зондирования.",
+      "simple_explanation": "То, чем физически покрыта поверхность Земли на спутниковом снимке: лес, поле, городские кварталы, река или степь. Важно не путать с юридическими категориями земель (землепользованием).",
+      "practical_use": "Используется в космическом мониторинге, оценке обезлесения, урбанизации, водного баланса и расчёте площадей природных экосистем (например, в продукте ESA WorldCover 10m).",
+      "example": "В Ростовской области по данным ESA WorldCover 10m (2021) преобладает класс 40 (сельскохозяйственные земли), а в горной части Краснодарского края значительную долю занимает класс 10 (деревья).",
+      "formula": "",
+      "units": "км², % от площади территории",
+      "related": [
+        "proekciya-albersa",
+        "vodnye-resursy",
+        "gorod"
+      ],
+      "sources": [
+        "ESA WorldCover 10m Product User Manual (CC BY 4.0)",
+        "ГОСТ Р 59079-2020 (Дистанционное зондирование Земли)"
+      ],
+      "map_links": [
+        {
+          "type": "land_cover",
+          "region": "rostov",
+          "label": "Спутниковая карта земного покрова ESA WorldCover 10m",
+          "url": "/analytics?tab=land-cover&region=rostov"
+        },
+        {
+          "type": "land_cover",
+          "region": "krasnodar",
+          "label": "Спутниковая карта: Краснодарский край",
+          "url": "/analytics?tab=land-cover&region=krasnodar"
+        }
+      ]
     }
   ]
 }

@@ -1078,13 +1078,41 @@
         const params = new URLSearchParams(window.location.search);
         const qRegion = (params.get('region') || '').trim().toLowerCase();
         const qOktmo = (params.get('oktmo') || '').trim();
+        const qTab = (params.get('tab') || '').trim().toLowerCase();
+        const qInd = (params.get('indicator') || '').trim();
+        const qClass = (params.get('class_id') || '').trim();
+
         const regSel = document.getElementById('hist-region');
-        if (regSel && (qRegion === 'rostov' || qRegion === 'krasnodar')) {
-            regSel.value = qRegion;
+        const lcRegSel = document.getElementById('lc-region');
+        if (qRegion === 'rostov' || qRegion === 'krasnodar') {
+            if (regSel) regSel.value = qRegion;
+            if (lcRegSel) lcRegSel.value = qRegion;
         }
         if (/^\d{8}$/.test(qOktmo)) {
             pendingInitialOktmo = qOktmo;
         }
-        loadHistoricalRegion();
+        loadHistoricalRegion().then(() => {
+            if (qInd) {
+                const indSel = document.getElementById('hist-indicator');
+                if (indSel && Array.from(indSel.options).some(o => o.value === qInd)) {
+                    indSel.value = qInd;
+                    onHistoricalIndicatorChange();
+                }
+            }
+        });
+        if (qTab === 'land-cover') {
+            window.switchAnalyticsTab('tab-land-cover');
+            if (qClass) {
+                setTimeout(() => {
+                    const clsSel = document.getElementById('lc-class');
+                    if (clsSel && Array.from(clsSel.options).some(o => o.value === qClass)) {
+                        clsSel.value = qClass;
+                        window.onLandCoverParamChange();
+                    }
+                }, 400);
+            }
+        } else if (qTab === 'compare') {
+            window.switchAnalyticsTab('tab-compare');
+        }
     });
 })();

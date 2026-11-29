@@ -184,6 +184,42 @@ def init_db():
                     created_at REAL NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS idx_audit_events_type_time ON audit_events(event_type, created_at);
+
+                CREATE TABLE IF NOT EXISTS student_term_progress (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    term_slug TEXT NOT NULL,
+                    viewed_at REAL,
+                    card_status TEXT NOT NULL DEFAULT 'none',
+                    repetitions INTEGER NOT NULL DEFAULT 0,
+                    last_reviewed_at REAL,
+                    next_review_at REAL,
+                    verified_at REAL,
+                    updated_at REAL NOT NULL,
+                    UNIQUE(user_id, term_slug)
+                );
+                CREATE INDEX IF NOT EXISTS idx_stp_user_term ON student_term_progress(user_id, term_slug);
+                CREATE INDEX IF NOT EXISTS idx_stp_user_review ON student_term_progress(user_id, next_review_at);
+
+                CREATE TABLE IF NOT EXISTS practice_attempts (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    submission_id TEXT NOT NULL UNIQUE,
+                    user_id INTEGER NOT NULL,
+                    task_id TEXT NOT NULL,
+                    task_type TEXT NOT NULL,
+                    region TEXT NOT NULL,
+                    difficulty TEXT NOT NULL DEFAULT 'basic',
+                    target_object_id TEXT DEFAULT '',
+                    target_object_name TEXT DEFAULT '',
+                    user_answer TEXT DEFAULT '',
+                    correct_answer TEXT DEFAULT '',
+                    is_correct INTEGER NOT NULL,
+                    term_slug TEXT DEFAULT '',
+                    source_info TEXT DEFAULT '',
+                    created_at REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_pa_user_time ON practice_attempts(user_id, created_at);
+                CREATE INDEX IF NOT EXISTS idx_pa_user_type ON practice_attempts(user_id, task_type);
             """)
             conn.commit()
             for alter_sql in (
@@ -445,36 +481,52 @@ def record_session_history(session_data: Dict[str, Any]) -> None:
 
 # Heatmap Analytics
 
-def get_student_mistakes_heatmap(email: str, region: Optional[str] = None) -> Dict[str, Any]:
-    """Агрегирует статистику ошибок студента по объектам и категориям."""
+def get_student_mistakes_heatmap(email: str, region: Optional[str] = None, user_id: Optional[int] = None) -> Dict[str, Any]:
+    """Агрегирует статистику ошибок студента по объектам и категориям (обратная совместимость + практика)."""
     email_clean = (email or "").strip().lower()
-    if not email_clean:
+    if not email_clean and user_id is None:
         return {"by_object": {}, "by_type": {}, "total_tests": 0}
 
     with _lock:
         conn = _conn()
         try:
-            cur = conn.execute(
-                "SELECT quiz_type, mistakes_log, accuracy, date, session_id "
-                "FROM results WHERE LOWER(email) = ? ORDER BY created_at ASC",
-                (email_clean,)
-            )
+            if user_id is not None and email_clean:
+                cur = conn.execute(
+                    "SELECT quiz_type, mistakes_log, accuracy, date, session_id "
+                    "FROM results WHERE user_id = ? OR LOWER(email) = ? ORDER BY created_at ASC",
+                    (user_id, email_clean),
+                )
+            elif user_id is not None:
+                cur = conn.execute(
+                    "SELECT quiz_type, mistakes_log, accuracy, date, session_id "
+                    "FROM results WHERE user_id = ? ORDER BY created_at ASC",
+                    (user_id,),
+                )
+            else:
+                cur = conn.execute(
+                    "SELECT quiz_type, mistakes_log, accuracy, date, session_id "
+                    "FROM results WHERE LOWER(email) = ? ORDER BY created_at ASC",
+                    (email_clean,),
+                )
             rows = cur.fetchall()
+            pa_rows = []
+            if user_id is not None:
+                pa_rows = conn.execute(
+                    "SELECT task_id, task_type, region, target_object_id, target_object_name, "
+                    "user_answer, correct_answer, is_correct, term_slug, source_info, created_at "
+                    "FROM practice_attempts WHERE user_id = ? ORDER BY created_at ASC",
+                    (user_id,),
+                ).fetchall()
         finally:
             conn.close()
 
-    by_object = {}
-    by_type = {}
+    by_object: Dict[str, Dict[str, Any]] = {}
+    by_type: Dict[str, Dict[str, Any]] = {}
     total_tests = len(rows)
-    last_date = ""
 
     for row in rows:
         quiz_type = str(row["quiz_type"] or "").lower()
         date_str = str(row["date"] or "")
-        accuracy = int(row["accuracy"] or 0)
-        if date_str:
-            last_date = date_str
-
         try:
             mistakes = json.loads(row["mistakes_log"] or "[]")
             if not isinstance(mistakes, list):
@@ -498,40 +550,97 @@ def get_student_mistakes_heatmap(email: str, region: Optional[str] = None) -> Di
         by_type[q_type]["total_tests"] += 1
         by_type[q_type]["errors"] += len(mistakes)
 
-        for obj_name in mistakes:
-            name = str(obj_name).strip()
+        for entry in mistakes:
+            if isinstance(entry, dict):
+                name = str(entry.get("object_name") or entry.get("correct_answer") or "").strip()
+                entry_type = str(entry.get("task_type") or q_type)
+                entry_date = str(entry.get("date") or date_str)
+                term_slug = str(entry.get("term_slug") or "")
+                obj_id = str(entry.get("object_id") or "")
+            else:
+                name = str(entry).strip()
+                entry_type = q_type
+                entry_date = date_str
+                term_slug = ""
+                obj_id = ""
             if not name:
                 continue
             if name not in by_object:
                 by_object[name] = {
                     "errors": 0,
-                    "type": q_type,
-                    "last_date": date_str,
-                    "sessions": set()
+                    "verified_attempts": 0,
+                    "verified_correct": 0,
+                    "type": entry_type,
+                    "last_date": entry_date,
+                    "term_slug": term_slug,
+                    "object_id": obj_id,
                 }
             by_object[name]["errors"] += 1
-            by_object[name]["last_date"] = date_str
-            if row["session_id"]:
-                by_object[name]["sessions"].add(row["session_id"])
+            by_object[name]["last_date"] = entry_date
+            if term_slug and not by_object[name]["term_slug"]:
+                by_object[name]["term_slug"] = term_slug
+            if obj_id and not by_object[name]["object_id"]:
+                by_object[name]["object_id"] = obj_id
+
+    for pa in pa_rows:
+        if region and pa["region"] != region:
+            continue
+        name = str(pa["target_object_name"] or pa["correct_answer"] or "").strip()
+        if not name:
+            continue
+        q_type = str(pa["task_type"] or "practicum")
+        dt_str = time.strftime("%d.%m.%Y", time.localtime(float(pa["created_at"])))
+        if q_type not in by_type:
+            by_type[q_type] = {"errors": 0, "total_tests": 0}
+        by_type[q_type]["total_tests"] += 1
+        if not pa["is_correct"]:
+            by_type[q_type]["errors"] += 1
+
+        if name not in by_object:
+            by_object[name] = {
+                "errors": 0,
+                "verified_attempts": 0,
+                "verified_correct": 0,
+                "type": q_type,
+                "last_date": dt_str,
+                "term_slug": str(pa["term_slug"] or ""),
+                "object_id": str(pa["target_object_id"] or ""),
+            }
+        by_object[name]["verified_attempts"] += 1
+        if pa["is_correct"]:
+            by_object[name]["verified_correct"] += 1
+        else:
+            by_object[name]["errors"] += 1
+            by_object[name]["last_date"] = dt_str
 
     result_objects = {}
     for name, data in by_object.items():
-        sessions_count = max(len(data["sessions"]), data["errors"])
-        correct = max(0, sessions_count - data["errors"])
-        accuracy = round((correct / sessions_count) * 100) if sessions_count > 0 else 0
+        if data["errors"] == 0 and data["verified_attempts"] == 0:
+            continue
+        va = data["verified_attempts"]
+        if va > 0:
+            accuracy: Optional[int] = round((data["verified_correct"] / va) * 100)
+            has_valid_accuracy = True
+        else:
+            # Legacy mistakes_log has no per-object denominator: never fabricate a fake percentage
+            accuracy = None
+            has_valid_accuracy = False
         result_objects[name] = {
             "errors": data["errors"],
-            "total_attempts": sessions_count,
+            "total_attempts": va if va > 0 else None,
             "accuracy": accuracy,
+            "has_valid_accuracy": has_valid_accuracy,
             "last_date": data["last_date"],
-            "type": data["type"]
+            "type": data["type"],
+            "term_slug": data["term_slug"],
+            "object_id": data["object_id"],
         }
 
     return {
         "by_object": result_objects,
         "by_type": by_type,
         "total_tests": total_tests,
-        "last_updated": time.strftime("%d.%m.%Y %H:%M", time.localtime())
+        "last_updated": time.strftime("%d.%m.%Y %H:%M", time.localtime()),
     }
 
 # Branding & Configuration
@@ -2100,3 +2209,259 @@ def get_audit_log(event_type: Optional[str] = None, days: str = "30", limit: int
             "created_at_msk": dt_msk,
         })
     return {"timezone": "Europe/Moscow", "events": events}
+
+
+# Educational Learning System (Term Progress, Flashcards & Map Practicum)
+
+def _compute_next_review(card_status: str, repetitions: int, now_ts: float) -> Optional[float]:
+    if card_status == "repeat":
+        return now_ts + 600.0  # 10 минут / ближайшая сессия
+    if card_status == "known":
+        intervals_days = (1, 3, 7, 14)
+        idx = min(max(0, repetitions - 1), len(intervals_days) - 1)
+        return now_ts + intervals_days[idx] * 86400.0
+    return None
+
+
+def upsert_student_term_progress(
+    user_id: int,
+    term_slug: str,
+    viewed: bool = False,
+    card_status: Optional[str] = None,
+    verified: bool = False,
+    now_ts: Optional[float] = None,
+) -> Dict[str, Any]:
+    slug = (term_slug or "").strip()
+    if not slug:
+        return {}
+    ts = float(now_ts if now_ts is not None else time.time())
+    with _lock:
+        conn = _conn()
+        try:
+            row = conn.execute(
+                "SELECT * FROM student_term_progress WHERE user_id = ? AND term_slug = ?",
+                (user_id, slug),
+            ).fetchone()
+            viewed_at = row["viewed_at"] if row else None
+            if viewed and viewed_at is None:
+                viewed_at = ts
+            verified_at = row["verified_at"] if row else None
+            if verified and verified_at is None:
+                verified_at = ts
+
+            cur_status = row["card_status"] if row else "none"
+            reps = int(row["repetitions"]) if row else 0
+            last_rev = row["last_reviewed_at"] if row else None
+            next_rev = row["next_review_at"] if row else None
+
+            if card_status in ("repeat", "known"):
+                cur_status = card_status
+                reps = (reps + 1) if card_status == "known" else 0
+                last_rev = ts
+                next_rev = _compute_next_review(card_status, max(1, reps), ts)
+
+            if row:
+                conn.execute(
+                    """
+                    UPDATE student_term_progress
+                    SET viewed_at = ?, card_status = ?, repetitions = ?,
+                        last_reviewed_at = ?, next_review_at = ?, verified_at = ?, updated_at = ?
+                    WHERE user_id = ? AND term_slug = ?
+                    """,
+                    (viewed_at, cur_status, reps, last_rev, next_rev, verified_at, ts, user_id, slug),
+                )
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO student_term_progress
+                    (user_id, term_slug, viewed_at, card_status, repetitions, last_reviewed_at, next_review_at, verified_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (user_id, slug, viewed_at, cur_status, reps, last_rev, next_rev, verified_at, ts),
+                )
+            conn.commit()
+            return {
+                "term_slug": slug,
+                "viewed": viewed_at is not None,
+                "card_status": cur_status,
+                "repetitions": reps,
+                "last_reviewed_at": last_rev,
+                "next_review_at": next_rev,
+                "verified": verified_at is not None,
+            }
+        finally:
+            conn.close()
+
+
+def sync_student_terms_batch(user_id: int, items: List[Dict[str, Any]]) -> Dict[str, Any]:
+    synced = 0
+    for item in (items or [])[:300]:
+        slug = str(item.get("term_slug") or "").strip()
+        if not slug:
+            continue
+        status = item.get("card_status")
+        if status not in ("repeat", "known", "none", None):
+            status = None
+        upsert_student_term_progress(
+            user_id=user_id,
+            term_slug=slug,
+            viewed=bool(item.get("viewed")),
+            card_status=status if status in ("repeat", "known") else None,
+            verified=False,
+        )
+        synced += 1
+    return {"synced": synced, **get_student_terms_progress(user_id)}
+
+
+def get_student_terms_progress(user_id: int, now_ts: Optional[float] = None) -> Dict[str, Any]:
+    now = float(now_ts if now_ts is not None else time.time())
+    with _lock:
+        conn = _conn()
+        try:
+            rows = conn.execute(
+                "SELECT term_slug, viewed_at, card_status, repetitions, last_reviewed_at, next_review_at, verified_at, updated_at "
+                "FROM student_term_progress WHERE user_id = ? ORDER BY updated_at DESC",
+                (user_id,),
+            ).fetchall()
+        finally:
+            conn.close()
+
+    items: Dict[str, Dict[str, Any]] = {}
+    viewed_count = 0
+    repeating_count = 0
+    due_count = 0
+    verified_count = 0
+
+    for r in rows:
+        viewed = r["viewed_at"] is not None
+        verified = r["verified_at"] is not None
+        status = r["card_status"] or "none"
+        is_due = (status == "repeat") or (r["next_review_at"] is not None and float(r["next_review_at"]) <= now)
+        if viewed:
+            viewed_count += 1
+        if status in ("repeat", "known"):
+            repeating_count += 1
+        if is_due and status != "none":
+            due_count += 1
+        if verified:
+            verified_count += 1
+
+        items[r["term_slug"]] = {
+            "term_slug": r["term_slug"],
+            "viewed": viewed,
+            "card_status": status,
+            "repetitions": int(r["repetitions"] or 0),
+            "last_reviewed_at": r["last_reviewed_at"],
+            "next_review_at": r["next_review_at"],
+            "is_due": is_due,
+            "verified": verified,
+        }
+
+    return {
+        "viewed_count": viewed_count,
+        "repeating_count": repeating_count,
+        "due_count": due_count,
+        "verified_count": verified_count,
+        "items": items,
+    }
+
+
+def save_practice_attempt(attempt: Dict[str, Any]) -> Dict[str, Any]:
+    sub_id = str(attempt.get("submission_id") or "").strip()
+    if not sub_id:
+        return {"status": "error", "detail": "submission_id required"}
+    ts = float(attempt.get("created_at") or time.time())
+    with _lock:
+        conn = _conn()
+        try:
+            existing = conn.execute(
+                "SELECT id, is_correct FROM practice_attempts WHERE submission_id = ?",
+                (sub_id,),
+            ).fetchone()
+            if existing:
+                return {"status": "ok", "deduplicated": True, "is_correct": bool(existing["is_correct"])}
+            conn.execute(
+                """
+                INSERT INTO practice_attempts (
+                    submission_id, user_id, task_id, task_type, region, difficulty,
+                    target_object_id, target_object_name, user_answer, correct_answer,
+                    is_correct, term_slug, source_info, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    sub_id,
+                    int(attempt["user_id"]),
+                    str(attempt.get("task_id") or ""),
+                    str(attempt.get("task_type") or ""),
+                    str(attempt.get("region") or ""),
+                    str(attempt.get("difficulty") or "basic"),
+                    str(attempt.get("target_object_id") or ""),
+                    str(attempt.get("target_object_name") or ""),
+                    str(attempt.get("user_answer") or ""),
+                    str(attempt.get("correct_answer") or ""),
+                    1 if attempt.get("is_correct") else 0,
+                    str(attempt.get("term_slug") or ""),
+                    str(attempt.get("source_info") or ""),
+                    ts,
+                ),
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+    if attempt.get("is_correct") and attempt.get("term_slug"):
+        upsert_student_term_progress(
+            user_id=int(attempt["user_id"]),
+            term_slug=str(attempt["term_slug"]),
+            verified=True,
+            now_ts=ts,
+        )
+    return {"status": "ok", "deduplicated": False, "is_correct": bool(attempt.get("is_correct"))}
+
+
+def get_student_practice_summary(user_id: int) -> Dict[str, Any]:
+    with _lock:
+        conn = _conn()
+        try:
+            rows = conn.execute(
+                "SELECT task_id, task_type, region, difficulty, target_object_id, target_object_name, "
+                "user_answer, correct_answer, is_correct, term_slug, source_info, created_at "
+                "FROM practice_attempts WHERE user_id = ? ORDER BY created_at DESC",
+                (user_id,),
+            ).fetchall()
+        finally:
+            conn.close()
+
+    total = len(rows)
+    correct = sum(1 for r in rows if r["is_correct"])
+    accuracy: Optional[int] = round((correct / total) * 100) if total > 0 else None
+    by_type: Dict[str, Dict[str, Any]] = {}
+    recent: List[Dict[str, Any]] = []
+
+    for idx, r in enumerate(rows):
+        tt = str(r["task_type"] or "unknown")
+        if tt not in by_type:
+            by_type[tt] = {"attempts": 0, "correct": 0}
+        by_type[tt]["attempts"] += 1
+        if r["is_correct"]:
+            by_type[tt]["correct"] += 1
+        if idx < 10:
+            recent.append({
+                "task_id": r["task_id"],
+                "task_type": tt,
+                "region": r["region"],
+                "target_object_name": r["target_object_name"],
+                "user_answer": r["user_answer"],
+                "correct_answer": r["correct_answer"],
+                "is_correct": bool(r["is_correct"]),
+                "term_slug": r["term_slug"],
+                "date": time.strftime("%d.%m.%Y %H:%M", time.localtime(float(r["created_at"]))),
+            })
+
+    return {
+        "total_attempts": total,
+        "correct_count": correct,
+        "accuracy": accuracy,
+        "by_type": by_type,
+        "recent_attempts": recent,
+    }

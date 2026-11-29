@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#2563EB">
+    <title>Практикум на карте — GeoAtlas ЮФУ</title>
+    <link rel="icon" type="image/png" href="/public/images/logo-sfedu-on-dark.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+    <script src="/public/theme.js"></script>
+    <link rel="stylesheet" href="/public/nav.css">
+    <script src="/public/nav.js" defer></script>
+    <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+    <style>
+        :root {
+            --bg-main: #F8FAFC; --bg-card: #FFFFFF; --bg-sunken: #F1F5F9;
+            --text-main: #0F172A; --text-muted: #475569; --text-light: #64748B;
+            --primary: #2563EB; --primary-hover: #1D4ED8; --primary-soft: rgba(37, 99, 235, 0.10);
+            --border: #E2E8F0; --shadow-md: 0 10px 28px rgba(15, 23, 42, 0.08);
+            --radius-md: 14px; --radius-lg: 20px;
+        }
+        [data-theme="dark"] {
+            --bg-main: #0B1120; --bg-card: #111C33; --bg-sunken: #0F172A;
+            --text-main: #F8FAFC; --text-muted: #CBD5E1; --text-light: #94A3B8;
+            --primary: #3B82F6; --primary-hover: #2563EB; --primary-soft: rgba(59, 130, 246, 0.16);
+            --border: #1E293B; --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.4);
+        }
+        * { box-sizing: border-box; }
+        body { margin: 0; font-family: 'Inter', system-ui, sans-serif; background: var(--bg-main); color: var(--text-main); min-height: 100vh; display: flex; flex-direction: column; }
+        a { color: var(--primary); text-decoration: none; }
+        .container { max-width: 1360px; width: 100%; margin: 0 auto; padding: 20px 20px 48px; flex: 1; }
+        .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 14px; border-radius: 10px; font-size: 13.5px; font-weight: 600; cursor: pointer; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-main); }
+        .btn-primary { background: var(--primary); color: #FFF; border-color: var(--primary); }
+        .btn-sm { padding: 6px 10px; font-size: 12.5px; border-radius: 8px; }
+        .card { background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 18px; box-shadow: var(--shadow-md); }
+        .eyebrow { display: inline-block; font-size: 11.5px; font-weight: 700; text-transform: uppercase; color: var(--primary); background: var(--primary-soft); padding: 3px 10px; border-radius: 999px; margin-bottom: 6px; }
+        .controls-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 14px; }
+        .ctrl-group { display: flex; flex-direction: column; gap: 4px; min-width: 170px; }
+        .ctrl-group label { font-size: 11px; font-weight: 700; color: var(--text-light); text-transform: uppercase; }
+        .ctrl-input { padding: 8px 11px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-sunken); color: var(--text-main); font-size: 13.5px; font-family: inherit; }
+        .prac-grid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
+        .prac-grid > * { min-width: 0; max-width: 100%; }
+        .map-box { height: 470px; width: 100%; border-radius: var(--radius-md); border: 1px solid var(--border); overflow: hidden; background: var(--bg-sunken); }
+        .panel-box { background: var(--bg-sunken); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+        .choice-btn { width: 100%; text-align: left; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--bg-card); color: var(--text-main); cursor: pointer; font-size: 13.5px; font-family: inherit; }
+        .choice-btn.selected { border-color: var(--primary); background: var(--primary-soft); font-weight: 600; }
+        .explain-box { padding: 14px; border-radius: 12px; border: 1px solid var(--border); background: var(--bg-card); font-size: 13px; display: flex; flex-direction: column; gap: 6px; }
+        .explain-ok { border-color: #10B981; }
+        .explain-err { border-color: #EF4444; }
+        .footer { border-top: 1px solid var(--border); padding: 16px 20px; text-align: center; font-size: 12.5px; color: var(--text-light); background: var(--bg-card); }
+        @media (max-width: 960px) { .prac-grid { grid-template-columns: 1fr; } .map-box { height: 350px; } }
+    </style>
+</head>
+<body>
+    <header class="top-navbar">
+        <div class="nav-inner">
+            <div class="brand-block">
+                <a href="https://sfedu.ru/" target="_blank" rel="noopener noreferrer" class="brand-logo-wrap" aria-label="Официальный сайт ЮФУ">
+                    <img src="/public/images/logo-sfedu-on-dark.png" alt="Логотип ЮФУ" class="logo-light-theme">
+                    <img src="/public/images/logo-sfedu-on-light.png" alt="Логотип ЮФУ" class="logo-dark-theme">
+                </a>
+                <a href="/" class="brand-text-link">
+                    <div class="brand-title">GeoAtlas <span class="brand-tag">SFEDU GIS</span></div>
+                    <div class="brand-subtitle">ИНоЗ ЮФУ</div>
+                </a>
+            </div>
+            <nav class="nav-center-block" aria-label="Основная навигация">
+                <a href="/" class="nav-flat-link">🏠 Главная</a>
+                <a href="/#regions-section" class="nav-flat-link">🗺️ Карты</a>
+                <a href="/dictionary" class="nav-flat-link">📖 Словарь</a>
+                <a href="/analytics" class="nav-flat-link">📊 Аналитика</a>
+                <div class="nav-more-wrap">
+                    <button type="button" id="ga-more-btn" class="nav-flat-link" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Ещё ▾</button>
+                    <div id="ga-more-menu" class="nav-more-menu" role="menu">
+                        <a href="/practicum" class="nav-more-item" role="menuitem">🎯 Практикум на карте</a>
+                        <a href="/#hero-section" class="nav-more-item" role="menuitem">🏢 О комплексе</a>
+                        <a href="/#sandbox-section" class="nav-more-item" role="menuitem">🎮 Песочница</a>
+                        <a href="/#features-bento" class="nav-more-item" role="menuitem">⚡ Возможности</a>
+                    </div>
+                </div>
+            </nav>
+            <div class="nav-actions">
+                <button type="button" id="theme-toggle" onclick="toggleTheme()" class="btn nav-btn" title="Переключить тему"><span id="theme-toggle-icon">🌙</span></button>
+                <a href="/admin" class="btn nav-btn nav-desktop-secondary">👨‍🏫 Кабинет</a>
+                <button type="button" id="ga-mobile-toggle" class="nav-mobile-toggle" aria-expanded="false" aria-controls="ga-mobile-drawer" aria-label="Открыть меню навигации" onclick="toggleMobileNav(event)">☰</button>
+            </div>
+        </div>
+        <div id="ga-mobile-drawer" class="nav-mobile-drawer" aria-label="Мобильное меню">
+            <div class="nav-drawer-section-title">Основные разделы</div>
+            <div class="nav-drawer-grid">
+                <a href="/" class="nav-drawer-link">🏠 Главная</a>
+                <a href="/#regions-section" class="nav-drawer-link">🗺️ Карты</a>
+                <a href="/dictionary" class="nav-drawer-link">📖 Словарь</a>
+                <a href="/analytics" class="nav-drawer-link">📊 Аналитика</a>
+            </div>
+            <div class="nav-drawer-section-title">Обучение</div>
+            <div class="nav-drawer-grid">
+                <a href="/practicum" class="nav-drawer-link active">🎯 Практикум на карте</a>
+                <a href="/dictionary?mode=flashcards" class="nav-drawer-link">🃏 Карточки терминов</a>
+            </div>
+        </div>
+    </header>
+
+    <main class="container">
+        <div style="margin-bottom:14px;">
+            <span class="eyebrow">Интерактивное обучение</span>
+            <h1 style="margin:0 0 4px;font-size:clamp(22px,2.5vw,28px);">🎯 Практикум на карте</h1>
+            <p style="margin:0;font-size:13.5px;color:var(--text-muted);">Практические задания на реальных данных муниципальных паспортов, границ и спутникового земного покрова ESA WorldCover.</p>
+        </div>
+
+        <section class="card">
+            <div class="controls-row">
+                <div class="ctrl-group">
+                    <label for="prac-region">Регион</label>
+                    <select id="prac-region" class="ctrl-input" onchange="loadPracticum()">
+                        <option value="rostov">Ростовская область (55 МО)</option>
+                        <option value="krasnodar">Краснодарский край (44 МО)</option>
+                    </select>
+                </div>
+                <div class="ctrl-group">
+                    <label for="prac-type">Тип задания</label>
+                    <select id="prac-type" class="ctrl-input" onchange="loadPracticum()">
+                        <option value="all">Все типы</option>
+                        <option value="search_indicator">Поиск по характеристике</option>
+                        <option value="nomenclature">Номенклатура</option>
+                        <option value="interpret_map">Интерпретация карты</option>
+                        <option value="land_cover">Земной покров</option>
+                    </select>
+                </div>
+                <div class="ctrl-group">
+                    <label for="prac-diff">Сложность</label>
+                    <select id="prac-diff" class="ctrl-input" onchange="loadPracticum()">
+                        <option value="all">Любая</option>
+                        <option value="basic">Базовая</option>
+                        <option value="advanced">Продвинутая</option>
+                    </select>
+                </div>
+                <div style="margin-left:auto;font-size:13px;font-weight:700;color:var(--text-muted);" id="prac-counter">Задание 0 / 0</div>
+            </div>
+
+            <div class="prac-grid">
+                <div>
+                    <div id="prac-map" class="map-box"></div>
+                </div>
+                <div class="panel-box">
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+                        <span id="prac-type-badge" class="eyebrow" style="margin:0;">—</span>
+                        <span id="prac-diff-badge" style="font-size:12px;font-weight:700;color:var(--text-light);">—</span>
+                    </div>
+                    <h2 id="prac-prompt" style="margin:0;font-size:16.5px;line-height:1.4;">Загрузка задания...</h2>
+                    <div id="prac-selection-info" style="font-size:13px;color:var(--primary);font-weight:600;"></div>
+                    <div id="prac-choices" style="display:none;flex-direction:column;gap:8px;"></div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                        <button type="button" class="btn btn-sm" onclick="togglePracticumHint()">💡 Подсказка</button>
+                        <button type="button" class="btn btn-primary" id="prac-submit-btn" onclick="submitPracticumAnswer()">Проверить ответ</button>
+                        <button type="button" class="btn" onclick="nextPracticumTask()">Следующее →</button>
+                    </div>
+                    <div id="prac-hint" style="display:none;font-size:12.5px;color:var(--text-muted);padding:8px 10px;border-radius:8px;background:var(--bg-card);border:1px dashed var(--border);"></div>
+                    <div id="prac-explanation"></div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <footer class="footer">
+        Южный федеральный университет (ЮФУ) • Институт наук о Земле (ИНоЗ)
+    </footer>
+    <script src="/public/practicum.js"></script>
+</body>
+</html>

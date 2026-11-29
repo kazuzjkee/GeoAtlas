@@ -423,6 +423,7 @@
             <div class="toolbar">
                 <div id="dict-count-label" style="font-size: 14px; font-weight: 700; color: var(--text-muted);">Загрузка словаря...</div>
                 <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+                    <button type="button" class="btn" id="dict-flashcards-btn" onclick="openFlashcardsMode()">🃏 Карточки для повторения</button>
                     <button type="button" class="btn" id="dict-fav-filter-btn" onclick="toggleFavFilter()">⭐ Избранное</button>
                     <select id="dict-sort-select" class="btn" onchange="renderDictTerms()">
                         <option value="relevance">По релевантности</option>
@@ -440,6 +441,9 @@
 
         <!-- Страница отдельного термина -->
         <section id="dict-article-view" style="display:none;"></section>
+
+        <!-- Режим карточек для повторения -->
+        <section id="dict-flashcards-view" style="display:none;"></section>
     </main>
 
     <footer class="footer">

@@ -9456,6 +9456,10 @@ function renderActivePassportView() {
                 ${buildPassportKpiCard('Плотность населения', inds.population_density, indMeta.population_density)}
                 ${buildPassportKpiCard('Естественный прирост (убыль)', inds.natural_growth, indMeta.natural_growth, '', true)}
             </div>
+            <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <a href="/practicum?region=${encodeURIComponent(window._passportState.regionKey || 'rostov')}" class="passport-trigger-btn" style="text-decoration:none;">🎯 Практикум по региону</a>
+                <a href="/dictionary/plotnost-naseleniya" class="passport-trigger-btn" style="text-decoration:none;">📖 Изучить понятия в словаре</a>
+            </div>
         `;
     } else if (tab === 'demography') {
         const popSeries = (inds.population_avg && inds.population_avg.series) || {};

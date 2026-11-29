@@ -4262,6 +4262,7 @@
                 <div class="nav-more-wrap">
                     <button type="button" id="ga-more-btn" class="nav-flat-link" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Ещё ▾</button>
                     <div id="ga-more-menu" class="nav-more-menu" role="menu">
+                        <a href="/practicum" class="nav-more-item" role="menuitem">🎯 Практикум на карте</a>
                         <a href="#hero-section" class="nav-more-item" role="menuitem">🏢 О комплексе</a>
                         <a href="#sandbox-section" class="nav-more-item" role="menuitem">🎮 Песочница</a>
                         <a href="#features-bento" class="nav-more-item" role="menuitem">⚡ Возможности</a>
@@ -4302,8 +4303,9 @@
                 <a href="/dictionary" class="nav-drawer-link">📖 Словарь</a>
                 <a href="/analytics" class="nav-drawer-link">📊 Аналитика</a>
             </div>
-            <div class="nav-drawer-section-title">Ещё о комплексе</div>
+            <div class="nav-drawer-section-title">Обучение и разделы</div>
             <div class="nav-drawer-grid">
+                <a href="/practicum" class="nav-drawer-link">🎯 Практикум</a>
                 <a href="#hero-section" class="nav-drawer-link">🏢 О комплексе</a>
                 <a href="#sandbox-section" class="nav-drawer-link">🎮 Песочница</a>
                 <a href="#features-bento" class="nav-drawer-link">⚡ Возможности</a>
@@ -6109,9 +6111,11 @@
 
             let regionsHtml = regionList.map(r => {
                 const reg = r.data;
-                const acc = reg.avg_accuracy ?? 0;
-                const status = reg.status || (acc >= 80 ? 'Освоено' : 'В процессе');
-                const statusClass = acc >= 80 ? 'dash-status-good' : (acc >= 50 ? 'dash-status-progress' : 'dash-status-none');
+                const hasAcc = reg.avg_accuracy !== null && reg.avg_accuracy !== undefined && (reg.tests_count ?? 0) > 0;
+                const acc = hasAcc ? reg.avg_accuracy : 0;
+                const accLabel = hasAcc ? `${acc}%` : 'Нет данных';
+                const status = reg.status || (hasAcc ? (acc >= 80 ? 'Освоено' : 'В процессе') : 'Нет завершённых тестов');
+                const statusClass = hasAcc ? (acc >= 80 ? 'dash-status-good' : (acc >= 50 ? 'dash-status-progress' : 'dash-status-none')) : 'dash-status-none';
                 return `
                     <div class="dash-region-item">
                         <div class="dash-reg-head">
@@ -6128,12 +6132,41 @@
                             <div class="dash-progress-fill" style="width: ${acc}%; background: ${r.gradient}; box-shadow: 0 0 10px rgba(16, 185, 129, 0.35);"></div>
                         </div>
                         <div class="dash-reg-foot">
-                            <span>Точность освоения: <strong style="color: #FFFFFF; font-family: 'JetBrains Mono', monospace;">${acc}%</strong> • Сдано тестов: <strong>${reg.tests_count ?? 0}</strong></span>
+                            <span>Точность тестов: <strong style="color: #FFFFFF; font-family: 'JetBrains Mono', monospace;">${accLabel}</strong> • Сдано тестов: <strong>${reg.tests_count ?? 0}</strong></span>
                             <a href="${r.url}" class="btn btn-secondary" style="font-size: 11px; padding: 4px 10px; border-radius: 6px; text-decoration: none; color: #E2E8F0;">К карте →</a>
                         </div>
                     </div>
                 `;
             }).join('');
+
+            const prac = data.practicum || { total_attempts: 0, correct_count: 0, accuracy: null };
+            const termsSt = data.terms || { viewed_count: 0, repeating_count: 0, due_count: 0, verified_count: 0 };
+            const weakSpots = data.weak_spots || [];
+            const recs = data.recommendations || [];
+
+            const weakSpotsHtml = weakSpots.length
+                ? weakSpots.map(w => `
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);">
+                        <div>
+                            <strong style="color:#F8FAFC;font-size:13px;">${escapeHtml(w.name)}</strong>
+                            <div style="font-size:11.5px;color:#94A3B8;">Ошибок: ${w.errors} · Тип: ${escapeHtml(w.type)} · ${w.has_valid_accuracy && w.accuracy !== null ? `Точность: ${w.accuracy}%` : 'Без расчёта % (лог ошибок)'} · ${escapeHtml(w.last_date || '—')}</div>
+                        </div>
+                        <a href="${w.term_slug ? `/dictionary/${encodeURIComponent(w.term_slug)}` : '/practicum'}" class="btn btn-secondary" style="font-size:11px;padding:4px 9px;text-decoration:none;">Повторить →</a>
+                    </div>
+                `).join('')
+                : '<div style="font-size:12.5px;color:#94A3B8;">Зафиксированных ошибок пока нет.</div>';
+
+            const recsHtml = recs.length
+                ? recs.map(rc => `
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;background:rgba(59,130,246,0.10);border:1px solid rgba(59,130,246,0.25);">
+                        <div>
+                            <div style="font-weight:700;color:#F8FAFC;font-size:13px;">${escapeHtml(rc.title)}</div>
+                            <div style="font-size:11.5px;color:#CBD5E1;">${escapeHtml(rc.reason)}</div>
+                        </div>
+                        <a href="${escapeHtml(rc.url)}" class="btn btn-primary" style="font-size:11px;padding:5px 10px;text-decoration:none;white-space:nowrap;">Перейти →</a>
+                    </div>
+                `).join('')
+                : '<div style="font-size:12.5px;color:#94A3B8;">Выполняйте тесты и задания практикума, чтобы получить персональные рекомендации.</div>';
 
             // Таблица истории
             let historyRowsHtml = '';
@@ -6187,20 +6220,35 @@
                             <span class="dash-kpi-sub">Зачетных попыток</span>
                         </div>
                         <div class="dash-kpi-card">
-                            <span class="dash-kpi-label">🎯 Средняя точность</span>
-                            <span class="dash-kpi-val" style="color: ${accuracyColor};">${avgAccuracy}%</span>
-                            <span class="dash-kpi-sub">Успешность ответов</span>
+                            <span class="dash-kpi-label">🎯 Точность тестов</span>
+                            <span class="dash-kpi-val" style="color: ${accuracyColor};">${avgAccuracy !== null && avgAccuracy !== undefined ? `${avgAccuracy}%` : '—'}</span>
+                            <span class="dash-kpi-sub">${totalTests > 0 ? 'Только по тестам' : 'Нет завершённых тестов'}</span>
                         </div>
                         <div class="dash-kpi-card">
-                            <span class="dash-kpi-label">🏆 Достижения</span>
-                            <span class="dash-kpi-val" style="color: #F59E0B;">${unlockedCount} / ${totalCount}</span>
-                            <span class="dash-kpi-sub">${progressPct}% разблокировано</span>
+                            <span class="dash-kpi-label">🧭 Практикум</span>
+                            <span class="dash-kpi-val" style="color: #38BDF8;">${prac.correct_count ?? 0} / ${prac.total_attempts ?? 0}</span>
+                            <span class="dash-kpi-sub">${prac.accuracy !== null && prac.accuracy !== undefined ? `Точность: ${prac.accuracy}%` : 'Заданий на карте'}</span>
                         </div>
                         <div class="dash-kpi-card">
-                            <span class="dash-kpi-label">🛡️ Anti-Cheat</span>
-                            <span class="dash-kpi-val" style="color: #34D399;">${integrity}%</span>
-                            <span class="dash-kpi-sub">Индекс честности</span>
+                            <span class="dash-kpi-label">📖 Термины</span>
+                            <span class="dash-kpi-val" style="color: #A78BFA;">${termsSt.viewed_count ?? 0} / ${termsSt.repeating_count ?? 0} / ${termsSt.verified_count ?? 0}</span>
+                            <span class="dash-kpi-sub">Просм. / Повт. / Пров.</span>
                         </div>
+                    </div>
+
+                    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:20px;">
+                        <a href="/practicum" class="btn btn-primary" style="text-decoration:none;">🎯 Продолжить обучение (Практикум)</a>
+                        <a href="/dictionary?mode=flashcards" class="btn btn-secondary" style="text-decoration:none;">🃏 Повторить термины (${termsSt.due_count ?? 0})</a>
+                    </div>
+
+                    <div style="margin-bottom: 20px;">
+                        <div class="dash-section-title"><span>🔥 Мои слабые места</span></div>
+                        <div style="display:flex;flex-direction:column;gap:6px;">${weakSpotsHtml}</div>
+                    </div>
+
+                    <div style="margin-bottom: 20px;">
+                        <div class="dash-section-title"><span>💡 Рекомендации к повторению</span></div>
+                        <div style="display:flex;flex-direction:column;gap:6px;">${recsHtml}</div>
                     </div>
 
                     <!-- ПРОГРЕСС ОСВОЕНИЯ РЕГИОНОВ -->
