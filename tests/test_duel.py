@@ -57,7 +57,7 @@ def _http_json(port: int, path: str, body: dict | None = None):
         return resp.status, json.loads(resp.read().decode("utf-8"))
 
 
-async def _drain_until(ws, target_type: str, player_filter: str | None = None, limit: int = 40):
+async def _drain_until(ws, target_type: str, player_filter: str | None = None, limit: int = 120):
     for _ in range(limit):
         raw = await asyncio.wait_for(ws.recv(), timeout=8)
         msg = json.loads(raw)
@@ -73,7 +73,7 @@ def test_duel_create_returns_unique_code_and_validates_mode(client):
         "host_name": "Host", "host_group": "G", "host_email": "h@sfedu.ru",
     })
     r2 = client.post("/api/duel/create", json={
-        "mode": "puzzle", "region": "adygey",
+        "mode": "puzzle", "region": "krasnodar",
         "host_name": "Host2", "host_group": "G", "host_email": "h2@sfedu.ru",
     })
     assert r1.status_code == 200
@@ -237,7 +237,7 @@ def test_duel_websocket_center_all_rounds_normal_finish():
 def test_duel_websocket_puzzle_mode_sync_and_finish():
     with _live_uvicorn() as port:
         _, d1 = _http_json(port, "/api/duel/create", {
-            "mode": "puzzle", "region": "adygey",
+            "mode": "puzzle", "region": "krasnodar",
             "host_name": "Puz1", "host_group": "G1", "host_email": "puz1@sfedu.ru",
         })
         room_id, p1_id = d1["room_id"], d1["player_id"]

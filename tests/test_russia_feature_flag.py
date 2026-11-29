@@ -95,12 +95,12 @@ def test_russia_specific_apis_are_blocked_when_disabled(client, auth_headers):
 
 
 def test_other_regional_maps_continue_working(client):
-    for url in ("/rostov_quiz_map.html", "/map/rostov", "/map/krasnodar", "/map/adygey", "/?region=rostov"):
+    for url in ("/rostov_quiz_map.html", "/map/rostov", "/map/krasnodar", "/?region=rostov"):
         res = client.get(url)
         assert res.status_code == 200, f"Expected 200 for {url}, got {res.status_code}"
         assert "/quiz.js?v=" in res.text
 
-    for api_url in ("/api/region/rostov/data", "/api/region/adygey/data", "/api/region/context?region=rostov"):
+    for api_url in ("/api/region/rostov/data", "/api/region/krasnodar/data", "/api/region/context?region=rostov"):
         res = client.get(api_url)
         assert res.status_code == 200, f"Expected 200 for {api_url}, got {res.status_code}"
 

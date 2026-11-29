@@ -847,6 +847,214 @@ def get_dictionary_term_of_the_day(date: Optional[str] = None) -> Dict[str, Any]
     }
 
 
+def _norm_territory_name(name: str) -> str:
+    s = (name or "").lower().replace("ё", "е")
+    for tok in ("муниципальный район", "муниципальный округ", "городской округ", "г.о.", "м.р.", "район", "округ", "город", "г."):
+        s = s.replace(tok, "")
+    return re.sub(r"[^a-zа-я0-9]", "", s)
+
+
+def _load_analytics_region_bundle(region_id: str) -> Dict[str, Any]:
+    rk = (region_id or "rostov").strip().lower()
+    if rk not in ("rostov", "krasnodar"):
+        raise HTTPException(status_code=400, detail="Поддерживаются регионы: rostov, krasnodar")
+
+    pass_path = os.path.join(BASE_DIR, "public", "maps", f"{rk}_passports.json")
+    meta_path = os.path.join(BASE_DIR, "public", "maps", f"{rk}_meta.json")
+    if not os.path.isfile(pass_path) or not os.path.isfile(meta_path):
+        raise HTTPException(status_code=404, detail=f"Данные региона '{rk}' не найдены")
+
+    with open(pass_path, "r", encoding="utf-8") as f:
+        passports_data = json.load(f)
+    with open(meta_path, "r", encoding="utf-8") as f:
+        meta_data = json.load(f)
+
+    territories = passports_data.get("territories") or {}
+    name_to_oktmo = {_norm_territory_name(t.get("name", "")): ok for ok, t in territories.items()}
+
+    features = []
+    for item in (meta_data.get("EMBEDDED_PUZZLE_DATA") or []):
+        gj = item.get("geojson")
+        if not gj:
+            continue
+        nm = item.get("name", "")
+        ok = name_to_oktmo.get(_norm_territory_name(nm), "")
+        if not ok:
+            # Fuzzy prefix match fallback
+            nk = _norm_territory_name(nm)
+            for k_nm, k_ok in name_to_oktmo.items():
+                if nk and (nk in k_nm or k_nm in nk):
+                    ok = k_ok
+                    break
+        features.append({
+            "oktmo": ok,
+            "name": nm,
+            "center": item.get("center"),
+            "geojson": gj,
+        })
+
+    # Compute exact available years per indicator
+    ind_meta = (passports_data.get("metadata") or {}).get("indicators") or {}
+    years_by_indicator: Dict[str, List[int]] = {}
+    for ind_key in ind_meta.keys():
+        yrs = sorted({
+            int(y)
+            for t in territories.values()
+            for y, v in ((t.get("indicators") or {}).get(ind_key) or {}).get("series", {}).items()
+            if v is not None
+        })
+        years_by_indicator[ind_key] = yrs
+
+    return {
+        "region": rk,
+        "region_title": "Ростовская область" if rk == "rostov" else "Краснодарский край",
+        "bounds": meta_data.get("REGION_BOUNDS"),
+        "metadata": passports_data.get("metadata") or {},
+        "years_by_indicator": years_by_indicator,
+        "territories": territories,
+        "features": features,
+    }
+
+
+@app.get("/analytics", response_class=HTMLResponse, response_model=None)
+def analytics_page():
+    html_path = os.path.join(BASE_DIR, "analytics.html")
+    if os.path.exists(html_path):
+        with open(html_path, "r", encoding="utf-8") as f:
+            return HTMLResponse(content=f.read(), headers={"Cache-Control": "no-cache, must-revalidate"})
+    return HTMLResponse("<h1>Аналитика территорий GeoAtlas</h1>", status_code=200)
+
+
+@app.get("/api/analytics/catalog")
+def api_analytics_catalog() -> Dict[str, Any]:
+    import geodata_catalog
+    return {"datasets": geodata_catalog.get_geodata_catalog()}
+
+
+@app.get("/api/analytics/historical")
+def api_analytics_historical(region: str = "rostov") -> Dict[str, Any]:
+    bundle = _load_analytics_region_bundle(region)
+    bundle["methodology_note"] = (
+        "Исторические статистические ряды отображаются на современных муниципальных границах. "
+        "Отсутствующие значения (null) не заменяются нулями и не интерполируются."
+    )
+    return bundle
+
+
+@app.get("/api/analytics/land-cover")
+def api_analytics_land_cover(region: str = "rostov") -> Dict[str, Any]:
+    rk = (region or "rostov").strip().lower()
+    if rk not in ("rostov", "krasnodar"):
+        raise HTTPException(status_code=400, detail="Поддерживаются регионы: rostov, krasnodar")
+    lc_path = os.path.join(BASE_DIR, "public", "maps", "land_cover_summary.json")
+    if not os.path.isfile(lc_path):
+        raise HTTPException(status_code=503, detail="Набор данных земного покрова ещё не сформирован (ETL)")
+
+    with open(lc_path, "r", encoding="utf-8") as f:
+        lc_data = json.load(f)
+    bundle = _load_analytics_region_bundle(rk)
+    reg_lc = (lc_data.get("regions") or {}).get(rk)
+    if not reg_lc:
+        raise HTTPException(status_code=404, detail=f"Данные земного покрова для региона '{rk}' не найдены")
+
+    return {
+        "region": rk,
+        "region_title": bundle["region_title"],
+        "bounds": bundle["bounds"],
+        "metadata": lc_data.get("metadata") or {},
+        "territories": reg_lc.get("territories") or {},
+        "features": bundle["features"],
+    }
+
+
+@app.get("/api/analytics/compare")
+def api_analytics_compare(
+    items: str,
+    indicator: str = "population_avg",
+    year: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Compares 2 or 3 territories (intra-regional or cross-regional) with strict comparability checks."""
+    raw_items = [x.strip() for x in (items or "").split(",") if ":" in x]
+    if len(raw_items) < 2 or len(raw_items) > 3:
+        raise HTTPException(status_code=400, detail="Выберите 2 или 3 территории в формате region:oktmo")
+
+    bundles: Dict[str, Dict[str, Any]] = {}
+    selected: List[Dict[str, Any]] = []
+    regions_used = set()
+
+    for spec in raw_items:
+        rk, ok = spec.split(":", 1)
+        rk = rk.strip().lower()
+        ok = ok.strip()
+        if rk not in bundles:
+            bundles[rk] = _load_analytics_region_bundle(rk)
+        b = bundles[rk]
+        t_obj = b["territories"].get(ok)
+        if not t_obj:
+            raise HTTPException(status_code=404, detail=f"Территория {rk}:{ok} не найдена")
+        regions_used.add(rk)
+        ind_meta = ((b["metadata"].get("indicators") or {}).get(indicator) or {})
+        series = ((t_obj.get("indicators") or {}).get(indicator) or {}).get("series") or {}
+        selected.append({
+            "region": rk,
+            "region_title": b["region_title"],
+            "oktmo": ok,
+            "name": t_obj["name"],
+            "type": t_obj.get("type", ""),
+            "area_km2": t_obj.get("area_km2"),
+            "unit": ind_meta.get("unit", ""),
+            "label": ind_meta.get("label", indicator),
+            "series": series,
+        })
+
+    # Comparability checks & warnings
+    warnings: List[str] = []
+    units = {s["unit"] for s in selected if s["unit"]}
+    if len(units) > 1:
+        warnings.append(f"Несовпадение единиц измерения: {', '.join(sorted(units))}.")
+    if len(regions_used) > 1:
+        warnings.append("Межрегиональное сравнение: учитывайте различия муниципальных границ (в Краснодарском крае проведена реформа 5 округов).")
+    if indicator in ("population_avg", "births", "deaths", "agriculture_output", "housing_commissioned"):
+        warnings.append("Сравниваются абсолютные объёмные показатели. Для корректного сопоставления разномасштабных территорий дополнительно используйте относительные показатели (плотность населения, инвестиции на душу).")
+
+    all_years = sorted({int(y) for s in selected for y, v in s["series"].items() if v is not None})
+    common_years = sorted(
+        set.intersection(*[{int(y) for y, v in s["series"].items() if v is not None} for s in selected])
+    ) if selected else []
+
+    chosen_year = str(year) if year and str(year).isdigit() else (str(common_years[-1]) if common_years else (str(all_years[-1]) if all_years else None))
+
+    # Compute pairwise diff relative to first territory for chosen_year
+    base_val = selected[0]["series"].get(chosen_year) if chosen_year else None
+    allow_pct = indicator != "natural_growth"  # signed series should not compute misleading % change
+
+    for idx, s in enumerate(selected):
+        v = s["series"].get(chosen_year) if chosen_year else None
+        s["selected_year_value"] = v
+        if idx == 0 or v is None or base_val is None:
+            s["abs_diff_vs_first"] = 0 if idx == 0 and v is not None else None
+            s["pct_diff_vs_first"] = 0.0 if idx == 0 and v is not None else None
+        else:
+            diff = round(float(v) - float(base_val), 2)
+            s["abs_diff_vs_first"] = diff
+            if allow_pct and float(base_val) > 0:
+                s["pct_diff_vs_first"] = round((diff / float(base_val)) * 100.0, 1)
+            else:
+                s["pct_diff_vs_first"] = None
+
+    return {
+        "indicator": indicator,
+        "indicator_label": selected[0]["label"],
+        "unit": selected[0]["unit"],
+        "selected_year": chosen_year,
+        "available_years": all_years,
+        "common_years": common_years,
+        "cross_regional": len(regions_used) > 1,
+        "warnings": warnings,
+        "territories": selected,
+    }
+
+
 @app.get("/api/auth/config")
 def get_auth_public_config() -> Dict[str, Any]:
     oidc = auth_service.get_oidc_config()

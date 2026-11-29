@@ -4285,6 +4285,9 @@
                 <a href="/dictionary" class="nav-flat-link" title="Географический словарь терминов">
                     <span class="nav-icon">📖</span> <span>Словарь</span>
                 </a>
+                <a href="/analytics" class="nav-flat-link" title="Исторические карты, земной покров и сравнение территорий">
+                    <span class="nav-icon">📊</span> <span>Аналитика</span>
+                </a>
             </nav>
             
             <div class="nav-actions">
@@ -4294,6 +4297,9 @@
                 </button>
                 <a href="/dictionary" class="btn btn-secondary nav-btn mobile-dict-btn" title="Географический словарь">
                     <span>📖 Словарь</span>
+                </a>
+                <a href="/analytics" class="btn btn-secondary nav-btn mobile-dict-btn" title="Аналитика территорий">
+                    <span>📊 Аналитика</span>
                 </a>
                 <button type="button" onclick="openDuelModal()" class="btn btn-secondary nav-btn duel-nav-btn" title="Мультиплеер 1 на 1 в реальном времени" style="border-color: #F59E0B; color: #F59E0B;">
                     <span>⚔️ Дуэль 1 на 1</span>
@@ -7341,8 +7347,7 @@
         const IDX_DUEL_REGION_NAMES = {
             rostov: '🌾 Ростовская область',
             krasnodar: '🌻 Краснодарский край',
-            russia: '🇷🇺 Российская Федерация',
-            adygey: '🏔️ Республика Адыгея'
+            russia: '🇷🇺 Российская Федерация'
         };
 
         function copyTextSafe(text) {
@@ -7589,7 +7594,6 @@
                             <select id="idx-duel-region-select" style="width: 100%; background: #0F172A; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 10px; padding: 11px 14px; color: #FFFFFF; font-size: 13.5px; outline: none;">
                                 <option value="rostov" selected>🌾 Ростовская область</option>
                                 <option value="krasnodar">🌻 Краснодарский край (Кубань)</option>
-                                <option value="adygey">🏔️ Республика Адыгея</option>
                                 <!-- RUSSIA_MAP_FEATURE_START -->
                                 <option value="russia">🇷🇺 Российская Федерация (Субъекты)</option>
                                 <!-- RUSSIA_MAP_FEATURE_END -->
