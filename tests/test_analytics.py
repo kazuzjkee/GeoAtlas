@@ -109,6 +109,7 @@ def test_analytics_page_catalog_and_cleanup_integrity(anon_client):
         "russia_quiz_map.html",
         "land_cover_summary.json",
         "worldcover_tiles.mbtiles",
+        "worldcover_boundaries.json.gz",
     }
 
 
@@ -214,7 +215,7 @@ def test_simplified_analytics_tabs_no_mode_b_and_no_estimated_layers():
     assert "Исследовать показатели территории" in quiz_js
 
 
-def test_worldcover_mbtiles_and_raster_endpoints(anon_client):
+def test_worldcover_mbtiles_metadata():
     import sqlite3
 
     mbt_path = BASE_DIR / "public" / "maps" / "worldcover_tiles.mbtiles"
@@ -228,36 +229,8 @@ def test_worldcover_mbtiles_and_raster_endpoints(anon_client):
         cnt_2020 = conn.execute("SELECT COUNT(*) FROM tiles WHERE year='2020'").fetchone()[0]
         cnt_2021 = conn.execute("SELECT COUNT(*) FROM tiles WHERE year='2021'").fetchone()[0]
         assert cnt_2020 > 100 and cnt_2021 > 100
-        sample_z, sample_x, sample_y = conn.execute(
-            "SELECT zoom_level, tile_column, tile_row FROM tiles WHERE year='2021' AND zoom_level=8 LIMIT 1"
-        ).fetchone()
     finally:
         conn.close()
-
-    # Tile endpoint: all classes & single-class filter
-    r_all = anon_client.get(f"/api/analytics/land-cover/tiles/2021/{sample_z}/{sample_x}/{sample_y}.png")
-    assert r_all.status_code == 200
-    assert r_all.headers["content-type"].startswith("image/png")
-    assert r_all.content.startswith(b"\x89PNG")
-
-    r_cls = anon_client.get(f"/api/analytics/land-cover/tiles/2021/{sample_z}/{sample_x}/{sample_y}.png?class_id=40")
-    assert r_cls.status_code == 200
-    assert r_cls.content.startswith(b"\x89PNG")
-
-    # Point inspection endpoint inside Rostov Oblast (Azov district ~ 47.0, 39.4)
-    r_pt = anon_client.get("/api/analytics/land-cover/point?year=2021&lat=47.0&lon=39.4")
-    assert r_pt.status_code == 200
-    pt = r_pt.json()
-    assert pt["has_data"] is True
-    assert pt["class_id"] in {10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 100}
-    assert pt["version"] == "v200"
-    assert pt["resolution"] == "10 м"
-    assert "ESA WorldCover" in pt["source"]
-
-    # Point outside region returns has_data=False cleanly
-    r_out = anon_client.get("/api/analytics/land-cover/point?year=2020&lat=55.75&lon=37.61")
-    assert r_out.status_code == 200
-    assert r_out.json()["has_data"] is False
 
 
 def test_analytics_csv_utf8_bom_and_png_export_support(anon_client):

@@ -32,6 +32,7 @@ import urllib.error
 import urllib.parse
 import db
 import auth_service
+import worldcover
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 db.init_db()
@@ -1193,168 +1194,85 @@ def api_analytics_land_cover(region: str = "rostov") -> Dict[str, Any]:
         "region_title": bundle["region_title"],
         "bounds": bundle["bounds"],
         "metadata": lc_data.get("metadata") or {},
+        "raster": worldcover.raster_metadata(bundle["bounds"]),
         "territories": reg_lc.get("territories") or {},
         "features": bundle["features"],
         "geometry_issues": bundle.get("geometry_issues") or [],
     }
 
 
-_WORLDCOVER_CLASSES_INFO: List[Tuple[int, str, str]] = [
-    (10, "Деревья", "#006400"),
-    (20, "Кустарниковая растительность", "#ffbb22"),
-    (30, "Травянистая растительность", "#ffff4c"),
-    (40, "Сельскохозяйственные земли", "#f096ff"),
-    (50, "Застроенные территории", "#fa0000"),
-    (60, "Голые и малорастительные поверхности", "#b4b4b4"),
-    (70, "Снег и лёд", "#f0f0f0"),
-    (80, "Постоянные водоёмы", "#0064c8"),
-    (90, "Травянистые заболоченные территории", "#0096a0"),
-    (95, "Мангровая растительность", "#00cf75"),
-    (100, "Мхи и лишайники", "#fae6a0"),
-]
-_WC_CODE_TO_IDX: Dict[int, int] = {code: i + 1 for i, (code, _, _) in enumerate(_WORLDCOVER_CLASSES_INFO)}
-_WC_IDX_TO_INFO: Dict[int, Tuple[int, str, str]] = {i + 1: item for i, item in enumerate(_WORLDCOVER_CLASSES_INFO)}
-_TRANSPARENT_1X1_PNG = (
-    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
-    b"\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\x0bIDATx\x9cc`\x00\x02"
-    b"\x00\x00\x05\x00\x01\r\n-\xb4\x00\x00\x00\x00IEND\xaeB`\x82"
-)
+def _validate_worldcover_selection(region: str, year: str, class_id: Optional[int]) -> str:
+    region = region.strip().lower()
+    if region not in worldcover.REGIONS:
+        raise HTTPException(status_code=400, detail="Поддерживаются регионы: rostov, krasnodar")
+    if year not in worldcover.PRODUCTS:
+        raise HTTPException(status_code=400, detail="Поддерживаются версии 2020 (v100) и 2021 (v200)")
+    if class_id is not None and class_id not in worldcover.CLASSES:
+        raise HTTPException(status_code=400, detail="Неизвестный класс WorldCover")
+    if not worldcover.TILE_DB.is_file() or not worldcover.BOUNDARIES_FILE.is_file():
+        raise HTTPException(status_code=503, detail="Растровый слой WorldCover ещё не подготовлен")
+    return region
 
 
-def _filter_indexed_png_trns(png_bytes: bytes, target_idx: int) -> bytes:
-    """Replaces the tRNS chunk of an indexed PNG so only target_idx remains opaque."""
-    import struct
-    import zlib
-
-    pos = 8
-    out = bytearray(png_bytes[:8])
-    n = len(png_bytes)
-    while pos + 8 <= n:
-        length = struct.unpack(">I", png_bytes[pos:pos + 4])[0]
-        ctype = png_bytes[pos + 4:pos + 8]
-        cdata = png_bytes[pos + 8:pos + 8 + length]
-        if ctype == b"tRNS":
-            new_trns = bytes(255 if i == target_idx else 0 for i in range(len(cdata)))
-            body = b"tRNS" + new_trns
-            out.extend(struct.pack(">I", len(new_trns)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF))
-        else:
-            out.extend(png_bytes[pos:pos + 12 + length])
-        pos += 12 + length
-    return bytes(out)
-
-
-def _read_indexed_png_pixel(png_bytes: bytes, px: int, py: int) -> int:
-    """Reads palette index (0..11) at (px, py) from an uncompressed-filter-0 indexed PNG."""
-    import struct
-    import zlib
-
-    pos = 8
-    idat_parts: List[bytes] = []
-    n = len(png_bytes)
-    while pos + 8 <= n:
-        length = struct.unpack(">I", png_bytes[pos:pos + 4])[0]
-        ctype = png_bytes[pos + 4:pos + 8]
-        cdata = png_bytes[pos + 8:pos + 8 + length]
-        if ctype == b"IDAT":
-            idat_parts.append(cdata)
-        elif ctype == b"IEND":
-            break
-        pos += 12 + length
-    if not idat_parts:
-        return 0
-    raw = zlib.decompress(b"".join(idat_parts))
-    stride = 257  # 1 filter byte + 256 pixels
-    offset = py * stride + 1 + px
-    return int(raw[offset]) if 0 <= offset < len(raw) else 0
-
-
-@app.get("/api/analytics/land-cover/tiles/{year}/{z}/{x}/{y}.png")
+@app.get("/api/analytics/land-cover/tiles/{region}/{year}/{z}/{x}/{y}.png")
 def api_analytics_land_cover_tile(
+    region: str,
     year: str,
     z: int,
     x: int,
     y: int,
     class_id: Optional[int] = None,
 ) -> Response:
-    if year not in ("2020", "2021") or z < 0 or z > 14:
-        return Response(content=_TRANSPARENT_1X1_PNG, media_type="image/png")
-    mbt_path = os.path.join(BASE_DIR, "public", "maps", "worldcover_tiles.mbtiles")
-    if not os.path.isfile(mbt_path):
-        return Response(content=_TRANSPARENT_1X1_PNG, media_type="image/png")
-
-    import sqlite3
-    conn = sqlite3.connect(f"file:{mbt_path}?mode=ro", uri=True)
-    try:
-        row = conn.execute(
-            "SELECT tile_data FROM tiles WHERE year=? AND zoom_level=? AND tile_column=? AND tile_row=?",
-            (year, z, x, y),
-        ).fetchone()
-    finally:
-        conn.close()
-
-    if not row:
-        return Response(content=_TRANSPARENT_1X1_PNG, media_type="image/png", headers={"Cache-Control": "public, max-age=3600"})
-
-    png_bytes = bytes(row[0])
-    if class_id is not None and class_id in _WC_CODE_TO_IDX:
-        png_bytes = _filter_indexed_png_trns(png_bytes, _WC_CODE_TO_IDX[class_id])
-    return Response(content=png_bytes, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+    region = _validate_worldcover_selection(region, year, class_id)
+    if not 0 <= z <= worldcover.MAX_ZOOM or not (0 <= x < 2 ** z and 0 <= y < 2 ** z):
+        raise HTTPException(status_code=400, detail="Недопустимые координаты тайла WorldCover")
+    png = worldcover.region_tile(region, year, z, x, y, class_id) if z >= worldcover.MIN_ZOOM else None
+    return Response(
+        content=png or worldcover.TRANSPARENT_PNG,
+        media_type="image/png",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
 
 
 @app.get("/api/analytics/land-cover/point")
 def api_analytics_land_cover_point(
+    region: str,
     lat: float,
     lon: float,
     year: str = "2021",
+    class_id: Optional[int] = None,
 ) -> Dict[str, Any]:
-    if year not in ("2020", "2021"):
-        raise HTTPException(status_code=400, detail="Поддерживаются версии 2020 (v100) и 2021 (v200)")
-    mbt_path = os.path.join(BASE_DIR, "public", "maps", "worldcover_tiles.mbtiles")
-    if not os.path.isfile(mbt_path):
-        raise HTTPException(status_code=503, detail="Растровые тайлы WorldCover ещё не подготовлены")
+    region = _validate_worldcover_selection(region, year, class_id)
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise HTTPException(status_code=400, detail="Недопустимые координаты точки WorldCover")
 
-    z = 11
-    n = 2 ** z
-    lat_clamped = max(-85.0511, min(85.0511, float(lat)))
-    lat_rad = math.radians(lat_clamped)
-    x_float = (float(lon) + 180.0) / 360.0 * n
-    y_float = (1.0 - math.asinh(math.tan(lat_rad)) / math.pi) / 2.0 * n
-    tx = max(0, min(n - 1, int(x_float)))
-    ty = max(0, min(n - 1, int(y_float)))
-    px = max(0, min(255, int((x_float - tx) * 256)))
-    py = max(0, min(255, int((y_float - ty) * 256)))
+    code = worldcover.sample_point(region, year, lat, lon)
+    matches_class = class_id is None or code == class_id
+    has_data = code is not None and matches_class
+    if has_data:
+        class_name, color = worldcover.CLASSES[code]
+    else:
+        class_name = "Скрыто фильтром класса" if code is not None else "Нет данных (NoData)"
+        color = "#94a3b8"
 
-    import sqlite3
-    conn = sqlite3.connect(f"file:{mbt_path}?mode=ro", uri=True)
-    try:
-        row = conn.execute(
-            "SELECT tile_data FROM tiles WHERE year=? AND zoom_level=? AND tile_column=? AND tile_row=?",
-            (year, z, tx, ty),
-        ).fetchone()
-    finally:
-        conn.close()
-
-    product_name = "ESA WorldCover 10m 2020 v100" if year == "2020" else "ESA WorldCover 10m 2021 v200"
-    version_tag = "v100" if year == "2020" else "v200"
-    base_info = {
-        "lat": round(float(lat), 5),
-        "lon": round(float(lon), 5),
+    version = worldcover.PRODUCTS[year]
+    return {
+        "region": region,
+        "lat": round(lat, 5),
+        "lon": round(lon, 5),
         "year": year,
-        "product": product_name,
-        "version": version_tag,
-        "resolution": "10 м",
+        "product": f"ESA WorldCover {year} {version}",
+        "version": version,
+        "source_resolution_m": worldcover.SOURCE_RESOLUTION_M,
+        "sample_zoom": worldcover.MAX_ZOOM,
+        "sample_resolution_m": round(worldcover.ground_resolution(lat, worldcover.MAX_ZOOM), 1),
+        "resampling": "nearest",
         "source": "ESA WorldCover (CC BY 4.0)",
+        "has_data": has_data,
+        "class_id": code if has_data else None,
+        "class_name": class_name,
+        "color": color,
     }
-    if not row:
-        return {**base_info, "has_data": False, "class_id": None, "class_name": "Нет данных (вне границ охвата)", "color": "#94a3b8"}
-
-    idx = _read_indexed_png_pixel(bytes(row[0]), px, py)
-    info = _WC_IDX_TO_INFO.get(idx)
-    if not info:
-        return {**base_info, "has_data": False, "class_id": None, "class_name": "Нет данных (NoData)", "color": "#94a3b8"}
-
-    code, cname, color = info
-    return {**base_info, "has_data": True, "class_id": code, "class_name": cname, "color": color}
 
 
 @app.get("/api/analytics/export/csv")
@@ -1371,12 +1289,15 @@ def api_analytics_export_csv(
 
     buf = io.StringIO()
     writer = csv.writer(buf, delimiter=";")
-    writer.writerow([
+    columns = [
         "Регион", "Муниципальная территория", "ОКТМО",
         "Показатель / Класс земного покрова", "Значение",
         "Единица измерения", "Год", "Источник",
         "Версия набора данных", "Дата обработки",
-    ])
+    ]
+    if mode == "land_cover":
+        columns.append("Тип данных")
+    writer.writerow(columns)
 
     if mode == "historical":
         bundle = _load_analytics_region_bundle(region)
@@ -1396,26 +1317,25 @@ def api_analytics_export_csv(
             ])
     elif mode == "land_cover":
         lc_data = api_analytics_land_cover(region)
+        region = lc_data["region"]
         meta = lc_data["metadata"]
-        cls_info = (meta.get("classes") or {}).get(str(class_id)) or {}
-        cls_name = cls_info.get("name", f"Класс {class_id}")
-        ver = "v100" if str(year) == "2020" else "v200"
+        classes = [str(code) for code in worldcover.CLASSES] if class_id == "all" else [class_id]
+        names = meta.get("classes") or {}
+        if year not in worldcover.PRODUCTS or any(cid not in names for cid in classes):
+            raise HTTPException(status_code=400, detail="Неизвестный год или класс WorldCover")
+        ver = worldcover.PRODUCTS[year]
         src = meta.get("attribution", "ESA WorldCover (CC BY 4.0)")
         for ok, t in sorted(lc_data["territories"].items(), key=lambda kv: kv[1].get("name", "")):
-            yobj = (t.get("years") or {}).get(str(year)) or {}
-            cobj = (yobj.get("classes") or {}).get(str(class_id)) or {}
-            share = cobj.get("share_pct")
-            area = cobj.get("area_km2")
-            writer.writerow([
-                lc_data["region_title"], t.get("name", ""), ok,
-                f"{cls_name} (доля)", "" if share is None else share, "%",
-                year, src, ver, "2026-11-29",
-            ])
-            writer.writerow([
-                lc_data["region_title"], t.get("name", ""), ok,
-                f"{cls_name} (площадь)", "" if area is None else area, "км²",
-                year, src, ver, "2026-11-29",
-            ])
+            entries = ((t.get("years") or {}).get(year) or {}).get("classes") or {}
+            for cid in classes:
+                cobj = entries.get(cid) or {}
+                for key, measure, unit in (("share_pct", "доля", "%"), ("area_km2", "площадь", "км²")):
+                    val = cobj.get(key)
+                    writer.writerow([
+                        lc_data["region_title"], t.get("name", ""), ok,
+                        f"{names[cid]['name']} ({measure})", "" if val is None else val, unit,
+                        year, src, ver, "2026-11-29", "Агрегированная муниципальная статистика",
+                    ])
     elif mode == "compare":
         cmp_data = api_analytics_compare(items=items, indicator=indicator, year=year)
         for t in cmp_data["territories"]:
@@ -1430,10 +1350,11 @@ def api_analytics_export_csv(
         raise HTTPException(status_code=400, detail="Неизвестный режим экспорта (historical, land_cover, compare)")
 
     csv_bytes = ("\ufeff" + buf.getvalue()).encode("utf-8")
+    export_type = "land_cover_municipal" if mode == "land_cover" else mode
     return Response(
         content=csv_bytes,
         media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="geoatlas_{mode}_{region}.csv"'},
+        headers={"Content-Disposition": f'attachment; filename="geoatlas_{export_type}_{region}.csv"'},
     )
 
 

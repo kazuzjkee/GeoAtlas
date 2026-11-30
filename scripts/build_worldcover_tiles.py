@@ -5,11 +5,14 @@ Clips cached ESA WorldCover 2020 (v100) & 2021 (v200) 10m COG GeoTIFFs to
 Rostov Oblast & Krasnodar Krai boundaries, reprojects with nearest-neighbor
 resampling (preserving exact discrete ESA class codes), and writes indexed
 paletted PNG tiles (z=6..11) to public/maps/worldcover_tiles.mbtiles.
+Also exports the individual projected boundaries for runtime tile masking.
 
 License: CC BY 4.0 (ESA WorldCover).
 """
 from __future__ import annotations
 
+import argparse
+import gzip
 import json
 import math
 import sqlite3
@@ -26,11 +29,12 @@ from rasterio.enums import Resampling
 from rasterio.features import geometry_mask
 from rasterio.transform import from_bounds
 from rasterio.warp import reproject
-from shapely.geometry import box
+from shapely.geometry import box, mapping
 from shapely.ops import unary_union
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 OUT_MBTILES = BASE_DIR / "public" / "maps" / "worldcover_tiles.mbtiles"
+OUT_BOUNDARIES = OUT_MBTILES.with_name("worldcover_boundaries.json.gz")
 CACHE_DIR = Path(tempfile.gettempdir()) / "geoatlas_esa_worldcover_cache"
 
 ROSTOV_SHP = BASE_DIR / "Py_Geo" / "shape" / "rostov" / "raion.shp"
@@ -104,21 +108,26 @@ def _lonlat_to_tile(lon: float, lat: float, z: int) -> Tuple[int, int]:
     return max(0, min(n - 1, x)), max(0, min(n - 1, y))
 
 
-def _load_region_union():
-    r_gdf = gpd.read_file(ROSTOV_SHP).to_crs("EPSG:3857")
-    k_gdf = gpd.read_file(KRASNODAR_SHP).to_crs("EPSG:3857")
-    r_geom = unary_union(r_gdf.geometry.buffer(0))
-    k_geom = unary_union(k_gdf.geometry.buffer(0))
-    full_3857 = unary_union([r_geom, k_geom])
-    full_4326 = gpd.GeoSeries([full_3857], crs="EPSG:3857").to_crs("EPSG:4326").iloc[0]
-    return full_3857, full_4326
+def load_regions_3857():
+    return {
+        region: unary_union(gpd.read_file(path).to_crs("EPSG:3857").geometry.buffer(0))
+        for region, path in (("rostov", ROSTOV_SHP), ("krasnodar", KRASNODAR_SHP))
+    }
+
+
+def write_boundaries(regions) -> None:
+    data = {"crs": "EPSG:3857", "regions": {key: mapping(geom) for key, geom in regions.items()}}
+    payload = json.dumps(data, separators=(",", ":")).encode("utf-8")
+    OUT_BOUNDARIES.write_bytes(gzip.compress(payload, mtime=0))
 
 
 def build_mbtiles(zoom_min: int = 6, zoom_max: int = 11) -> Path:
     if not CACHE_DIR.exists():
         raise FileNotFoundError(f"ESA WorldCover cache not found at {CACHE_DIR}. Run scripts/build_land_cover.py first.")
 
-    full_3857, full_4326 = _load_region_union()
+    regions = load_regions_3857()
+    full_3857 = unary_union(list(regions.values()))
+    full_4326 = gpd.GeoSeries([full_3857], crs="EPSG:3857").to_crs("EPSG:4326").iloc[0]
     min_lon, min_lat, max_lon, max_lat = full_4326.bounds
 
     # Vectorized LUT mapping ESA raw codes (0..255) -> palette index (0..11)
@@ -228,10 +237,16 @@ def build_mbtiles(zoom_min: int = 6, zoom_max: int = 11) -> Path:
 
     conn.close()
     tmp_db.replace(OUT_MBTILES)
+    write_boundaries(regions)
     size_mb = OUT_MBTILES.stat().st_size / (1024 * 1024)
     print(f"Saved {OUT_MBTILES} ({size_mb:.2f} MB, {total_tiles} tiles)")
     return OUT_MBTILES
 
 
 if __name__ == "__main__":
-    build_mbtiles()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--boundaries-only", action="store_true", help="Regenerate regional masks without the raster cache")
+    if parser.parse_args().boundaries_only:
+        write_boundaries(load_regions_3857())
+    else:
+        build_mbtiles()
