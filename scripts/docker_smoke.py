@@ -17,7 +17,8 @@ def docker(*args: str, check: bool = True) -> str:
     result = subprocess.run(["docker", *args], capture_output=True, text=True)
     output = (result.stdout + result.stderr).strip()
     if check and result.returncode:
-        raise RuntimeError(f"docker {' '.join(args)} failed ({result.returncode}):\n{output}")
+        safe_args = args[:3] if args and args[0] == "exec" else args
+        raise RuntimeError(f"docker {' '.join(safe_args)} failed ({result.returncode}):\n{output}")
     return output
 
 
@@ -63,6 +64,43 @@ def main(image: str) -> None:
         url = "http://127.0.0.1:" + binding.rsplit(":", 1)[1]
         wait_for_health(container, url)
 
+        with urllib.request.urlopen(url + "/", timeout=10) as response:
+            if response.status != 200 or b"GeoAtlas" not in response.read():
+                raise RuntimeError("Home page failed")
+        with urllib.request.urlopen(url + "/analytics", timeout=10) as response:
+            if response.status != 200 or b"analytics.js" not in response.read():
+                raise RuntimeError("Analytics page failed")
+        with urllib.request.urlopen(url + "/api/analytics/geometry?region=rostov", timeout=10) as response:
+            if response.status != 200 or len(json.load(response)["features"]) != 55:
+                raise RuntimeError("Analytics geometry API failed")
+
+        seed_user = """
+import auth_service, db
+email = 'smoke@example.test'
+db.upsert_pending_registration_user(email, 'Smoke Student', auth_service.hash_password('SmokePass123!'), 'SMOKE')
+db.mark_user_email_verified(email)
+user = db.get_user_by_email(email)
+assert user and user['email_verified'] and auth_service.verify_password('SmokePass123!', user['password_hash'])
+"""
+        docker("exec", container, "python", "-c", seed_user)
+        login = urllib.request.Request(url + "/api/auth/login",
+            data=json.dumps({"email": "smoke@example.test", "password": "SmokePass123!"}).encode(),
+            headers={"Content-Type": "application/json", "X-Forwarded-Proto": "https"}, method="POST")
+        try:
+            with urllib.request.urlopen(login, timeout=10) as response:
+                if response.status != 200:
+                    raise RuntimeError("Synthetic login failed")
+                session_cookie = response.headers.get("Set-Cookie", "").split(";", 1)[0]
+                if not session_cookie.startswith("geoatlas_session="):
+                    raise RuntimeError("Synthetic login did not issue a session cookie")
+        except urllib.error.HTTPError as error:
+            raise RuntimeError(f"Synthetic login failed: {error.code} {error.read().decode()}") from error
+        map_request = urllib.request.Request(url + "/map/rostov", headers={
+            "Cookie": session_cookie, "Sec-Fetch-Site": "same-origin", "X-Forwarded-Proto": "https"})
+        with urllib.request.urlopen(map_request, timeout=15) as response:
+            if response.status != 200 or b"GeoAtlasResources.deferLayer" not in response.read():
+                raise RuntimeError("Protected Folium map failed")
+
         import_check = """
 import numpy as np
 import worldcover
@@ -83,7 +121,7 @@ print(f'NumPy {np.__version__}; CPU baseline {sorted(baseline)}; worldcover impo
                 raise RuntimeError(f"Unexpected tile response: {response.status} {content_type}")
             if not tile.startswith(b"\x89PNG\r\n\x1a\n") or struct.unpack(">II", tile[16:24]) != (256, 256):
                 raise RuntimeError("WorldCover tile is missing or transparent fallback was returned")
-        print(f"Uvicorn health OK; WorldCover tile OK ({len(tile)} bytes)", flush=True)
+        print(f"Uvicorn, home, login, map, analytics and WorldCover tile OK ({len(tile)} bytes)", flush=True)
         passed = True
     finally:
         if container_created:

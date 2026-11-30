@@ -53,8 +53,8 @@ def test_regional_raster_switch_and_png(browser, tmp_path, width):
             page.locator("#lc-map").click()
         expect(page.locator("#lc-pt-title")).to_contain_text("Чтение")
         pending_region = []
-        page.route("**/api/analytics/land-cover?region=krasnodar", lambda route: pending_region.append(route))
-        with page.expect_request("**/api/analytics/land-cover?region=krasnodar"):
+        page.route("**/api/analytics/land-cover?region=krasnodar&include_geometry=false", lambda route: pending_region.append(route))
+        with page.expect_request("**/api/analytics/land-cover?region=krasnodar&include_geometry=false"):
             region.select_option("krasnodar")
         expect(raster_tiles).to_have_count(0)
         expect(legend).not_to_be_visible()

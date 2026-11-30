@@ -7,6 +7,10 @@
     let pracTileLayer = null;
     let pracGeoLayer = null;
     let regionBundle = null;
+    const regionGeometry = new Map();
+    const pendingGeometry = new Map();
+    let taskRequest = null;
+    let loadSequence = 0;
     let selectedAnswer = '';
     let selectedName = '';
     let currentSubmissionId = '';
@@ -29,17 +33,53 @@
     });
 
     async function loadPracticum() {
+        const seq = ++loadSequence;
         const rk = document.getElementById('prac-region')?.value || 'rostov';
         const tt = document.getElementById('prac-type')?.value || 'all';
         const diff = document.getElementById('prac-diff')?.value || 'all';
-
-        const [tasksRes, bundleRes] = await Promise.all([
-            fetch(`/api/practicum/tasks?region=${encodeURIComponent(rk)}&task_type=${encodeURIComponent(tt)}&difficulty=${encodeURIComponent(diff)}`).then(r => r.json()),
-            fetch(`/api/analytics/historical?region=${encodeURIComponent(rk)}`).then(r => r.json()),
-        ]);
-
-        pracTasks = tasksRes.tasks || [];
-        regionBundle = bundleRes;
+        const counter = document.getElementById('prac-counter');
+        const prompt = document.getElementById('prac-prompt');
+        if (counter) counter.textContent = 'Загрузка заданий…';
+        if (taskRequest) taskRequest.abort();
+        const controller = taskRequest = new AbortController();
+        if (!regionGeometry.has(rk) && !pendingGeometry.has(rk)) {
+            const pending = fetch(`/api/analytics/geometry?region=${encodeURIComponent(rk)}`)
+                .then(response => {
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                    return response.json();
+                }).then(data => {
+                    regionGeometry.set(rk, data);
+                    return data;
+                }).finally(() => pendingGeometry.delete(rk));
+            pendingGeometry.set(rk, pending);
+        }
+        try {
+            const [tasksRes, bundleRes] = await Promise.all([
+                fetch(`/api/practicum/tasks?region=${encodeURIComponent(rk)}&task_type=${encodeURIComponent(tt)}&difficulty=${encodeURIComponent(diff)}`,
+                    { signal: controller.signal }).then(response => {
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                    return response.json();
+                }),
+                regionGeometry.get(rk) || pendingGeometry.get(rk),
+            ]);
+            if (seq !== loadSequence) return;
+            pracTasks = tasksRes.tasks || [];
+            regionBundle = bundleRes;
+        } catch (error) {
+            if (seq !== loadSequence || error.name === 'AbortError') return;
+            const message = `Не удалось загрузить задания (${error.message}). Повторите выбор фильтра.`;
+            if (regionBundle?.region !== rk) {
+                pracTasks = [];
+                regionBundle = null;
+                if (pracMap && pracGeoLayer) {
+                    pracMap.removeLayer(pracGeoLayer);
+                    pracGeoLayer = null;
+                }
+            }
+            if (counter) counter.textContent = 'Ошибка загрузки';
+            if (prompt) prompt.textContent = message;
+            return;
+        }
         pracIdx = 0;
         renderPracticumMap();
         renderCurrentTask();

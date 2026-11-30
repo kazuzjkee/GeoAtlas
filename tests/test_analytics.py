@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -160,7 +161,16 @@ def test_analytics_page_catalog_and_cleanup_integrity(anon_client):
     # Verify unused regional map files were removed from public/maps
     maps_dir = BASE_DIR / "public" / "maps"
     remaining = {p.name for p in maps_dir.iterdir() if p.is_file()}
-    assert remaining == {
+    deferred = set()
+    for region in ("rostov", "krasnodar", "russia"):
+        html = (maps_dir / f"{region}_quiz_map.html").read_text(encoding="utf-8")
+        names = re.findall(r'"/public/maps/([^"/]+\.geojson)"', html)
+        assert len(names) == 2
+        for name in names:
+            assert re.fullmatch(rf"{region}_(rivers|water_bodies)_[a-f0-9]{{16}}\.geojson", name)
+            assert (maps_dir / f"{name}.gz").is_file()
+        deferred.update(f"{name}.gz" for name in names)
+    assert remaining == deferred | {
         "rostov_meta.json",
         "rostov_passports.json",
         "rostov_quiz_map.html",

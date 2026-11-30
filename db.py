@@ -32,6 +32,8 @@ def init_db():
                     name TEXT,
                     grp TEXT,
                     quiz_type TEXT,
+                    region TEXT,
+                    mode TEXT,
                     score INTEGER,
                     max_score INTEGER,
                     accuracy INTEGER,
@@ -49,7 +51,9 @@ def init_db():
                     created_at REAL
                 );
                 CREATE INDEX IF NOT EXISTS idx_results_email ON results(email);
+                CREATE INDEX IF NOT EXISTS idx_results_email_normalized ON results(lower(email));
                 CREATE INDEX IF NOT EXISTS idx_results_teacher ON results(teacher_id);
+                CREATE INDEX IF NOT EXISTS idx_results_created_at ON results(created_at);
                 CREATE INDEX IF NOT EXISTS idx_results_session ON results(session_id);
                 CREATE INDEX IF NOT EXISTS idx_results_exam_token ON results(exam_token);
 
@@ -270,23 +274,57 @@ def init_db():
                 ("results", "is_adaptive", "INTEGER DEFAULT 0"),
                 ("results", "user_id", "INTEGER DEFAULT NULL"),
                 ("results", "verification_status", "TEXT NOT NULL DEFAULT 'legacy_unverified'"),
+                ("results", "region", "TEXT DEFAULT NULL"),
+                ("results", "mode", "TEXT DEFAULT NULL"),
                 ("telemetry_events", "actor_hash", "TEXT NOT NULL DEFAULT ''"),
             ):
                 existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
                 if column not in existing:
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_telemetry_actor ON telemetry_events(actor_hash, event_type, created_at)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_results_user_id ON results(user_id)")
             conn.commit()
         finally:
             conn.close()
 
 # Results
 
-def load_results() -> List[Dict[str, Any]]:
+def load_results(*, email: Optional[str] = None, user_id: Optional[int] = None,
+                 emails: Optional[List[str]] = None, verification_status: Optional[str] = None,
+                 limit: Optional[int] = None, offset: int = 0) -> List[Dict[str, Any]]:
     with _lock:
         conn = _conn()
         try:
-            cur = conn.execute("SELECT * FROM results ORDER BY created_at ASC")
+            clauses = []
+            params: List[Any] = []
+            if email is not None and user_id is not None:
+                clauses.append("(lower(email) = ? OR user_id = ?)")
+                params.extend((email.strip().lower(), user_id))
+            elif email is not None:
+                clauses.append("lower(email) = ?")
+                params.append(email.strip().lower())
+            elif user_id is not None:
+                clauses.append("user_id = ?")
+                params.append(user_id)
+            if emails is not None:
+                if not emails:
+                    return []
+                normalized = sorted({str(value).strip().lower() for value in emails if value})
+                if not normalized:
+                    return []
+                clauses.append(f"lower(email) IN ({','.join('?' for _ in normalized)})")
+                params.extend(normalized)
+            if verification_status is not None:
+                clauses.append("verification_status = ?")
+                params.append(verification_status)
+            query = "SELECT * FROM results"
+            if clauses:
+                query += " WHERE " + " AND ".join(clauses)
+            query += " ORDER BY created_at ASC"
+            if limit is not None:
+                query += " LIMIT ? OFFSET ?"
+                params.extend((max(1, min(int(limit), 500)), max(0, int(offset))))
+            cur = conn.execute(query, params)
             out = []
             for row in cur.fetchall():
                 d = dict(row)
@@ -354,11 +392,12 @@ def save_result(result: Dict[str, Any]) -> Dict[str, Any]:
             conn.execute("""
                 INSERT INTO results (
                     submission_id, date, email, name, grp, quiz_type,
+                    region, mode,
                     score, max_score, accuracy, time_spent, is_exam, is_adaptive,
                     exam_token, violations, exam_status, session_id,
                     teacher_id, mistakes_log, client_timestamp, created_at,
                     user_id, verification_status
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 sub_id,
                 result.get("date", ""),
@@ -366,6 +405,8 @@ def save_result(result: Dict[str, Any]) -> Dict[str, Any]:
                 result.get("name", ""),
                 result.get("group", ""),
                 result.get("quiz_type", ""),
+                result.get("region"),
+                result.get("mode"),
                 result.get("score", 0),
                 result.get("max_score", 0),
                 result.get("accuracy", 0),

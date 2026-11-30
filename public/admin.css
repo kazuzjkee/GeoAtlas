@@ -1805,3 +1805,7 @@
         [data-theme="dark"] .badge-group {
             color: #93C5FD;
         }
+@keyframes geoatlas-loading-pulse {
+    from { opacity: .35; }
+    to { opacity: 1; }
+}

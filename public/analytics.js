@@ -44,6 +44,30 @@
     let histSelectedOktmo = null;
     let pendingInitialOktmo = null;
     let histFetchSeq = 0;
+    let histRequest = null;
+    let compareRequest = null;
+    let compareSequence = 0;
+    const histRegionCache = {};
+    const geometryCache = new Map();
+    const geometryPending = new Map();
+
+    async function loadGeometry(region) {
+        if (geometryCache.has(region)) return geometryCache.get(region);
+        if (!geometryPending.has(region)) {
+            const pending = fetch(`/api/analytics/geometry?region=${encodeURIComponent(region)}`)
+                .then(response => {
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                    return response.json();
+                })
+                .then(data => {
+                    geometryCache.set(region, data);
+                    return data;
+                })
+                .finally(() => geometryPending.delete(region));
+            geometryPending.set(region, pending);
+        }
+        return geometryPending.get(region);
+    }
 
     let lcData = null;
     let lcRegionCache = {};
@@ -196,9 +220,31 @@
     async function loadHistoricalRegion() {
         const seq = ++histFetchSeq;
         const rk = document.getElementById('hist-region')?.value || 'rostov';
-        const res = await fetch(`/api/analytics/historical?region=${encodeURIComponent(rk)}`);
-        if (!res.ok || seq !== histFetchSeq) return;
-        histData = await res.json();
+        if (histRequest) histRequest.abort();
+        const controller = histRequest = new AbortController();
+        let nextData;
+        try {
+            const [statistics, geometry] = await Promise.all([
+                histRegionCache[rk] || fetch(`/api/analytics/historical?region=${encodeURIComponent(rk)}&include_geometry=false`,
+                    { signal: controller.signal }).then(response => {
+                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                    return response.json();
+                }).then(data => (histRegionCache[rk] = data)),
+                loadGeometry(rk),
+            ]);
+            nextData = { ...statistics, ...geometry };
+        } catch (error) {
+            if (seq === histFetchSeq && error.name !== 'AbortError') {
+                const status = document.getElementById('hist-geom-warning');
+                if (status) {
+                    status.style.display = 'block';
+                    status.textContent = `Не удалось обновить историческую карту (${error.message}). Повторите выбор региона.`;
+                }
+            }
+            return;
+        }
+        if (seq !== histFetchSeq) return;
+        histData = nextData;
         histSelectedOktmo = null;
 
         const geomWarn = document.getElementById('hist-geom-warning');
@@ -547,7 +593,38 @@
         const rk = document.getElementById('lc-region')?.value || 'rostov';
         const warnEl = document.getElementById('lc-warning');
 
-        lcData = null;
+        if (lcData && lcData.region !== rk) {
+            // A raster from another region must never remain under the new selection.
+            lcData = null;
+            lcSelectedOktmo = null;
+            clearLandCoverLayers();
+            setLandCoverExportEnabled(false);
+            if (lcMap) setGeoAtlasMapLegend(lcMap, null);
+            document.getElementById('lc-status-badges').replaceChildren();
+            document.getElementById('lc-source-box').replaceChildren();
+            document.getElementById('lc-geom-warning').style.display = 'none';
+            document.getElementById('lc-sel-title').textContent = 'Выберите муниципалитет на карте';
+            document.getElementById('lc-sel-meta').replaceChildren();
+            document.getElementById('lc-sel-classes').replaceChildren();
+            if (lcChart) {
+                lcChart.destroy();
+                lcChart = null;
+            }
+        }
+        warnEl.textContent = lcData ? 'Обновление данных; пока показан ранее загруженный слой…' : 'Загрузка данных выбранного региона…';
+        try {
+            if (!lcRegionCache[rk]) {
+                const res = await fetch(`/api/analytics/land-cover?region=${encodeURIComponent(rk)}&include_geometry=false`);
+                if (!res.ok) throw new Error();
+                lcRegionCache[rk] = await res.json();
+            }
+            const geometry = await loadGeometry(rk);
+            lcRegionCache[rk] = { ...lcRegionCache[rk], ...geometry };
+        } catch (error) {
+            if (seq === lcFetchSeq) warnEl.textContent = `Не удалось обновить ESA WorldCover (${error.message || 'ошибка сети'}). Повторите выбор региона.${lcData ? ' Показаны ранее загруженные данные.' : ''}`;
+            return;
+        }
+        if (seq !== lcFetchSeq) return;
         lcSelectedOktmo = null;
         clearLandCoverLayers();
         setLandCoverExportEnabled(false);
@@ -562,19 +639,6 @@
             lcChart.destroy();
             lcChart = null;
         }
-
-        warnEl.textContent = 'Загрузка данных выбранного региона…';
-        try {
-            if (!lcRegionCache[rk]) {
-                const res = await fetch(`/api/analytics/land-cover?region=${encodeURIComponent(rk)}`);
-                if (!res.ok) throw new Error();
-                lcRegionCache[rk] = await res.json();
-            }
-        } catch {
-            if (seq === lcFetchSeq) warnEl.textContent = 'Набор данных ESA WorldCover для выбранного региона недоступен.';
-            return;
-        }
-        if (seq !== lcFetchSeq) return;
         lcData = lcRegionCache[rk];
         setLandCoverExportEnabled(true);
 
@@ -851,8 +915,8 @@
         const errEl = document.getElementById('cmp-error');
         try {
             const [rRes, kRes] = await Promise.all([
-                fetch('/api/analytics/historical?region=rostov').then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }),
-                fetch('/api/analytics/historical?region=krasnodar').then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }),
+                fetch('/api/analytics/historical?region=rostov&include_geometry=false').then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }),
+                fetch('/api/analytics/historical?region=krasnodar&include_geometry=false').then(r => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); }),
             ]);
             const options = [];
             for (const [ok, t] of Object.entries(rRes.territories || {})) options.push({ val: `rostov:${ok}`, label: `Ростовская обл. — ${t.name}` });
@@ -887,6 +951,9 @@
     }
 
     async function runComparison(opts = { syncYears: false }) {
+        const seq = ++compareSequence;
+        compareRequest?.abort();
+        const controller = compareRequest = new AbortController();
         const errEl = document.getElementById('cmp-error');
         const t1 = document.getElementById('cmp-t1')?.value;
         const t2 = document.getElementById('cmp-t2')?.value;
@@ -896,13 +963,18 @@
         const items = [t1, t2, t3].filter(Boolean).join(',');
 
         const yrParam = (!opts.syncYears && yrSel && yrSel.value) ? `&year=${encodeURIComponent(yrSel.value)}` : '';
+        if (errEl) {
+            errEl.style.display = 'block';
+            errEl.textContent = 'Обновление сравнения…';
+        }
         try {
-            const res = await fetch(`/api/analytics/compare?items=${encodeURIComponent(items)}&indicator=${encodeURIComponent(ind)}${yrParam}`);
+            const res = await fetch(`/api/analytics/compare?items=${encodeURIComponent(items)}&indicator=${encodeURIComponent(ind)}${yrParam}`, { signal: controller.signal });
             if (!res.ok) {
                 const body = await res.json().catch(() => ({}));
                 throw new Error(body.detail || `Ошибка сервера (HTTP ${res.status})`);
             }
             const data = await res.json();
+            if (seq !== compareSequence) return;
             if (errEl) errEl.style.display = 'none';
 
             if (yrSel) {
@@ -977,6 +1049,7 @@
                 }
             }
         } catch (err) {
+            if (seq !== compareSequence || err.name === 'AbortError') return;
             if (errEl) {
                 errEl.style.display = 'block';
                 errEl.textContent = `Ошибка сравнения территорий: ${err.message}`;

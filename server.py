@@ -6,7 +6,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from contextlib import asynccontextmanager, closing
+from functools import lru_cache
 import zipfile
+import gzip
 import tempfile
 import asyncio
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
@@ -289,6 +291,32 @@ os.makedirs(MAPS_DIR, exist_ok=True)
 app.mount("/public", StaticFiles(directory=os.path.join(BASE_DIR, "public")), name="public")
 
 
+@app.middleware("http")
+async def serve_versioned_map_geometry(request: Request, call_next):
+    match = re.fullmatch(
+        r"/public/maps/(rostov|krasnodar|russia)_(rivers|water_bodies)_([a-f0-9]{16})\.geojson",
+        request.url.path,
+    )
+    if not match:
+        return await call_next(request)
+    archive = os.path.join(MAPS_DIR, request.url.path.rsplit("/", 1)[-1] + ".gz")
+    if not os.path.isfile(archive):
+        return JSONResponse(status_code=404, content={"detail": "Картографический слой не найден"})
+    etag = '"' + match.group(3) + '"'
+    headers = {"ETag": etag, "Cache-Control": "private, max-age=31536000, immutable",
+               "Vary": "Accept-Encoding, Cookie"}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    with open(archive, "rb") as source:
+        compressed = source.read()
+    if "gzip" in request.headers.get("accept-encoding", "").lower():
+        headers["Content-Encoding"] = "gzip"
+        content = compressed
+    else:
+        content = gzip.decompress(compressed)
+    return Response(content=content, media_type="application/geo+json", headers=headers)
+
+
 @app.get("/api/health")
 def health() -> Dict[str, str]:
     """Lightweight liveness check for container startup probes."""
@@ -478,7 +506,11 @@ async def security_headers(request: Request, call_next):
 
     path = request.url.path
     private_prefixes = ("/api/auth/", "/api/student/", "/api/results/", "/api/admin/", "/api/exam/", "/api/duel/", "/public/maps/", "/map", "/region/")
-    if path.startswith(private_prefixes) or path in ("/admin", "/admin.html", "/api/practicum/submit"):
+    if (response.status_code in (200, 304) and re.fullmatch(
+        r"/public/maps/(rostov|krasnodar|russia)_(rivers|water_bodies)_[a-f0-9]{16}\.geojson", path
+    )):
+        response.headers["Cache-Control"] = "private, max-age=31536000, immutable"
+    elif path.startswith(private_prefixes) or path in ("/admin", "/admin.html", "/api/practicum/submit"):
         response.headers["Cache-Control"] = "private, no-store"
     elif path in ("/", "/index.html", "/index", "/sw.js"):
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
@@ -581,6 +613,8 @@ class ResultSubmit(BaseModel):
     name: str
     group: str
     quiz_type: str
+    region: Optional[str] = None
+    mode: Optional[str] = None
     score: int
     max_score: int
     accuracy: int
@@ -885,18 +919,15 @@ def teacher_visible_groups(actor: Dict[str, Any]) -> List[Dict[str, Any]]:
     ]
 
 
-def teacher_visible_results(actor: Dict[str, Any]) -> List[Dict[str, Any]]:
+def teacher_visible_results(actor: Dict[str, Any], *, verification_status: Optional[str] = None,
+                            limit: Optional[int] = None, offset: int = 0) -> List[Dict[str, Any]]:
     if is_dean_or_admin(actor):
-        return load_results()
+        return db.load_results(verification_status=verification_status, limit=limit, offset=offset)
     groups = teacher_visible_groups(actor)
     roster_emails = {auth_service.normalize_email(student.get("email", ""))
                      for group in groups for student in group.get("students", [])}
-    visible = []
-    for result in load_results():
-        email = auth_service.normalize_email(result.get("email", ""))
-        if email in roster_emails:
-            visible.append(result)
-    return visible
+    return db.load_results(emails=list(roster_emails), verification_status=verification_status,
+                           limit=limit, offset=offset)
 
 
 def _render_auth_page() -> HTMLResponse:
@@ -1003,6 +1034,16 @@ def _load_analytics_region_bundle(region_id: str) -> Dict[str, Any]:
     meta_path = os.path.join(BASE_DIR, "public", "maps", f"{rk}_meta.json")
     if not os.path.isfile(pass_path) or not os.path.isfile(meta_path):
         raise HTTPException(status_code=404, detail=f"Данные региона '{rk}' не найдены")
+
+    return _build_analytics_region_bundle(
+        rk, pass_path, meta_path, os.stat(pass_path).st_mtime_ns, os.stat(meta_path).st_mtime_ns
+    )
+
+
+@lru_cache(maxsize=8)
+def _build_analytics_region_bundle(rk: str, pass_path: str, meta_path: str,
+                                   pass_revision: int, meta_revision: int) -> Dict[str, Any]:
+    """Reuse immutable public geometry and statistics until a source file changes."""
 
     with open(pass_path, "r", encoding="utf-8") as f:
         passports_data = json.load(f)
@@ -1244,18 +1285,34 @@ def api_analytics_catalog() -> Dict[str, Any]:
     return {"datasets": geodata_catalog.get_geodata_catalog()}
 
 
-@app.get("/api/analytics/historical")
-def api_analytics_historical(region: str = "rostov") -> Dict[str, Any]:
+@app.get("/api/analytics/geometry")
+def api_analytics_geometry(request: Request, region: str = "rostov") -> Response:
     bundle = _load_analytics_region_bundle(region)
-    bundle["methodology_note"] = (
+    payload = {
+        "region": bundle["region"], "bounds": bundle["bounds"],
+        "features": bundle["features"], "geometry_issues": bundle["geometry_issues"],
+    }
+    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    etag = '"' + hashlib.sha256(body).hexdigest() + '"'
+    headers = {"ETag": etag, "Cache-Control": "public, max-age=3600"}
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers=headers)
+    return Response(content=body, media_type="application/json", headers=headers)
+
+
+@app.get("/api/analytics/historical")
+def api_analytics_historical(region: str = "rostov", include_geometry: bool = True) -> Dict[str, Any]:
+    bundle = _load_analytics_region_bundle(region)
+    return {**bundle, "features": bundle["features"] if include_geometry else [],
+            "geometry_issues": bundle["geometry_issues"] if include_geometry else [],
+            "methodology_note": (
         "Исторические статистические ряды отображаются на современных муниципальных границах. "
         "Отсутствующие значения (null) не заменяются нулями и не интерполируются."
-    )
-    return bundle
+    )}
 
 
 @app.get("/api/analytics/land-cover")
-def api_analytics_land_cover(region: str = "rostov") -> Dict[str, Any]:
+def api_analytics_land_cover(region: str = "rostov", include_geometry: bool = True) -> Dict[str, Any]:
     rk = (region or "rostov").strip().lower()
     if rk not in ("rostov", "krasnodar"):
         raise HTTPException(status_code=400, detail="Поддерживаются регионы: rostov, krasnodar")
@@ -1277,8 +1334,8 @@ def api_analytics_land_cover(region: str = "rostov") -> Dict[str, Any]:
         "metadata": lc_data.get("metadata") or {},
         "raster": worldcover.raster_metadata(bundle["bounds"]),
         "territories": reg_lc.get("territories") or {},
-        "features": bundle["features"],
-        "geometry_issues": bundle.get("geometry_issues") or [],
+        "features": bundle["features"] if include_geometry else [],
+        "geometry_issues": bundle["geometry_issues"] if include_geometry else [],
     }
 
 
@@ -1939,6 +1996,8 @@ def process_quiz_result(res: ResultSubmit, user: Dict[str, Any]) -> Dict[str, An
         raise HTTPException(status_code=403, detail="Результаты учащегося принимает только его личная сессия")
     if res.max_score <= 0 or res.score < 0 or res.score > res.max_score or not 0 <= res.accuracy <= 100:
         raise HTTPException(status_code=400, detail="Некорректная сводка результата")
+    if res.region is not None and res.region not in {"rostov", "krasnodar", "russia"}:
+        raise HTTPException(status_code=400, detail="Неизвестный регион результата")
     email = user.get("email", "")
     name = user.get("full_name") or "Студент"
     group_name = user.get("group") or ""
@@ -1958,6 +2017,8 @@ def process_quiz_result(res: ResultSubmit, user: Dict[str, Any]) -> Dict[str, An
         "name": name,
         "group": group_name,
         "quiz_type": f"Тренировка (не аттестация): {res.quiz_type}" if res.is_exam else res.quiz_type,
+        "region": res.region,
+        "mode": res.mode,
         "score": res.score,
         "max_score": res.max_score,
         "accuracy": res.accuracy,
@@ -2859,7 +2920,6 @@ def admin_panel(request: Request, credentials: Optional[HTTPBasicCredentials] = 
         raise
     t_id = teacher.get("teacher_id")
     is_super = is_dean_or_admin(teacher)
-    all_results = load_results()
     all_groups = load_groups()
     active_session = db.load_exam_session(teacher_id=None if is_super else t_id)
     all_teachers = [
@@ -2935,34 +2995,34 @@ def get_student_dashboard(
     if email:
         require_student_data_access(user, email)
 
-    all_results = load_results()
-    student_records = []
     clean_email = (email or "").strip().lower()
     uid = user.get("id")
-
-    for r in all_results:
-        r_uid = r.get("user_id")
-        r_email = str(r.get("email", "")).strip().lower()
-        if (uid is not None and r_uid == uid and user.get("role") == "student") or (clean_email and r_email == clean_email):
-            student_records.append(r)
+    student_records = db.load_results(email=clean_email, user_id=uid if user.get("role") == "student" else None) if clean_email else []
 
     total_tests = len(student_records)
     avg_accuracy: Optional[int] = round(sum(int(r.get("accuracy", 0)) for r in student_records) / total_tests) if total_tests else None
     total_score = sum(int(r.get("score", 0)) for r in student_records)
     violations = sum(int(r.get("violations", 0)) for r in student_records)
     integrity = max(70, min(100, 100 - violations * 5)) if total_tests else 100
+    result_categories = {
+        "verified_exam": sum(r.get("verification_status") == "verified_exam" for r in student_records),
+        "practice_unverified": sum(r.get("verification_status") == "practice_unverified" for r in student_records),
+        "legacy_unverified": sum(r.get("verification_status") not in {"verified_exam", "practice_unverified"} for r in student_records),
+    }
 
-    def calc_region_mastery(pattern_list: List[str]):
+    mastery_threshold = 80
+
+    def calc_region_mastery(region_key: str):
         matched = [
             r for r in student_records
-            if any(p.lower() in str(r.get("quiz_type", "")).lower() for p in pattern_list)
+            if r.get("region") == region_key
         ]
         cnt = len(matched)
         if cnt > 0:
             acc: Optional[int] = round(sum(int(m.get("accuracy", 0)) for m in matched) / cnt)
             best: Optional[int] = max(int(m.get("accuracy", 0)) for m in matched)
-            r_status = "Освоено (Отлично)" if acc >= 85 else ("В процессе изучения" if acc >= 50 else "Требуется повторение")
-            mastered = acc >= 80
+            r_status = "Освоено" if acc >= mastery_threshold else ("В процессе изучения" if acc >= 50 else "Требуется повторение")
+            mastered = acc >= mastery_threshold
         else:
             acc = None
             best = None
@@ -2976,9 +3036,9 @@ def get_student_dashboard(
             "mastered": mastered,
         }
 
-    rostov_stats = calc_region_mastery(["ростов", "55", "center", "neighbor", "районы", "пазл"])
-    krasnodar_stats = calc_region_mastery(["краснодар", "кубань", "44", "сочи"])
-    russia_stats = calc_region_mastery(["россия", "рф", "комплекс", "федерац"])
+    rostov_stats = calc_region_mastery("rostov")
+    krasnodar_stats = calc_region_mastery("krasnodar")
+    russia_stats = calc_region_mastery("russia")
 
     recent_history = list(reversed(student_records))[:8]
     practicum_summary = db.get_student_practice_summary(int(uid)) if uid else {
@@ -3049,6 +3109,8 @@ def get_student_dashboard(
             "total_score": total_score,
             "violations": violations,
             "integrity": integrity,
+            "result_categories": result_categories,
+            "mastery_threshold_pct": mastery_threshold,
         },
         "practicum": practicum_summary,
         "terms": {k: v for k, v in terms_summary.items() if k != "items"},
@@ -3115,8 +3177,9 @@ def get_student_heatmap(
         raise HTTPException(status_code=500, detail="Ошибка агрегации данных")
 
 @app.get("/api/admin/results")
-def get_admin_results(teacher: Dict[str, Any] = Depends(check_admin)) -> List[Dict[str, Any]]:
-    return teacher_visible_results(teacher)
+def get_admin_results(limit: int = 100, offset: int = 0,
+                      teacher: Dict[str, Any] = Depends(check_admin)) -> List[Dict[str, Any]]:
+    return teacher_visible_results(teacher, limit=limit, offset=offset)
 
 @app.get("/admin/export-csv", response_class=PlainTextResponse, response_model=None)
 def export_csv(teacher: Dict[str, Any] = Depends(check_admin)):
@@ -3164,7 +3227,7 @@ def export_moodle(
 ) -> Response:
     is_super = is_dean_or_admin(teacher)
     t_id = teacher.get("teacher_id")
-    results = [r for r in teacher_visible_results(teacher) if r.get("verification_status") == "verified_exam"]
+    results = teacher_visible_results(teacher, verification_status="verified_exam")
     if not results:
         raise HTTPException(status_code=409, detail="Нет результатов экзамена, проверенных сервером; экспорт оценок недоступен")
 
@@ -3345,6 +3408,21 @@ def api_region_data(region_id: str, user: Dict[str, Any] = Depends(require_authe
     if data:
         return data
     raise HTTPException(status_code=404, detail=f"Регион '{region_id}' не найден")
+
+
+@app.get("/api/region/{region_id}/puzzle")
+def api_region_puzzle(region_id: str, user: Dict[str, Any] = Depends(require_authenticated_user)) -> Response:
+    """Return puzzle geometry only when a learner enters the puzzle mode."""
+    if not RUSSIA_MAP_ENABLED and is_russia_map_target(region_id):
+        raise HTTPException(status_code=503, detail=_RUSSIA_UNAVAILABLE_MSG)
+    data = get_region_data(region_id)
+    if not data or data.get("region") != region_id.strip().lower():
+        raise HTTPException(status_code=404, detail=f"Регион '{region_id}' не найден")
+    return JSONResponse(
+        content={"region": data["region"], "puzzle_data": data.get("puzzle_data") or [],
+                 "outline_geojson": data.get("outline_geojson")},
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 REGIONS_INFO: Dict[str, Dict[str, Any]] = {
     "rostov": {

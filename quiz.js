@@ -436,6 +436,31 @@ function getNeighborsData() {
 function getPuzzleData() {
     return window._dynamicPuzzleData || (typeof EMBEDDED_PUZZLE_DATA !== 'undefined' ? EMBEDDED_PUZZLE_DATA : []);
 }
+
+async function ensurePuzzleData() {
+    const region = resolveRegionKey(window.currentRegionKey);
+    const existing = getPuzzleData();
+    if (window._puzzleDataRegion === region && existing && existing.length >= 2) return existing;
+    if (window._puzzleDataRegion !== region || !window._puzzleDataPromise) {
+        window._puzzleDataRegion = region;
+        window._puzzleDataPromise = fetch(`/api/region/${encodeURIComponent(region)}/puzzle`, {
+            credentials: 'same-origin', cache: 'no-store'
+        }).then(async response => {
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const data = await response.json();
+            if (!Array.isArray(data.puzzle_data) || data.puzzle_data.length < 2) {
+                throw new Error('В этом регионе нет достаточных данных для пазла');
+            }
+            window._dynamicPuzzleData = data.puzzle_data;
+            window._dynamicOutline = data.outline_geojson;
+            return data.puzzle_data;
+        }).catch(error => {
+            window._puzzleDataPromise = null;
+            throw error;
+        });
+    }
+    return window._puzzleDataPromise;
+}
 function getRegionOutlineData() {
     return window._dynamicOutline || (typeof REGION_OUTLINE_GEOJSON !== 'undefined' ? REGION_OUTLINE_GEOJSON : null);
 }
@@ -570,6 +595,11 @@ function sendGeoTelemetry(eventType, target) {
 async function loadRegionData(regionKey) {
     if (!regionKey) return false;
     const resolved = resolveRegionKey(regionKey);
+    if (window.currentRegionKey && window.currentRegionKey !== resolved) {
+        window._dynamicPuzzleData = null;
+        window._dynamicOutline = null;
+        window._puzzleDataPromise = null;
+    }
     window.currentRegionKey = resolved;
 
     const currentFile = (window.location.pathname || '').split('/').pop() || '';
@@ -615,7 +645,10 @@ function applyRegionDataset(data) {
     if (data.centers) window._dynamicCenters = data.centers;
     if (data.neighbors) window._dynamicNeighbors = data.neighbors;
     if (data.rivers) window._dynamicRivers = data.rivers;
-    if (data.puzzle_data) window._dynamicPuzzleData = data.puzzle_data;
+    if (data.puzzle_data) {
+        window._dynamicPuzzleData = data.puzzle_data;
+        window._puzzleDataRegion = resolveRegionKey(data.region);
+    }
     if (data.outline_geojson) window._dynamicOutline = data.outline_geojson;
 
     const map = getMapObject();
@@ -2215,11 +2248,23 @@ function generateExamQuestions(category, count) {
     showQuestion();
 }
 
-function startPuzzleMode() {
+async function startPuzzleMode() {
     if (typeof _heatmapActive !== 'undefined' && _heatmapActive) exitHeatmapMode();
     currentSessionMistakes = [];
     currentSessionMistakesDetails = [];
-    const rawPuzzleData = getPuzzleData();
+    const startButton = document.getElementById('btn-start-puzzle');
+    if (startButton) startButton.disabled = true;
+    let rawPuzzleData;
+    try {
+        rawPuzzleData = await ensurePuzzleData();
+    } catch (error) {
+        const message = `Не удалось загрузить пазл: ${error.message}. Повторите попытку.`;
+        if (typeof DuelManager !== 'undefined' && DuelManager.active) DuelManager.showDuelToast('error', message);
+        else alert(message);
+        return;
+    } finally {
+        if (startButton) startButton.disabled = false;
+    }
     if (!rawPuzzleData || rawPuzzleData.length < 2) {
         if (typeof DuelManager !== 'undefined' && DuelManager.active) {
             DuelManager.showDuelToast('error', 'Для запуска пазла в этом регионе недостаточно данных');
@@ -3588,6 +3633,8 @@ function savePuzzleResult(total, accuracy, timeStr, token, mistakes) {
             name: student.name,
             group: student.group,
             quiz_type: `Пазл: Собери регион (${total})`,
+            region: window.currentRegionKey || null,
+            mode: 'puzzle',
             score: total,
             max_score: total,
             accuracy: accuracy,
@@ -5149,6 +5196,8 @@ function saveResult(accuracy, wasExam = false, token = '', violations = 0, examS
         name: student ? student.name : (currentSyncGroupName ? `Студент (${currentSyncGroupName})` : 'Анонимный студент'),
         group: student ? student.group : (currentSyncGroupName || '-'),
         quiz_type: wasExam ? `Тренировка: ${examCategory}` : (currentQuiz || 'quiz'),
+        region: window.currentRegionKey || null,
+        mode: currentQuiz || 'quiz',
         score: score,
         max_score: maxPossibleScore,
         accuracy: accuracy,
@@ -6340,20 +6389,21 @@ async function openStudentProfileModal() {
 
     const isRussiaEnabled = Boolean(window.GEOATLAS_FEATURES && window.GEOATLAS_FEATURES.russia_map_enabled);
     const loadingRegions = {
-        rostov: { name: 'Ростовская область', tag: 'Пилотный полигон ЮФО • 55 районов', icon: '🌻', avg_accuracy: 85, tests_count: 1, status: 'Загрузка...' },
-        krasnodar: { name: 'Краснодарский край', tag: 'Кубань и Черноморье • 44 округа', icon: '🍇', avg_accuracy: 92, tests_count: 1, status: 'Загрузка...' }
+        rostov: { status: 'Загрузка...', avg_accuracy: null, tests_count: '…' },
+        krasnodar: { status: 'Загрузка...', avg_accuracy: null, tests_count: '…' }
     };
     if (isRussiaEnabled) {
-        loadingRegions.russia = { name: 'Российская Федерация', tag: 'Общероссийский срез • 89 субъектов', icon: '🇷🇺', avg_accuracy: 78, tests_count: 0, status: 'Загрузка...' };
+        loadingRegions.russia = { status: 'Загрузка...', avg_accuracy: null, tests_count: '…' };
     }
     renderQuizDashboardContent(modal, {
         student: { name: studentName, group: studentGroup, email: studentEmail },
-        stats: { total_tests: '...', avg_accuracy: '...', integrity: 100 },
+        stats: { total_tests: '…', avg_accuracy: null, integrity: null },
         regions: loadingRegions,
         recent_history: [],
         loading: true
     });
 
+    let dashboardError = 'Не удалось загрузить учебную статистику';
     try {
         const res = await fetch(`/api/student/dashboard?email=${encodeURIComponent(studentEmail)}&name=${encodeURIComponent(studentName)}`);
         if (res.ok) {
@@ -6361,23 +6411,18 @@ async function openStudentProfileModal() {
             renderQuizDashboardContent(modal, { ...data, loading: false });
             return;
         }
+        dashboardError = res.status === 401 || res.status === 403 ? 'Нет доступа к учебной статистике' : `Ошибка сервера (${res.status})`;
     } catch(e) {
-        console.warn('Dashboard fetch fallback to local:', e);
+        dashboardError = 'Ошибка сети при загрузке статистики';
     }
 
-    const fallbackRegions = {
-        rostov: { name: 'Ростовская область', tag: 'Пилотный полигон ЮФО • 55 районов', icon: '🌻', avg_accuracy: 85, tests_count: 1, status: 'Освоено (Хорошо)' },
-        krasnodar: { name: 'Краснодарский край', tag: 'Кубань и Черноморье • 44 округа', icon: '🍇', avg_accuracy: 92, tests_count: 1, status: 'Освоено (Отлично)' }
-    };
-    if (isRussiaEnabled) {
-        fallbackRegions.russia = { name: 'Российская Федерация', tag: 'Общероссийский срез • 89 субъектов', icon: '🇷🇺', avg_accuracy: 78, tests_count: 0, status: 'В процессе изучения' };
-    }
     renderQuizDashboardContent(modal, {
         student: { name: studentName, group: studentGroup, email: studentEmail },
-        stats: { total_tests: 1, avg_accuracy: 92, integrity: 100 },
-        regions: fallbackRegions,
+        stats: { total_tests: null, avg_accuracy: null, integrity: null },
+        regions: loadingRegions,
         recent_history: [],
-        loading: false
+        loading: false,
+        error: dashboardError
     });
 }
 
@@ -6390,7 +6435,7 @@ function renderQuizDashboardContent(modal, data) {
 
     const stats = data.stats || {};
     const totalTests = stats.total_tests ?? 0;
-    const avgAccuracy = stats.avg_accuracy ?? 0;
+    const avgAccuracy = stats.avg_accuracy;
     const integrity = stats.integrity ?? 100;
     const accuracyColor = avgAccuracy >= 80 ? '#34D399' : (avgAccuracy >= 60 ? '#FBBF24' : '#F87171');
 
@@ -6429,7 +6474,7 @@ function renderQuizDashboardContent(modal, data) {
             icon: '🌻',
             url: 'rostov_quiz_map.html',
             gradient: 'linear-gradient(90deg, #2563EB, #10B981)',
-            data: regionsData.rostov || { avg_accuracy: 85, tests_count: 1, status: 'Освоено (Отлично)' }
+            data: regionsData.rostov || { avg_accuracy: null, tests_count: 0, status: 'Нет данных' }
         },
         {
             key: 'krasnodar',
@@ -6438,7 +6483,7 @@ function renderQuizDashboardContent(modal, data) {
             icon: '🍇',
             url: 'krasnodar_quiz_map.html',
             gradient: 'linear-gradient(90deg, #F59E0B, #10B981)',
-            data: regionsData.krasnodar || { avg_accuracy: 92, tests_count: 1, status: 'Освоено (Отлично)' }
+            data: regionsData.krasnodar || { avg_accuracy: null, tests_count: 0, status: 'Нет данных' }
         }
     ];
     if (isRussiaEnabled) {
@@ -6449,14 +6494,14 @@ function renderQuizDashboardContent(modal, data) {
             icon: '🇷🇺',
             url: 'russia_quiz_map.html',
             gradient: 'linear-gradient(90deg, #6366F1, #38BDF8)',
-            data: regionsData.russia || { avg_accuracy: 78, tests_count: 0, status: 'В процессе изучения' }
+            data: regionsData.russia || { avg_accuracy: null, tests_count: 0, status: 'Нет данных' }
         });
     }
 
     let regionsHtml = regionList.map(r => {
         const reg = r.data;
-        const acc = reg.avg_accuracy ?? 0;
-        const status = reg.status || (acc >= 80 ? 'Освоено' : 'В процессе');
+        const acc = reg.avg_accuracy;
+        const status = reg.status || 'Нет данных';
         return `
             <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 14px; padding: 14px 18px; display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px;">
                 <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
@@ -6470,10 +6515,10 @@ function renderQuizDashboardContent(modal, data) {
                     <span style="font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: rgba(16, 185, 129, 0.18); color: #34D399; border: 1px solid rgba(16, 185, 129, 0.4);">${escapeHtml(status)}</span>
                 </div>
                 <div style="width: 100%; height: 9px; background: rgba(255, 255, 255, 0.08); border-radius: 999px; overflow: hidden;">
-                    <div style="width: ${acc}%; height: 100%; background: ${r.gradient}; border-radius: 999px;"></div>
+                    <div style="width: ${acc ?? 0}%; height: 100%; background: ${r.gradient}; border-radius: 999px;"></div>
                 </div>
                 <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #94A3B8;">
-                    <span>Точность: <strong style="color: #FFFFFF;">${acc}%</strong> • Сдано: <strong>${reg.tests_count ?? 0}</strong></span>
+                    <span>Точность: <strong style="color: #FFFFFF;">${acc == null ? 'Нет данных' : acc + '%'}</strong> • Попыток: <strong>${reg.tests_count ?? 0}</strong></span>
                     <a href="${r.url}" class="btn btn-secondary" style="font-size: 11px; padding: 3px 8px; border-radius: 6px; text-decoration: none; color: #E2E8F0;">К карте →</a>
                 </div>
             </div>
@@ -6486,7 +6531,7 @@ function renderQuizDashboardContent(modal, data) {
         historyRowsHtml = history.map(item => `
             <tr>
                 <td style="font-size: 11px; color: #94A3B8; padding: 8px;">${escapeHtml(item.date || '—')}</td>
-                <td style="font-weight: 600; color: #FFFFFF; padding: 8px;">${escapeHtml(item.quiz_type || 'Тестирование')}</td>
+                <td style="font-weight: 600; color: #FFFFFF; padding: 8px;">${escapeHtml(item.quiz_type || 'Тестирование')}<br><small style="color: #94A3B8;">Регион: ${escapeHtml(({ rostov: 'Ростовская область', krasnodar: 'Краснодарский край', russia: 'Россия' })[item.region] || 'Не определено')} · ${escapeHtml(item.verification_status === 'verified_exam' ? 'Проверено' : 'Тренировка / непроверено')}</small></td>
                 <td style="padding: 8px;">${escapeHtml(item.score)} / ${escapeHtml(item.max_score || 10)}</td>
                 <td style="padding: 8px; font-weight: 700; color: ${(item.accuracy >= 80) ? '#34D399' : (item.accuracy >= 60 ? '#FBBF24' : '#F87171')};">${escapeHtml(item.accuracy)}%</td>
                 <td style="color: #94A3B8; font-size: 12px; padding: 8px;">${escapeHtml(item.time_spent || '—')}</td>
@@ -6514,25 +6559,25 @@ function renderQuizDashboardContent(modal, data) {
                 <button onclick="closeStudentProfileModal()" style="background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); color: #94A3B8; font-size: 24px; width: 34px; height: 34px; border-radius: 8px; cursor: pointer;">&times;</button>
             </div>
 
+            ${data.error ? `<div role="alert" style="padding: 12px; margin-bottom: 16px; border: 1px solid #F87171; border-radius: 10px;">${escapeHtml(data.error)} <button type="button" onclick="openStudentProfileModal()">Повторить</button></div>` : ''}
+
             <!-- МИНИ-KPI -->
             <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 22px;">
                 <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 12px;">
                     <div style="font-size: 11px; color: #94A3B8; text-transform: uppercase;">📝 Всего тестов</div>
-                    <div style="font-size: 22px; font-weight: 800; color: #FFFFFF; margin-top: 4px;">${totalTests}</div>
+                    <div style="font-size: 22px; font-weight: 800; color: #FFFFFF; margin-top: 4px;">${totalTests ?? 'Нет данных'}</div>
                 </div>
                 <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 12px;">
                     <div style="font-size: 11px; color: #94A3B8; text-transform: uppercase;">🎯 Точность</div>
-                    <div style="font-size: 22px; font-weight: 800; color: ${accuracyColor}; margin-top: 4px;">${avgAccuracy}%</div>
+                    <div style="font-size: 22px; font-weight: 800; color: ${accuracyColor}; margin-top: 4px;">${avgAccuracy == null ? 'Нет данных' : avgAccuracy + '%'}</div>
                 </div>
                 <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 12px;">
                     <div style="font-size: 11px; color: #94A3B8; text-transform: uppercase;">🏆 Ачивки</div>
                     <div style="font-size: 22px; font-weight: 800; color: #F59E0B; margin-top: 4px;">${unlockedCount} / ${totalCount}</div>
                 </div>
-                <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 12px;">
-                    <div style="font-size: 11px; color: #94A3B8; text-transform: uppercase;">🛡️ Anti-Cheat</div>
-                    <div style="font-size: 22px; font-weight: 800; color: #34D399; margin-top: 4px;">${integrity}%</div>
-                </div>
             </div>
+
+            ${data.stats?.result_categories ? `<p style="font-size: 12px; color: #CBD5E1; margin: -10px 0 20px;">Подтверждённые: ${data.stats.result_categories.verified_exam}; тренировки: ${data.stats.result_categories.practice_unverified}; исторические / непроверенные: ${data.stats.result_categories.legacy_unverified}. Порог освоения: ${data.stats.mastery_threshold_pct}% средней точности.</p>` : ''}
 
             <!-- РЕГИОНЫ -->
             <div style="margin-bottom: 22px;">

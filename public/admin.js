@@ -409,6 +409,8 @@ let allResults = [];
     }
 
     async function saveGroupFromModal() {
+        const saveButton = document.getElementById('btn-save-group');
+        if (saveButton?.disabled) return;
         const idInput = document.getElementById('edit-group-id').value;
         const nameInput = document.getElementById('modal-group-name').value.trim();
         const descInput = document.getElementById('modal-group-desc').value.trim();
@@ -439,13 +441,17 @@ let allResults = [];
             teacher_id: (currentTeacher && currentTeacher.teacher_id) ? currentTeacher.teacher_id : 'teacher-geo-01'
         };
 
+        if (saveButton) saveButton.disabled = true;
         try {
             const response = await fetch('/api/admin/groups', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(groupObj)
             });
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            if (!response.ok) {
+                const error = await response.json().catch(() => ({}));
+                throw new Error(error.detail || `Ошибка сервера (${response.status})`);
+            }
             const saved = await response.json();
             allGroups = saved.groups;
             rawServerGroups = allGroups.slice();
@@ -455,6 +461,8 @@ let allResults = [];
             showToast(`Группа «${nameInput}» успешно сохранена!`);
         } catch (error) {
             showToast(`Не удалось сохранить группу: ${error.message}`);
+        } finally {
+            if (saveButton) saveButton.disabled = false;
         }
     }
 
@@ -463,9 +471,15 @@ let allResults = [];
         if (!grp) return;
 
         if (confirm(`Вы действительно хотите удалить группу «${grp.name}»?`)) {
+            if (deleteGroup.pending?.has(groupId)) return;
+            if (!deleteGroup.pending) deleteGroup.pending = new Set();
+            deleteGroup.pending.add(groupId);
             try {
                 const response = await fetch(`/api/admin/groups/${encodeURIComponent(groupId)}`, { method: 'DELETE' });
-                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                if (!response.ok) {
+                    const error = await response.json().catch(() => ({}));
+                    throw new Error(error.detail || `Ошибка сервера (${response.status})`);
+                }
                 const saved = await response.json();
                 allGroups = saved.groups;
                 rawServerGroups = allGroups.slice();
@@ -474,6 +488,8 @@ let allResults = [];
                 showToast(`Группа «${grp.name}» удалена`);
             } catch (error) {
                 showToast(`Не удалось удалить группу: ${error.message}`);
+            } finally {
+                deleteGroup.pending.delete(groupId);
             }
         }
     }
@@ -507,6 +523,8 @@ let allResults = [];
     function handleDispatcherGroupChange() {}
 
     async function launchGroupTest() {
+        const launchButton = document.getElementById('btn-launch-dispatch');
+        if (launchButton?.disabled) return;
         const groupId = document.getElementById('dispatch-group-select').value;
         const group = allGroups.find(g => g.id === groupId);
 
@@ -526,6 +544,7 @@ let allResults = [];
         const questionCount = parseInt(document.getElementById('dispatch-count-select').value, 10);
         const timeLimitMinutes = parseInt(document.getElementById('dispatch-time-select').value, 10);
 
+        if (launchButton) launchButton.disabled = true;
         try {
             const response = await fetch('/api/exam/launch', {
             method: 'POST',
@@ -550,6 +569,8 @@ let allResults = [];
             document.getElementById('active-session-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         } catch (error) {
             showToast(error.message || 'Не удалось запустить сессию');
+        } finally {
+            if (launchButton) launchButton.disabled = false;
         }
     }
 
@@ -966,24 +987,11 @@ let allResults = [];
         if (btnUpload) btnUpload.disabled = true;
         if (progressBox) progressBox.style.display = 'block';
 
-        let progress = 10;
-        if (progressBar) progressBar.style.width = '10%';
-        if (progressPercent) progressPercent.textContent = '10%';
+        if (progressBar) progressBar.removeAttribute('value');
+        if (progressPercent) progressPercent.textContent = 'Выполняется';
         if (progressStatus) progressStatus.textContent = '⏳ Передача ZIP-архива на сервер...';
-
-        const timer = setInterval(() => {
-            if (progress < 85) {
-                progress += Math.floor(Math.random() * 15) + 5;
-                if (progress > 85) progress = 85;
-                if (progressBar) progressBar.style.width = `${progress}%`;
-                if (progressPercent) progressPercent.textContent = `${progress}%`;
-                if (progress > 40 && progress < 70) {
-                    if (progressStatus) progressStatus.textContent = '🔍 Распаковка и анализ Shapefile геометрии...';
-                } else if (progress >= 70) {
-                    if (progressStatus) progressStatus.textContent = '🗺️ Генерация Leaflet слоев и топологии районов...';
-                }
-            }
-        }, 400);
+        if (progressBar) progressBar.style.width = '100%';
+        if (progressBar) progressBar.style.animation = 'geoatlas-loading-pulse 1.2s ease-in-out infinite alternate';
 
         const formData = new FormData();
         formData.append('file', selectedMapFile);
@@ -997,7 +1005,7 @@ let allResults = [];
                 body: formData
             });
 
-            clearInterval(timer);
+            if (progressBar) progressBar.style.animation = '';
 
             if (!res.ok) {
                 let errText = 'Ошибка при обработке архива';
@@ -1009,7 +1017,6 @@ let allResults = [];
             }
 
             const data = await res.json();
-            if (progressBar) progressBar.style.width = '100%';
             if (progressPercent) progressPercent.textContent = '100%';
             if (progressStatus) progressStatus.textContent = '✅ Карта успешно создана!';
 
@@ -1043,7 +1050,7 @@ let allResults = [];
             }, 600);
 
         } catch (err) {
-            clearInterval(timer);
+            if (progressBar) progressBar.style.animation = '';
             if (progressBox) progressBox.style.display = 'none';
             if (errorBox) errorBox.style.display = 'block';
             const msgEl = document.getElementById('upload-error-message');

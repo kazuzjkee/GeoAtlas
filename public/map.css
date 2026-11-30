@@ -26,6 +26,33 @@
     --warning: #F59E0B;
 }
 
+.geoatlas-layer-status {
+    position: absolute;
+    z-index: 1100;
+    bottom: 32px;
+    left: 50%;
+    transform: translateX(-50%);
+    max-width: min(90%, 420px);
+    padding: 8px 12px;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    background: var(--surface);
+    color: var(--text-main);
+    box-shadow: var(--shadow-md);
+    font-size: 13px;
+    text-align: center;
+}
+.geoatlas-layer-status[hidden] { display: none; }
+.geoatlas-layer-status button {
+    margin-left: 8px;
+    color: var(--primary);
+    background: transparent;
+    border: 0;
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+}
+
 /* ========================================================
    ЕДИНАЯ СИСТЕМА КНОПОК И ЭЛЕМЕНТОВ УПРАВЛЕНИЯ (DESIGN SYSTEM)
    ======================================================== */

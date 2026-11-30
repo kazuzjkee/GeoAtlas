@@ -3,9 +3,13 @@ import folium
 from folium import plugins
 import os
 import json
+import hashlib
+import gzip
 import re
 import webbrowser
 from shapely.geometry import Polygon, MultiPolygon, LineString, MultiLineString
+from branca.element import MacroElement
+from jinja2 import Template
 
 CARTO_MAP_ATTRIBUTION = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, © <a href="https://carto.com/attributions">CARTO</a>'
 
@@ -200,6 +204,36 @@ def clean_geom(geom):
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 MAPS_DIR = os.path.join(BASE_DIR, 'public', 'maps')
+
+
+class DeferredGeoJsonLoader(MacroElement):
+    _template = Template("""
+        {% macro script(this, kwargs) %}
+        window.GeoAtlasResources.deferLayer(
+            {{ this._parent.get_name() }}, {{ this.layer.get_name() }},
+            {{ this.layer.get_name() }}_add, {{ this.url|tojson }}, {{ this.label|tojson }}
+        );
+        {% endmacro %}
+    """)
+
+    def __init__(self, layer, url, label):
+        super().__init__()
+        self.layer = layer
+        self.url = url
+        self.label = label
+
+
+def write_versioned_geojson(gdf, region_slug, layer_name):
+    """Store the same full geometry Folium would embed, keyed by its content."""
+    data = json.dumps(gdf.__geo_interface__, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
+    digest = hashlib.sha256(data).hexdigest()[:16]
+    filename = f'{region_slug}_{layer_name}_{digest}.geojson'
+    path = os.path.join(MAPS_DIR, filename + '.gz')
+    os.makedirs(MAPS_DIR, exist_ok=True)
+    if not os.path.exists(path):
+        with open(path, 'wb') as output:
+            output.write(gzip.compress(data, compresslevel=6, mtime=0))
+    return f'/public/maps/{filename}'
 os.makedirs(MAPS_DIR, exist_ok=True)
 
 REGIONS_CONFIG = {
@@ -648,13 +682,18 @@ class InteractiveAtlas:
             style="background: white; border: 1px solid #CBD5E1; padding: 4px 8px; font-weight: 700; font-size: 12px; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.12);"
         )
 
-        folium.GeoJson(
-            gdf,
+        layer_url = write_versioned_geojson(gdf, self.slug, 'water_bodies')
+        layer = folium.GeoJson(
+            {'type': 'FeatureCollection', 'features': [
+                {'type': 'Feature', 'geometry': None, 'properties': {'display_name': ''}}
+            ]},
             name=LAYER_NAMES['water_bodies'],
             style_function=lambda x: STYLES['water_bodies'],
             tooltip=tooltip,
-            interactive=True
+            interactive=True,
+            show=False
         ).add_to(self.map)
+        DeferredGeoJsonLoader(layer, layer_url, LAYER_NAMES['water_bodies']).add_to(self.map)
         return gdf
 
     def add_rivers(self, gdf=None):
@@ -711,13 +750,18 @@ class InteractiveAtlas:
             style="background: white; border: 1px solid #CBD5E1; padding: 4px 8px; font-weight: 700; font-size: 12px; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.12);"
         )
 
-        folium.GeoJson(
-            all_rivers,
+        layer_url = write_versioned_geojson(all_rivers, self.slug, 'rivers')
+        layer = folium.GeoJson(
+            {'type': 'FeatureCollection', 'features': [
+                {'type': 'Feature', 'geometry': None, 'properties': {'display_name': ''}}
+            ]},
             name=LAYER_NAMES['rivers'],
             style_function=lambda x: STYLES['rivers'],
             tooltip=tooltip,
-            interactive=True
+            interactive=True,
+            show=False
         ).add_to(self.map)
+        DeferredGeoJsonLoader(layer, layer_url, LAYER_NAMES['rivers']).add_to(self.map)
 
         return all_rivers
 
@@ -1059,8 +1103,6 @@ const EMBEDDED_DISTRICTS = {json.dumps(districts_data, ensure_ascii=False)};
 const EMBEDDED_CENTERS = {json.dumps(centers_data, ensure_ascii=False)};
 const EMBEDDED_NEIGHBORS = {json.dumps(neighbors_data, ensure_ascii=False)};
 const EMBEDDED_RIVERS = {json.dumps(rivers_data, ensure_ascii=False)};
-const EMBEDDED_PUZZLE_DATA = {json.dumps(puzzle_districts, ensure_ascii=False)};
-const REGION_OUTLINE_GEOJSON = {json.dumps(region_outline_geojson, ensure_ascii=False)};
 const SERVER_REGION_CONTEXT = {server_ctx_json};
 window.SERVER_REGION_CONTEXT = SERVER_REGION_CONTEXT;
 window.currentRegionKey = {json.dumps(self.region_key or self.slug)};
@@ -1071,6 +1113,8 @@ window.serverMapZoom = {self.zoom};
 
         quiz_js_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'quiz.js')
         quiz_ver = int(os.path.getmtime(quiz_js_path)) if os.path.exists(quiz_js_path) else 1
+        resources_js_path = os.path.join(BASE_DIR, 'public', 'map-resources.js')
+        resources_ver = int(os.path.getmtime(resources_js_path)) if os.path.exists(resources_js_path) else 1
         branding_data = {}
         try:
             import db
@@ -1086,6 +1130,7 @@ window.serverMapZoom = {self.zoom};
             '<link rel="stylesheet" href="/public/map-controls.css">\n'
             '<script src="/public/theme.js"></script>\n'
             '<script src="/public/map-controls.js"></script>\n'
+            f'<script src="/public/map-resources.js?v={resources_ver}"></script>\n'
             '<meta name="mobile-web-app-capable" content="yes">\n'
             '<meta name="apple-mobile-web-app-capable" content="yes">\n'
             '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">\n'
@@ -1724,6 +1769,8 @@ window.serverMapZoom = {self.zoom};
             else:
                 html = re.sub(r'<body([^>]*)>', rf'<body\1 {body_attrs}>', html, count=1)
 
+        # Folium inserts whitespace-only template lines; keep generated diffs clean.
+        html = '\n'.join(line.rstrip(' \t') for line in html.split('\n'))
         CHUNK_SIZE = 1024 * 1024
         for attempt in range(3):
             try:
