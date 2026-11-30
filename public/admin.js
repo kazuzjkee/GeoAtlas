@@ -1733,13 +1733,26 @@ let allResults = [];
 
     // Admin tabs navigation
     const ADMIN_VALID_TABS = [
-        'tab-testing', 'tab-journal', 'tab-overview', 'tab-maps', 'tab-branding', 'tab-data-quality',
-        'tab-user-analytics', 'tab-login-analytics', 'tab-usage-maps', 'tab-usage-learning',
+        'tab-home-overview', 'tab-testing', 'tab-journal', 'tab-overview', 'tab-maps', 'tab-branding', 'tab-data-quality',
+        'tab-backups', 'tab-user-analytics', 'tab-login-analytics', 'tab-usage-maps', 'tab-usage-learning',
         'tab-usage-duels', 'tab-monitoring', 'tab-audit-log'
     ];
 
+    function _isStrictAdminRole() {
+        try {
+            const raw = document.getElementById('server-teacher-data');
+            if (raw) {
+                const t = JSON.parse(raw.textContent || '{}');
+                if (t && t.role && t.role !== 'admin' && t.role !== 'dean') return false;
+            }
+        } catch (e) {}
+        return true;
+    }
+
     function switchAdminTab(tabId) {
-        if (!ADMIN_VALID_TABS.includes(tabId)) tabId = 'tab-testing';
+        if (!ADMIN_VALID_TABS.includes(tabId)) {
+            tabId = _isStrictAdminRole() ? 'tab-home-overview' : 'tab-testing';
+        }
 
         document.querySelectorAll('.admin-tab-btn').forEach(btn => {
             const isActive = btn.dataset.tab === tabId;
@@ -1755,7 +1768,9 @@ let allResults = [];
             localStorage.setItem('admin_active_tab', tabId);
         } catch (e) {}
 
-        if (tabId === 'tab-maps') {
+        if (tabId === 'tab-home-overview') {
+            loadAdminOverview();
+        } else if (tabId === 'tab-maps') {
             if (typeof loadMapsList === 'function') loadMapsList();
         } else if (tabId === 'tab-branding') {
             initBrandSettingsForm();
@@ -1769,13 +1784,64 @@ let allResults = [];
             loadLoginAnalytics();
         } else if (tabId === 'tab-usage-maps' || tabId === 'tab-usage-learning' || tabId === 'tab-usage-duels') {
             loadUsageAnalytics();
-        } else if (tabId === 'tab-monitoring') {
-            loadSystemHealth();
+        } else if (tabId === 'tab-monitoring' || tabId === 'tab-backups') {
+            loadSystemHealth(false);
         } else if (tabId === 'tab-audit-log') {
             loadAuditLog();
         }
     }
     window.switchAdminTab = switchAdminTab;
+
+    async function loadAdminOverview() {
+        try {
+            const res = await fetch('/api/admin/overview', { credentials: 'same-origin' });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const d = await res.json();
+            const genEl = document.getElementById('ov-generated-at');
+            if (genEl) genEl.textContent = `Обновлено: ${d.generated_at_msk || '—'} (Europe/Moscow). Переиспользуются реальные данные SQLite и мониторинга.`;
+
+            const u = d.users || {};
+            _renderMiniCardGrid('ov-users-grid', [
+                { label: 'ВСЕГО ПОЛЬЗОВАТЕЛЕЙ', value: u.total ?? 0, sub: `Подтв.: ${u.verified ?? 0} • Неподтв.: ${u.unverified ?? 0}`, color: '#2563EB' },
+                { label: 'РЕГИСТРАЦИИ 7 / 30 ДН.', value: `${u.registrations_7d ?? 0} / ${u.registrations_30d ?? 0}`, sub: 'Новые аккаунты', color: '#059669' },
+                { label: 'АКТИВНЫЕ 7 / 30 ДН.', value: `${u.active_7d ?? 0} / ${u.active_30d ?? 0}`, sub: 'Уникальные по сессиям входа', color: '#7C3AED' },
+            ]);
+
+            const a = d.activity || {};
+            _renderMiniCardGrid('ov-activity-grid', [
+                { label: 'ВХОДОВ / УНИК. СЕГОДНЯ', value: `${a.logins_today ?? 0} / ${a.unique_users_today ?? 0}`, sub: 'Успешные входы (МСК)', color: '#2563EB' },
+                { label: 'ОТКРЫТИЙ КАРТ / ПАСПОРТОВ', value: `${a.map_opens ?? 0} / ${a.passport_opens ?? 0}`, sub: 'Реальные события телеметрии', color: '#0284C7' },
+                { label: 'ТЕСТОВ / ПРАКТИКУМ', value: `${a.completed_tests ?? 0} / ${a.practicum_attempts ?? 0}`, sub: 'Завершённые проверки', color: '#059669' },
+                { label: 'ЗАВЕРШЕНО ДУЭЛЕЙ', value: a.duels_finished ?? 0, sub: `Всего комнат: ${a.duels_created ?? 0}`, color: '#D97706' },
+            ]);
+
+            const s = d.system || {};
+            _renderMiniCardGrid('ov-system-grid', [
+                { label: 'ПРИЛОЖЕНИЕ', value: s.app_status === 'ok' ? 'Доступно' : 'Деградация', sub: `Проверка: ${s.checked_at_msk || '—'}`, color: s.app_status === 'ok' ? '#059669' : '#DC2626' },
+                { label: 'БАЗА SQLITE', value: s.sqlite_ok ? 'Доступна' : 'Ошибка', sub: `Проверка: ${s.checked_at_msk || '—'}`, color: s.sqlite_ok ? '#059669' : '#DC2626' },
+                { label: 'ГЕОДАННЫЕ И WORLDCOVER', value: s.geodata_available && s.worldcover_mbtiles_ok ? 'OK' : 'Внимание', sub: `Проверка: ${s.last_quality_check || 'не запускалась'}`, color: s.geodata_available ? '#059669' : '#D97706' },
+                { label: 'ОШИБКИ ЗА 24Ч / 5XX', value: `${s.errors_24h ?? 0} / ${s.http_5xx ?? 0}`, sub: s.backups_configured ? 'Бэкапы настроены' : 'Бэкапы не настроены', color: (s.errors_24h || 0) > 0 ? '#DC2626' : '#64748B' },
+            ]);
+
+            const evBox = document.getElementById('ov-recent-events');
+            const evs = d.recent_events || [];
+            if (evBox) {
+                if (!evs.length) {
+                    evBox.innerHTML = '<div style="color:var(--text-light);">Событий пока не зафиксировано.</div>';
+                } else {
+                    evBox.innerHTML = evs.map(ev => `
+                        <div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);">
+                            <div><strong>${escapeHtml(ev.event_type)}</strong> — ${escapeHtml(ev.summary)}</div>
+                            <code style="white-space:nowrap;font-size:11px;color:var(--text-light);">${escapeHtml((ev.created_at_msk || '').slice(5, 16))}</code>
+                        </div>
+                    `).join('');
+                }
+            }
+        } catch (err) {
+            _renderMiniCardGrid('ov-users-grid', [{ label: 'ОШИБКА ОБЗОРА', value: err.message, sub: 'Не удалось загрузить обзор', color: '#DC2626' }]);
+        }
+    }
+    window.loadAdminOverview = loadAdminOverview;
 
     let lastDataQualityReport = null;
 
@@ -2235,7 +2301,7 @@ let allResults = [];
 
             // Maps tab
             _renderMiniCardGrid('um-kpi-grid', [
-                { label: 'ОТКРЫТИЙ КАРТ', value: maps.total_map_opens ?? 0, sub: 'По событиям загрузки карт', color: '#2563EB' },
+                { label: 'ОТКРЫТИЙ КАРТ', value: maps.total_map_opens ?? 0, sub: `Уник. пользователей: ${maps.unique_map_users ?? 0}`, color: '#2563EB' },
                 { label: 'ОТКРЫТИЙ ПАСПОРТОВ', value: maps.total_passport_opens ?? 0, sub: 'Географические паспорта', color: '#059669' },
                 { label: 'ПЕРЕКЛЮЧЕНИЙ СЛОЁВ', value: maps.total_layer_toggles ?? 0, sub: 'Тематические слои и фильтры', color: '#7C3AED' },
             ]);
@@ -2243,28 +2309,32 @@ let allResults = [];
             if (umTables) {
                 umTables.innerHTML =
                     _renderMiniListBox('Популярность карт', maps.by_map, [{ key: 'map', label: 'Карта' }, { key: 'count', label: 'Открытий' }], 'Событий открытия карт пока нет.') +
-                    _renderMiniListBox('Популярность паспортов', maps.by_passport, [{ key: 'territory', label: 'Территория' }, { key: 'count', label: 'Открытий' }], 'Событий открытия паспортов пока нет.');
+                    _renderMiniListBox('Популярность паспортов', maps.by_passport, [{ key: 'territory', label: 'Территория' }, { key: 'count', label: 'Открытий' }], 'Событий открытия паспортов пока нет.') +
+                    _renderMiniListBox('Режимы аналитики (Земной покров / Исторические / Сравнение)', maps.by_analytics_mode, [{ key: 'mode', label: 'Режим' }, { key: 'count', label: 'Открытий' }], 'Событий аналитики пока нет.');
             }
 
             // Learning tab
+            const prac = lr.practicum || {};
+            const dict = lr.dictionary || {};
             _renderMiniCardGrid('ul-kpi-grid', [
                 { label: 'ЗАВЕРШЕНО ТЕСТОВ', value: lr.completed_tests ?? 0, sub: 'По таблице results', color: '#059669' },
-                { label: 'СРЕДНИЙ БАЛЛ', value: lr.avg_score ?? 0, sub: `Средняя точность: ${lr.avg_accuracy_pct ?? 0}%`, color: '#2563EB' },
-                { label: 'ПРАВИЛЬНЫХ ОТВЕТОВ', value: `${lr.correct_answers_pct ?? 0}%`, sub: 'Сумма score / max_score', color: '#7C3AED' },
-                { label: 'НЕЗАВЕРШЁННЫЕ ПОПЫТКИ', value: lr.unfinished_attempts !== null && lr.unfinished_attempts !== undefined ? lr.unfinished_attempts : 'Н/Д', sub: lr.started_attempts ? `Начато: ${lr.started_attempts}` : 'Копится с момента запуска телеметрии', color: '#D97706' },
+                { label: 'СРЕДНИЙ БАЛЛ ТЕСТОВ', value: lr.avg_score !== null && lr.avg_score !== undefined ? lr.avg_score : 'Нет данных', sub: lr.avg_accuracy_pct !== null && lr.avg_accuracy_pct !== undefined ? `Средняя точность: ${lr.avg_accuracy_pct}%` : 'Недостаточно данных', color: '#2563EB' },
+                { label: 'ПРАКТИКУМ НА КАРТЕ', value: prac.attempts ?? 0, sub: prac.accuracy_pct !== null && prac.accuracy_pct !== undefined ? `Верных: ${prac.correct ?? 0} (${prac.accuracy_pct}%)` : 'Попыток пока нет', color: '#7C3AED' },
+                { label: 'КАРТОЧКИ СЛОВАРЯ', value: dict.terms_tracked ?? 0, sub: `Знаю: ${dict.terms_known ?? 0} • Повторить: ${dict.terms_repeat ?? 0}`, color: '#D97706' },
             ]);
             const ulTables = document.getElementById('ul-tables-grid');
             if (ulTables) {
                 ulTables.innerHTML =
-                    _renderMiniListBox('Сложные темы (по точности)', lr.hardest_topics, [{ key: 'topic', label: 'Тема / карта' }, { key: 'attempts', label: 'Попыток' }, { key: 'avg_accuracy', label: 'Точность %' }], 'Нет завершённых тестов.') +
-                    _renderMiniListBox('Сложные вопросы (частые ошибки)', lr.hardest_questions, [{ key: 'question', label: 'Объект / вопрос' }, { key: 'mistakes', label: 'Ошибок' }], 'Ошибок в журнале не зафиксировано.');
+                    _renderMiniListBox('Сложные темы тестов (по точности)', lr.hardest_topics, [{ key: 'topic', label: 'Тема / карта' }, { key: 'attempts', label: 'Попыток' }, { key: 'avg_accuracy', label: 'Точность %' }], 'Нет завершённых тестов.') +
+                    _renderMiniListBox('Сложные вопросы и объекты (mistakes_log)', lr.hardest_questions, [{ key: 'question', label: 'Объект / вопрос' }, { key: 'mistakes', label: 'Ошибок' }], 'Ошибок в журнале не зафиксировано.') +
+                    _renderMiniListBox('Практикум по типам заданий', prac.by_type, [{ key: 'task_type', label: 'Тип' }, { key: 'attempts', label: 'Попыток' }, { key: 'correct', label: 'Верно' }], 'Попыток практикума пока нет.');
             }
 
             // Duels tab
             const udNote = document.getElementById('ud-note');
             if (udNote && duels.note) udNote.textContent = duels.note;
             _renderMiniCardGrid('ud-kpi-grid', [
-                { label: 'СОЗДАНО ИГР', value: duels.duels_created ?? 0, sub: 'За выбранный период', color: '#2563EB' },
+                { label: 'СОЗДАНО ИГР', value: duels.duels_created ?? 0, sub: `Незавершённых: ${duels.duels_unfinished ?? 0}`, color: '#2563EB' },
                 { label: 'ЗАВЕРШЕНО ИГР', value: duels.duels_finished ?? 0, sub: 'Успешное завершение или сдача', color: '#059669' },
                 { label: 'CENTER / PUZZLE', value: `${duels.center_count ?? 0} / ${duels.puzzle_count ?? 0}`, sub: 'Популярность режимов', color: '#7C3AED' },
                 { label: 'УНИКАЛЬНЫХ УЧАСТНИКОВ', value: duels.unique_participants ?? 0, sub: duels.avg_duration_sec !== null ? `Средняя длит.: ${duels.avg_duration_sec} с` : 'Длительность: нет данных', color: '#D97706' },
@@ -2310,22 +2380,74 @@ let allResults = [];
     }
     window.loadUsageAnalytics = loadUsageAnalytics;
 
-    async function loadSystemHealth() {
+    async function loadSystemHealth(runQuickCheck = false) {
         try {
-            const res = await fetch('/api/admin/system-health', { credentials: 'same-origin' });
+            const url = `/api/admin/system-health${runQuickCheck ? '?run_quick_check=true' : ''}`;
+            const res = await fetch(url, { credentials: 'same-origin' });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const h = await res.json();
             const hostNote = document.getElementById('mon-host-note');
-            if (hostNote && h.host_metrics_note) hostNote.textContent = h.host_metrics_note;
+            if (hostNote && h.host_metrics_note) {
+                hostNote.textContent = `Последняя проверка: ${h.checked_at_msk || '—'} МСК. ${h.host_metrics_note}`;
+            }
             const sizeMb = ((h.sqlite_size_bytes || 0) / (1024 * 1024)).toFixed(2);
+            const walKb = ((h.wal_size_bytes || 0) / 1024).toFixed(1);
+            const geo = h.geodata || {};
+            const errs = h.errors_24h || {};
+            const memSub = h.container_mem_total_mb
+                ? `Контейнер RAM: ${h.container_mem_available_mb ?? '—'} / ${h.container_mem_total_mb} МБ`
+                : 'Метрики хоста недоступны в текущей конфигурации';
+
             _renderMiniCardGrid('mon-kpi-grid', [
-                { label: 'ПРИЛОЖЕНИЕ', value: h.app_status === 'ok' ? 'Доступно (OK)' : 'Деградация', sub: `Uptime процесса: ${h.uptime_seconds ?? 0} с`, color: h.app_status === 'ok' ? '#059669' : '#DC2626' },
+                { label: 'ПРИЛОЖЕНИЕ', value: h.app_status === 'ok' ? 'Доступно (OK)' : 'Деградация', sub: `Uptime: ${h.uptime_seconds ?? 0} с • ${memSub}`, color: h.app_status === 'ok' ? '#059669' : '#DC2626' },
                 { label: 'СРЕДНЕЕ ВРЕМЯ API', value: `${h.avg_api_response_ms ?? 0} мс`, sub: `API-запросов: ${h.api_requests_count ?? 0}`, color: '#2563EB' },
-                { label: 'HTTP 4XX / 5XX', value: `${h.http_4xx ?? 0} / ${h.http_5xx ?? 0}`, sub: 'За текущую сессию процесса', color: (h.http_5xx || 0) > 0 ? '#DC2626' : '#D97706' },
-                { label: 'БАЗА SQLITE', value: h.sqlite_ok ? `${sizeMb} МБ` : 'Ошибка', sub: `Проверка: ${h.sqlite_integrity || '—'}`, color: h.sqlite_ok ? '#059669' : '#DC2626' },
-                { label: 'ГЕОДАННЫЕ', value: h.geodata_available ? 'Доступны' : 'Не найдены', sub: 'Наборы паспортов и карт', color: h.geodata_available ? '#059669' : '#DC2626' },
-                { label: 'РЕЗЕРВНЫЕ КОПИИ', value: h.backups_detected ?? 0, sub: h.backup_note || '', color: 'var(--text-main)' },
+                { label: 'HTTP 4XX / 5XX', value: `${h.http_4xx ?? 0} / ${h.http_5xx ?? 0}`, sub: `Ошибок 24ч в БД: ${errs.total_errors ?? 0}`, color: (h.http_5xx || 0) > 0 ? '#DC2626' : '#D97706' },
+                { label: 'БАЗА SQLITE', value: h.sqlite_ok ? `${sizeMb} МБ` : 'Ошибка', sub: `WAL: ${walKb} КБ • Таблиц: ${h.sqlite_tables_count ?? 0} • Индексов: ${h.sqlite_indexes_count ?? 0} • Целостность: ${h.sqlite_integrity || '—'}`, color: h.sqlite_ok ? '#059669' : '#DC2626' },
+                { label: 'ГЕОДАННЫЕ И WORLDCOVER', value: h.geodata_available ? 'Доступны' : 'Ошибка', sub: `MBTiles: ${geo.worldcover_mbtiles_ok ? `${geo.worldcover_mbtiles_size_mb} МБ` : 'нет'} • Качество: ${geo.quality_status || 'unknown'}`, color: h.geodata_available ? '#059669' : '#DC2626' },
+                { label: 'РЕЗЕРВНЫЕ КОПИИ', value: h.backups_configured ? `${h.backups_detected} шт.` : 'Не настроено', sub: h.backup_note || '', color: h.backups_configured ? '#059669' : '#D97706' },
             ]);
+
+            const monDetails = document.getElementById('mon-details-grid');
+            if (monDetails) {
+                monDetails.innerHTML =
+                    _renderMiniListBox('Производительность маршрутов (текущий процесс)', h.route_perf || [], [
+                        { key: 'route', label: 'Маршрут' },
+                        { key: 'requests', label: 'Запросы' },
+                        { key: 'avg_ms', label: 'Ср. мс' },
+                        { key: 'errors_5xx', label: '5xx' },
+                    ], 'Запросов к API пока не зарегистрировано.') +
+                    _renderMiniListBox('Технические ошибки за 24 часа', errs.recent || [], [
+                        { key: 'event_id', label: 'ID' },
+                        { key: 'route', label: 'Маршрут' },
+                        { key: 'status_code', label: 'Код' },
+                        { key: 'created_at_msk', label: 'Время (МСК)' },
+                    ], 'Ошибок за последние 24 часа не зафиксировано.');
+            }
+
+            const backupsBox = document.getElementById('backups-status-box');
+            if (backupsBox) {
+                if (h.backups_configured && (h.backup_items || []).length > 0) {
+                    backupsBox.innerHTML = `
+                        <div style="padding:12px 14px;border-radius:10px;border:1px solid #059669;background:rgba(5,150,105,0.08);margin-bottom:14px;">
+                            <strong>✅ ${escapeHtml(h.backup_note)}</strong>
+                        </div>
+                        <table class="data-table">
+                            <thead><tr><th>Файл копии</th><th>Размер (КБ)</th><th>Дата изменения (МСК)</th></tr></thead>
+                            <tbody>${h.backup_items.map(b => `<tr><td><code>${escapeHtml(b.name)}</code></td><td>${b.size_kb}</td><td>${escapeHtml(b.modified_msk)}</td></tr>`).join('')}</tbody>
+                        </table>`;
+                } else {
+                    const planItems = (h.backup_plan || []).map(p => `<li>${escapeHtml(p)}</li>`).join('');
+                    backupsBox.innerHTML = `
+                        <div style="padding:14px 16px;border-radius:10px;border:1px dashed #D97706;background:rgba(217,119,6,0.08);margin-bottom:14px;">
+                            <div style="font-weight:700;margin-bottom:4px;">⚠️ ${escapeHtml(h.backup_note)}</div>
+                            <div style="color:var(--text-light);">Автоматическое восстановление и удаление копий отключены в целях безопасности данных.</div>
+                        </div>
+                        <div style="padding:14px;border:1px solid var(--border);border-radius:10px;background:var(--bg-sunken);">
+                            <div style="font-weight:700;margin-bottom:8px;">Рекомендуемый план настройки резервного копирования:</div>
+                            <ul style="margin:0;padding-left:20px;line-height:1.6;">${planItems}</ul>
+                        </div>`;
+                }
+            }
         } catch (err) {
             _renderMiniCardGrid('mon-kpi-grid', [{ label: 'ОШИБКА', value: err.message, sub: 'Не удалось получить статус', color: '#DC2626' }]);
         }
@@ -2334,36 +2456,58 @@ let allResults = [];
 
     async function loadAuditLog() {
         const tbody = document.getElementById('al-table-body');
-        const sel = document.getElementById('al-type-select');
+        const selType = document.getElementById('al-type-select');
+        const selDays = document.getElementById('al-days-select');
+        const selCat = document.getElementById('al-cat-select');
+        const selStatus = document.getElementById('al-status-select');
+        const searchEl = document.getElementById('al-search-input');
         if (!tbody) return;
-        const et = sel ? sel.value : 'all';
-        tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;padding:16px;">⏳ Загрузка журнала...</td></tr>';
+        const et = selType ? selType.value : 'all';
+        const days = selDays ? selDays.value : '30';
+        const cat = selCat ? selCat.value : 'all';
+        const st = selStatus ? selStatus.value : 'all';
+        const sid = searchEl ? searchEl.value.trim() : '';
+        tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:16px;">⏳ Загрузка журнала...</td></tr>';
         try {
-            const res = await fetch(`/api/admin/audit-log?event_type=${encodeURIComponent(et)}&days=30&limit=100`, { credentials: 'same-origin' });
+            const qs = new URLSearchParams({
+                event_type: et, days, category: cat, status: st, search_id: sid, limit: '100',
+            });
+            const res = await fetch(`/api/admin/audit-log?${qs.toString()}`, { credentials: 'same-origin' });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
             const events = data.events || [];
             if (events.length === 0) {
-                tbody.innerHTML = '<tr><td colspan="4" style="text-align:center;padding:16px;color:var(--text-light);">Событий за выбранный период пока нет.</td></tr>';
+                tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:16px;color:var(--text-light);">Событий по выбранным фильтрам не найдено.</td></tr>';
                 return;
             }
-            tbody.innerHTML = events.map(ev => `
+            tbody.innerHTML = events.map(ev => {
+                const badgeCls = ev.status === 'error' ? 'error' : ev.status === 'warning' ? 'warning' : 'ok';
+                return `
                 <tr>
+                    <td><code>${escapeHtml(ev.event_code || ('#' + ev.id))}</code></td>
                     <td><code>${escapeHtml(ev.created_at_msk)}</code></td>
+                    <td>${escapeHtml(ev.category || 'system')}</td>
                     <td><span style="font-weight:700;">${escapeHtml(ev.event_type)}</span></td>
+                    <td><span class="admin-status-badge ${badgeCls}">${escapeHtml(ev.status || 'success')}</span></td>
                     <td>${escapeHtml(ev.actor_role)}</td>
                     <td>${escapeHtml(ev.summary)}</td>
-                </tr>
-            `).join('');
+                </tr>`;
+            }).join('');
         } catch (err) {
-            tbody.innerHTML = `<tr><td colspan="4" style="text-align:center;color:#DC2626;padding:16px;">Ошибка: ${escapeHtml(err.message)}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="7" style="text-align:center;color:#DC2626;padding:16px;">Ошибка: ${escapeHtml(err.message)}</td></tr>`;
         }
     }
     window.loadAuditLog = loadAuditLog;
 
     function initAdminTabs() {
+        const isStrictAdmin = _isStrictAdminRole();
+        if (!isStrictAdmin) {
+            document.querySelectorAll('[data-admin-only="1"]').forEach(el => {
+                el.style.display = 'none';
+            });
+        }
         const hash = (window.location.hash || '').replace('#', '').trim();
-        let targetTab = 'tab-testing';
+        let targetTab = isStrictAdmin ? 'tab-home-overview' : 'tab-testing';
 
         if (ADMIN_VALID_TABS.includes(`tab-${hash}`)) {
             targetTab = `tab-${hash}`;
@@ -2376,6 +2520,9 @@ let allResults = [];
                     targetTab = saved;
                 }
             } catch (e) {}
+        }
+        if (!isStrictAdmin && ['tab-home-overview', 'tab-user-analytics', 'tab-login-analytics', 'tab-usage-maps', 'tab-usage-learning', 'tab-usage-duels', 'tab-monitoring', 'tab-data-quality', 'tab-backups', 'tab-audit-log'].includes(targetTab)) {
+            targetTab = 'tab-testing';
         }
 
         switchAdminTab(targetTab);

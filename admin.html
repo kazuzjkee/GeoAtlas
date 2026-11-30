@@ -108,64 +108,135 @@
         </div>
     </header>
 
-    <!-- НАВИГАЦИОННАЯ ПАНЕЛЬ ВКЛАДОК (TAB NAVIGATION) -->
-    <nav class="admin-tabs-bar" aria-label="Разделы панели управления">
-        <button type="button" class="admin-tab-btn active" data-tab="tab-testing" onclick="switchAdminTab('tab-testing')">
-            <span class="tab-icon">🚀</span>
-            <span class="tab-text">Тестирование и группы</span>
-        </button>
-        <button type="button" class="admin-tab-btn" data-tab="tab-journal" onclick="switchAdminTab('tab-journal')">
-            <span class="tab-icon">📋</span>
-            <span class="tab-text">Журнал результатов</span>
-        </button>
-        <button type="button" class="admin-tab-btn" data-tab="tab-overview" onclick="switchAdminTab('tab-overview')">
-            <span class="tab-icon">📊</span>
-            <span class="tab-text">Обзор и Аналитика</span>
-        </button>
-        <button type="button" class="admin-tab-btn" data-tab="tab-maps" onclick="switchAdminTab('tab-maps')">
-            <span class="tab-icon">🗺️</span>
-            <span class="tab-text">Управление картами</span>
-        </button>
-        <button type="button" class="admin-tab-btn" data-tab="tab-branding" onclick="switchAdminTab('tab-branding')">
-            <span class="tab-icon">⚙️</span>
-            <span class="tab-text">Брендирование</span>
-        </button>
-        <button type="button" class="admin-tab-btn" data-tab="tab-data-quality" onclick="switchAdminTab('tab-data-quality')">
-            <span class="tab-icon">🔍</span>
-            <span class="tab-text">Качество геоданных</span>
-        </button>
-        <button type="button" class="admin-tab-btn" data-tab="tab-user-analytics" onclick="switchAdminTab('tab-user-analytics')">
-            <span class="tab-icon">👥</span>
-            <span class="tab-text">Пользователи</span>
-        </button>
-        <button type="button" class="admin-tab-btn" data-tab="tab-login-analytics" onclick="switchAdminTab('tab-login-analytics')">
-            <span class="tab-icon">🔐</span>
-            <span class="tab-text">Авторизации</span>
-        </button>
-        <button type="button" class="admin-tab-btn" data-tab="tab-usage-maps" onclick="switchAdminTab('tab-usage-maps')">
-            <span class="tab-icon">🧭</span>
-            <span class="tab-text">Аналитика карт</span>
-        </button>
-        <button type="button" class="admin-tab-btn" data-tab="tab-usage-learning" onclick="switchAdminTab('tab-usage-learning')">
-            <span class="tab-icon">🎓</span>
-            <span class="tab-text">Обучение</span>
-        </button>
-        <button type="button" class="admin-tab-btn" data-tab="tab-usage-duels" onclick="switchAdminTab('tab-usage-duels')">
-            <span class="tab-icon">⚔️</span>
-            <span class="tab-text">Дуэли</span>
-        </button>
-        <button type="button" class="admin-tab-btn" data-tab="tab-monitoring" onclick="switchAdminTab('tab-monitoring')">
-            <span class="tab-icon">🩺</span>
-            <span class="tab-text">Мониторинг</span>
-        </button>
-        <button type="button" class="admin-tab-btn" data-tab="tab-audit-log" onclick="switchAdminTab('tab-audit-log')">
-            <span class="tab-icon">📜</span>
-            <span class="tab-text">Журнал событий</span>
-        </button>
-    </nav>
+    <!-- НАВИГАЦИОННАЯ ПАНЕЛЬ ADMIN 2.0 (БОКОВОЕ МЕНЮ + КОНТЕНТ) -->
+    <div class="admin-layout-shell">
+    <aside class="admin-sidebar" aria-label="Разделы панели управления">
+        <div class="admin-nav-group">
+            <div class="admin-nav-group-title">Обзор</div>
+            <button type="button" class="admin-tab-btn active" data-tab="tab-home-overview" data-admin-only="1" onclick="switchAdminTab('tab-home-overview')">
+                <span class="tab-icon">🏠</span>
+                <span class="tab-text">Обзор платформы</span>
+            </button>
+        </div>
+        <div class="admin-nav-group" data-admin-only="1">
+            <div class="admin-nav-group-title">Пользователи</div>
+            <button type="button" class="admin-tab-btn" data-tab="tab-user-analytics" data-admin-only="1" onclick="switchAdminTab('tab-user-analytics')">
+                <span class="tab-icon">👥</span>
+                <span class="tab-text">Регистрации и активность</span>
+            </button>
+            <button type="button" class="admin-tab-btn" data-tab="tab-login-analytics" data-admin-only="1" onclick="switchAdminTab('tab-login-analytics')">
+                <span class="tab-icon">🔐</span>
+                <span class="tab-text">Авторизации</span>
+            </button>
+        </div>
+        <div class="admin-nav-group" data-admin-only="1">
+            <div class="admin-nav-group-title">Использование платформы</div>
+            <button type="button" class="admin-tab-btn" data-tab="tab-usage-maps" data-admin-only="1" onclick="switchAdminTab('tab-usage-maps')">
+                <span class="tab-icon">🧭</span>
+                <span class="tab-text">Карты</span>
+            </button>
+            <button type="button" class="admin-tab-btn" data-tab="tab-usage-learning" data-admin-only="1" onclick="switchAdminTab('tab-usage-learning')">
+                <span class="tab-icon">🎓</span>
+                <span class="tab-text">Обучение</span>
+            </button>
+            <button type="button" class="admin-tab-btn" data-tab="tab-usage-duels" data-admin-only="1" onclick="switchAdminTab('tab-usage-duels')">
+                <span class="tab-icon">⚔️</span>
+                <span class="tab-text">Дуэли</span>
+            </button>
+        </div>
+        <div class="admin-nav-group" data-admin-only="1">
+            <div class="admin-nav-group-title">Система и данные</div>
+            <button type="button" class="admin-tab-btn" data-tab="tab-monitoring" data-admin-only="1" onclick="switchAdminTab('tab-monitoring')">
+                <span class="tab-icon">🩺</span>
+                <span class="tab-text">Мониторинг</span>
+            </button>
+            <button type="button" class="admin-tab-btn" data-tab="tab-data-quality" data-admin-only="1" onclick="switchAdminTab('tab-data-quality')">
+                <span class="tab-icon">🔍</span>
+                <span class="tab-text">Качество геоданных</span>
+            </button>
+            <button type="button" class="admin-tab-btn" data-tab="tab-backups" data-admin-only="1" onclick="switchAdminTab('tab-backups')">
+                <span class="tab-icon">💾</span>
+                <span class="tab-text">Резервные копии</span>
+            </button>
+        </div>
+        <div class="admin-nav-group">
+            <div class="admin-nav-group-title">Управление</div>
+            <button type="button" class="admin-tab-btn" data-tab="tab-testing" onclick="switchAdminTab('tab-testing')">
+                <span class="tab-icon">🚀</span>
+                <span class="tab-text">Группы и тестирование</span>
+            </button>
+            <button type="button" class="admin-tab-btn" data-tab="tab-journal" onclick="switchAdminTab('tab-journal')">
+                <span class="tab-icon">📋</span>
+                <span class="tab-text">Журнал результатов</span>
+            </button>
+            <button type="button" class="admin-tab-btn" data-tab="tab-overview" onclick="switchAdminTab('tab-overview')">
+                <span class="tab-icon">📊</span>
+                <span class="tab-text">Аналитика ведомости</span>
+            </button>
+            <button type="button" class="admin-tab-btn" data-tab="tab-maps" onclick="switchAdminTab('tab-maps')">
+                <span class="tab-icon">🗺️</span>
+                <span class="tab-text">Управление картами</span>
+            </button>
+            <button type="button" class="admin-tab-btn" data-tab="tab-branding" onclick="switchAdminTab('tab-branding')">
+                <span class="tab-icon">⚙️</span>
+                <span class="tab-text">Брендирование</span>
+            </button>
+        </div>
+        <div class="admin-nav-group" data-admin-only="1">
+            <div class="admin-nav-group-title">Безопасность</div>
+            <button type="button" class="admin-tab-btn" data-tab="tab-audit-log" data-admin-only="1" onclick="switchAdminTab('tab-audit-log')">
+                <span class="tab-icon">📜</span>
+                <span class="tab-text">Журнал событий</span>
+            </button>
+        </div>
+    </aside>
+
+    <div class="admin-main-content">
+
+    <!-- НОВАЯ ГЛАВНАЯ ВКЛАДКА: ОБЗОР ПЛАТФОРМЫ (ADMIN 2.0) -->
+    <div class="admin-tab-pane" id="tab-home-overview">
+        <section class="panel-card" style="padding: 20px; margin-bottom: 18px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
+                <div>
+                    <h2 style="margin: 0; font-size: 20px;">🏠 Обзор платформы GeoAtlas</h2>
+                    <p id="ov-generated-at" style="margin: 4px 0 0; font-size: 13px; color: var(--text-light);">Сводка по пользователям, активности, состоянию системы и последним событиям (Europe/Moscow).</p>
+                </div>
+                <button type="button" class="btn btn-secondary" onclick="loadAdminOverview()">🔄 Обновить обзор</button>
+            </div>
+
+            <h3 style="margin: 0 0 10px; font-size: 14px; font-weight: 700; color: var(--text-light); text-transform: uppercase;">👥 Пользователи</h3>
+            <div id="ov-users-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 18px;"></div>
+
+            <h3 style="margin: 0 0 10px; font-size: 14px; font-weight: 700; color: var(--text-light); text-transform: uppercase;">⚡ Активность платформы</h3>
+            <div id="ov-activity-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 18px;"></div>
+
+            <h3 style="margin: 0 0 10px; font-size: 14px; font-weight: 700; color: var(--text-light); text-transform: uppercase;">🩺 Состояние системы</h3>
+            <div id="ov-system-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 12px; margin-bottom: 18px;"></div>
+
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px;">
+                <div style="padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-sunken);">
+                    <h3 style="margin: 0 0 10px; font-size: 14px; font-weight: 700;">📜 Последние события</h3>
+                    <div id="ov-recent-events" style="font-size: 13px;">Загрузка...</div>
+                </div>
+                <div style="padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--bg-sunken);">
+                    <h3 style="margin: 0 0 10px; font-size: 14px; font-weight: 700;">🚀 Быстрые переходы</h3>
+                    <div class="admin-quick-grid">
+                        <button type="button" class="admin-quick-btn" onclick="switchAdminTab('tab-user-analytics')">👥 Пользователи</button>
+                        <button type="button" class="admin-quick-btn" onclick="switchAdminTab('tab-login-analytics')">🔐 Авторизации</button>
+                        <button type="button" class="admin-quick-btn" onclick="switchAdminTab('tab-usage-maps')">🧭 Карты</button>
+                        <button type="button" class="admin-quick-btn" onclick="switchAdminTab('tab-usage-learning')">🎓 Обучение</button>
+                        <button type="button" class="admin-quick-btn" onclick="switchAdminTab('tab-usage-duels')">⚔️ Дуэли</button>
+                        <button type="button" class="admin-quick-btn" onclick="switchAdminTab('tab-monitoring')">🩺 Мониторинг</button>
+                        <button type="button" class="admin-quick-btn" onclick="switchAdminTab('tab-data-quality')">🔍 Геоданные</button>
+                        <button type="button" class="admin-quick-btn" onclick="switchAdminTab('tab-audit-log')">📜 Журнал событий</button>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </div>
 
     <!-- ВКЛАДКА 1: ТЕСТИРОВАНИЕ И ГРУППЫ -->
-    <div class="admin-tab-pane" id="tab-testing">
+    <div class="admin-tab-pane" id="tab-testing" style="display: none;">
         <!-- АКТИВНАЯ СИНХРОННАЯ СЕССИЯ (LIVE SESSION MONITOR) -->
         <div id="active-session-card" class="active-session-banner" style="display: none;">
             <div class="session-banner-top">
@@ -778,7 +849,6 @@
             </div>
         </section>
     </div>
-</div>
 
 <!-- МОДАЛЬНОЕ ОКНО СОЗДАНИЯ / РЕДАКТИРОВАНИЯ УЧЕБНОЙ ГРУППЫ -->
 <div id="lms-group-modal" class="lms-modal-overlay">
@@ -1022,11 +1092,29 @@
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 18px;">
                 <div>
                     <h2 style="margin: 0; font-size: 18px;">🩺 Технический мониторинг GeoAtlas</h2>
-                    <p id="mon-host-note" style="margin: 4px 0 0; font-size: 13px; color: var(--text-light);">Состояние приложения, SQLite и HTTP-метрики процесса.</p>
+                    <p id="mon-host-note" style="margin: 4px 0 0; font-size: 13px; color: var(--text-light);">Состояние приложения, SQLite, геоданных, ошибок и производительности маршрутов.</p>
                 </div>
-                <button type="button" class="btn btn-secondary" onclick="loadSystemHealth()">🔄 Обновить</button>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                    <button type="button" class="btn btn-secondary" onclick="loadSystemHealth(true)">🛡️ Проверить целостность БД (quick_check)</button>
+                    <button type="button" class="btn btn-secondary" onclick="loadSystemHealth(false)">🔄 Обновить</button>
+                </div>
             </div>
-            <div id="mon-kpi-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 12px;"></div>
+            <div id="mon-kpi-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 12px; margin-bottom: 18px;"></div>
+            <div id="mon-details-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px;"></div>
+        </section>
+    </div>
+
+    <!-- ВКЛАДКА 12Б: РЕЗЕРВНЫЕ КОПИИ -->
+    <div class="admin-tab-pane" id="tab-backups" style="display: none;">
+        <section class="panel-card" style="padding: 20px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
+                <div>
+                    <h2 style="margin: 0; font-size: 18px;">💾 Резервные копии базы данных SQLite</h2>
+                    <p style="margin: 4px 0 0; font-size: 13px; color: var(--text-light);">Честная проверка наличия реальных резервных копий и состояния хранения (без имитации).</p>
+                </div>
+                <button type="button" class="btn btn-secondary" onclick="loadSystemHealth(false)">🔄 Проверить</button>
+            </div>
+            <div id="backups-status-box" style="font-size: 13px;">Загрузка...</div>
         </section>
     </div>
 
@@ -1036,18 +1124,43 @@
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
                 <div>
                     <h2 style="margin: 0; font-size: 18px;">📜 Журнал событий безопасности и активности</h2>
-                    <p style="margin: 4px 0 0; font-size: 13px; color: var(--text-light);">Регистрации, подтверждения почты, входы, тесты, дуэли и смена ролей (Europe/Moscow, без ПДн).</p>
+                    <p style="margin: 4px 0 0; font-size: 13px; color: var(--text-light);">Регистрации, авторизации, настройки, тесты, дуэли, геоданные и ошибки приложения (Europe/Moscow, без ПДн).</p>
                 </div>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                    <select id="al-days-select" class="form-control" style="width: auto;" onchange="loadAuditLog()">
+                        <option value="7">За 7 дней</option>
+                        <option value="30" selected>За 30 дней</option>
+                        <option value="90">За 90 дней</option>
+                        <option value="all">Всё время</option>
+                    </select>
+                    <select id="al-cat-select" class="form-control" style="width: auto;" onchange="loadAuditLog()">
+                        <option value="all">Все категории</option>
+                        <option value="auth">Авторизация</option>
+                        <option value="admin">Администрирование</option>
+                        <option value="learning">Обучение</option>
+                        <option value="geodata">Геоданные</option>
+                        <option value="system">Система</option>
+                    </select>
+                    <select id="al-status-select" class="form-control" style="width: auto;" onchange="loadAuditLog()">
+                        <option value="all">Все статусы</option>
+                        <option value="success">Успех</option>
+                        <option value="warning">Предупреждение</option>
+                        <option value="error">Ошибка</option>
+                    </select>
                     <select id="al-type-select" class="form-control" style="width: auto;" onchange="loadAuditLog()">
-                        <option value="all">Все события</option>
+                        <option value="all">Все типы</option>
                         <option value="user_register">Регистрация</option>
                         <option value="email_verified">Подтверждение почты</option>
                         <option value="login_success">Успешный вход</option>
                         <option value="test_completed">Прохождение теста</option>
                         <option value="duel_finished">Завершение дуэли</option>
                         <option value="role_changed">Изменение роли</option>
+                        <option value="branding_updated">Брендирование</option>
+                        <option value="group_updated">Учебные группы</option>
+                        <option value="geodata_error">Ошибка геоданных</option>
+                        <option value="app_error">Ошибка приложения</option>
                     </select>
+                    <input type="text" id="al-search-input" class="form-control" placeholder="ID события (EVT-...)" style="width: 150px;" oninput="loadAuditLog()">
                     <button type="button" class="btn btn-secondary" onclick="loadAuditLog()">🔄 Обновить</button>
                 </div>
             </div>
@@ -1055,8 +1168,11 @@
                 <table class="data-table">
                     <thead>
                         <tr>
+                            <th>ID</th>
                             <th>Время (МСК)</th>
+                            <th>Категория</th>
                             <th>Событие</th>
+                            <th>Статус</th>
                             <th>Роль</th>
                             <th>Описание</th>
                         </tr>
@@ -1066,6 +1182,9 @@
             </div>
         </section>
     </div>
+
+    </div><!-- /.admin-main-content -->
+    </div><!-- /.admin-layout-shell -->
 
 <!-- Floating Toast Notification -->
 <div id="toast">

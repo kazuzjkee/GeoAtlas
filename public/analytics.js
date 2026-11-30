@@ -98,12 +98,22 @@
         if (el) el.classList.toggle('collapsed-mobile');
     };
 
+    const _trackedModes = new Set();
     window.switchAnalyticsTab = function (tabId) {
         document.querySelectorAll('[data-an-tab]').forEach(b => b.classList.toggle('active', b.dataset.anTab === tabId));
         ['tab-historical', 'tab-land-cover', 'tab-compare'].forEach(id => {
             const el = document.getElementById(id);
             if (el) el.style.display = id === tabId ? 'block' : 'none';
         });
+        const modeKey = tabId.replace('tab-', '');
+        if (!_trackedModes.has(modeKey)) {
+            _trackedModes.add(modeKey);
+            fetch('/api/telemetry/event', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ event_type: 'analytics_mode', target: modeKey }),
+            }).catch(() => {});
+        }
         if (tabId === 'tab-historical' && histMap) setTimeout(() => histMap.invalidateSize(), 60);
         if (tabId === 'tab-land-cover') {
             if (!lcData) loadLandCoverRegion();

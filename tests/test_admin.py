@@ -403,3 +403,86 @@ def test_usage_monitoring_audit_retention_and_export(tmp_path, monkeypatch, anon
     assert anon_client.get("/api/admin/system-health").status_code == 403
     assert anon_client.get("/api/admin/audit-log").status_code == 403
     assert anon_client.get("/api/admin/analytics-export").status_code == 403
+
+
+def test_admin2_overview_monitoring_backups_audit_and_role_isolation(tmp_path, monkeypatch, anon_client, client, auth_headers):
+    import base64
+    import db
+    import auth_service
+
+    monkeypatch.setattr(db, "DB_FILE", str(tmp_path / "admin20.db"))
+    db.init_db()
+
+    # Seed admin (role='admin') and teacher (role='teacher', non-admin)
+    conn = db._conn()
+    try:
+        conn.execute(
+            "INSERT INTO teachers (teacher_id, username, password_hash, full_name, organization, department, role) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("t-admin", "admin", auth_service.hash_password("admin"), "Admin One", "SFEDU", "Geo", "admin"),
+        )
+        conn.execute(
+            "INSERT INTO teachers (teacher_id, username, password_hash, full_name, organization, department, role) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("t-nonadmin", "regular_teacher", auth_service.hash_password("TeacherPass123!"), "Teacher One", "SFEDU", "Geo", "teacher"),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    teacher_cred = base64.b64encode(b"regular_teacher:TeacherPass123!").decode()
+    teacher_headers = {"Authorization": f"Basic {teacher_cred}"}
+
+    # Teacher can access groups, but MUST get 403 on strict admin system/analytics endpoints
+    assert anon_client.get("/api/admin/groups", headers=teacher_headers).status_code == 200
+    for restricted in (
+        "/api/admin/overview",
+        "/api/admin/system-health",
+        "/api/admin/user-analytics",
+        "/api/admin/login-analytics",
+        "/api/admin/usage-analytics",
+        "/api/admin/audit-log",
+        "/api/admin/analytics-export",
+        "/api/admin/data-quality",
+    ):
+        assert anon_client.get(restricted, headers=teacher_headers).status_code == 403
+
+    # Empty DB: learning averages must be None (not fabricated), backups honestly not configured
+    usage_empty = client.get("/api/admin/usage-analytics?days=30", headers=auth_headers).json()
+    assert usage_empty["learning"]["completed_tests"] == 0
+    assert usage_empty["learning"]["avg_score"] is None
+    assert usage_empty["learning"]["avg_accuracy_pct"] is None
+    assert usage_empty["learning"]["practicum"]["attempts"] == 0
+
+    h_fast = client.get("/api/admin/system-health", headers=auth_headers).json()
+    assert h_fast["sqlite_ok"] is True
+    assert h_fast["quick_check_executed"] is False
+    assert h_fast["sqlite_integrity"] == "not_run"
+    assert h_fast["backups_configured"] is False
+    assert "не настроено" in h_fast["backup_note"].lower()
+
+    # Explicit quick_check runs PRAGMA quick_check on demand
+    h_qc = client.get("/api/admin/system-health?run_quick_check=true", headers=auth_headers).json()
+    assert h_qc["quick_check_executed"] is True
+    assert h_qc["sqlite_integrity"] == "ok"
+
+    # Error tracking strips query params & audit filters work by category, status, search_id
+    db.record_app_error_event("ERR-TEST01", "/api/practicum/submit?token=secret123", 500, 12.5, "http_5xx", "RuntimeError")
+    h_err = client.get("/api/admin/system-health", headers=auth_headers).json()
+    assert h_err["errors_24h"]["total_errors"] == 1
+    assert h_err["errors_24h"]["recent"][0]["route"] == "/api/practicum/submit"
+    assert "secret123" not in str(h_err)
+
+    db.record_audit_event("branding_updated", actor_role="admin", summary="Updated brand colors", meta={"status": "success"})
+    al_admin = client.get("/api/admin/audit-log?category=admin&status=success", headers=auth_headers).json()
+    assert len(al_admin["events"]) == 1
+    ev_code = al_admin["events"][0]["event_code"]
+    al_by_id = client.get(f"/api/admin/audit-log?search_id={ev_code}", headers=auth_headers).json()
+    assert len(al_by_id["events"]) == 1
+    assert al_by_id["events"][0]["event_code"] == ev_code
+
+    # Overview aggregates everything cleanly without failing
+    ov = client.get("/api/admin/overview", headers=auth_headers)
+    assert ov.status_code == 200
+    ov_b = ov.json()
+    assert ov_b["system"]["sqlite_ok"] is True
+    assert ov_b["system"]["errors_24h"] == 1
+    assert len(ov_b["recent_events"]) >= 1

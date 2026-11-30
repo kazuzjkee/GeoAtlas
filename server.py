@@ -340,15 +340,53 @@ _http_metrics = {
     "http_4xx": 0,
     "http_5xx": 0,
 }
+_route_metrics: Dict[str, Dict[str, Any]] = {}
+
+
+def _should_track_route(path: str) -> bool:
+    if not path:
+        return False
+    if path.startswith("/public/") or path.startswith("/tiles/") or path.startswith("/api/worldcover/"):
+        return False
+    if path in ("/api/health", "/favicon.ico"):
+        return False
+    return path.startswith("/api/") or path in ("/", "/admin", "/analytics", "/dictionary", "/practicum")
+
+
+def _record_route_perf(path: str, status_code: int, elapsed_ms: float) -> None:
+    if not _should_track_route(path):
+        return
+    clean_path = path.split("?", 1)[0][:120]
+    if clean_path not in _route_metrics and len(_route_metrics) >= 200:
+        return
+    bucket = _route_metrics.setdefault(clean_path, {"count": 0, "errors_5xx": 0, "errors_4xx": 0, "latency_sum_ms": 0.0, "max_ms": 0.0})
+    bucket["count"] += 1
+    bucket["latency_sum_ms"] += elapsed_ms
+    if elapsed_ms > bucket["max_ms"]:
+        bucket["max_ms"] = elapsed_ms
+    if 400 <= status_code < 500:
+        bucket["errors_4xx"] += 1
+    elif status_code >= 500:
+        bucket["errors_5xx"] += 1
 
 
 @app.middleware("http")
 async def track_http_metrics(request: Request, call_next):
     t0 = time.perf_counter()
+    clean_path = request.url.path.split("?", 1)[0]
     try:
         response = await call_next(request)
-    except Exception:
+    except Exception as exc:
+        elapsed_ms = (time.perf_counter() - t0) * 1000.0
         _http_metrics["http_5xx"] += 1
+        _record_route_perf(clean_path, 500, elapsed_ms)
+        if _should_track_route(clean_path):
+            err_id = f"ERR-{secrets.token_hex(4).upper()}"
+            try:
+                db.record_app_error_event(err_id, clean_path, 500, elapsed_ms, category="unhandled_exception", error_type=type(exc).__name__)
+                db.record_audit_event("app_error", actor_role="system", summary=f"Ошибка приложения ({type(exc).__name__}) на маршруте {clean_path}", meta={"event_id": err_id, "status": "error"})
+            except Exception:
+                pass
         raise
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
     status_code = getattr(response, "status_code", 200)
@@ -356,6 +394,14 @@ async def track_http_metrics(request: Request, call_next):
         _http_metrics["http_4xx"] += 1
     elif status_code >= 500:
         _http_metrics["http_5xx"] += 1
+        if _should_track_route(clean_path):
+            err_id = f"ERR-{secrets.token_hex(4).upper()}"
+            try:
+                db.record_app_error_event(err_id, clean_path, status_code, elapsed_ms, category="http_5xx")
+                db.record_audit_event("app_error", actor_role="system", summary=f"HTTP {status_code} на маршруте {clean_path}", meta={"event_id": err_id, "status": "error"})
+            except Exception:
+                pass
+    _record_route_perf(clean_path, status_code, elapsed_ms)
     if request.url.path.startswith("/api/"):
         _http_metrics["api_requests"] += 1
         _http_metrics["api_latency_sum_ms"] += elapsed_ms
@@ -764,6 +810,16 @@ def check_admin_optional(
         return check_admin(request, credentials)
     except HTTPException:
         return None
+
+
+def check_strict_admin(
+    request: Request,
+    credentials: Optional[HTTPBasicCredentials] = Depends(security_optional),
+) -> Dict[str, Any]:
+    actor = check_admin(request, credentials)
+    if actor.get("role") not in ("admin", "dean"):
+        raise HTTPException(status_code=403, detail="Доступ разрешён только администратору платформы")
+    return actor
 
 
 def _render_auth_page() -> HTMLResponse:
@@ -1832,11 +1888,17 @@ def oidc_callback(
 def admin_verify_university_user(
     user_id: int,
     req: UniversityVerifyRequest,
-    teacher: Dict[str, Any] = Depends(check_admin),
+    teacher: Dict[str, Any] = Depends(check_strict_admin),
 ) -> Dict[str, Any]:
     updated = db.set_user_university_verified(user_id, req.verified, provider="admin")
     if not updated:
         raise HTTPException(status_code=404, detail="Пользователь не найден")
+    db.record_audit_event(
+        "role_changed",
+        actor_role=teacher.get("role", "admin"),
+        summary=f"Обновлена верификация ЮФУ для пользователя #{user_id}",
+        meta={"entity": "user", "verified": bool(req.verified), "status": "success"},
+    )
     return {"status": "ok", "user": _build_public_user_dict(updated)}
 
 def process_quiz_result(res: ResultSubmit) -> Dict[str, Any]:
@@ -1942,6 +2004,12 @@ def save_or_update_group(group: GroupModel, teacher: Dict[str, Any] = Depends(ch
         if not is_dean_or_admin(teacher) and groups[idx].get("teacher_id", "teacher-ivanov") != teacher.get("teacher_id"):
             raise HTTPException(status_code=403, detail="У вас нет прав на редактирование группы другого преподавателя")
     db.save_group(group_dict)
+    db.record_audit_event(
+        "group_updated",
+        actor_role=teacher.get("role", "teacher"),
+        summary=f"Сохранена учебная группа «{group_dict.get('name', group.id)}»",
+        meta={"entity": "group", "group_id": group.id, "status": "success"},
+    )
     all_groups = load_groups()
     if is_dean_or_admin(teacher):
         return {"status": "ok", "groups": all_groups}
@@ -1956,6 +2024,12 @@ def delete_group(group_id: str, teacher: Dict[str, Any] = Depends(check_admin)) 
     if not is_dean_or_admin(teacher) and target.get("teacher_id", "teacher-ivanov") != teacher.get("teacher_id"):
         raise HTTPException(status_code=403, detail="У вас нет прав на удаление группы другого преподавателя")
     db.delete_group(group_id)
+    db.record_audit_event(
+        "group_deleted",
+        actor_role=teacher.get("role", "teacher"),
+        summary=f"Удалена учебная группа «{target.get('name', group_id)}»",
+        meta={"entity": "group", "group_id": group_id, "status": "success"},
+    )
     all_groups = load_groups()
     if is_dean_or_admin(teacher):
         return {"status": "ok", "groups": all_groups}
@@ -2010,7 +2084,7 @@ def _import_geodata_monitor():
 @app.get("/api/admin/user-analytics")
 def get_admin_user_analytics(
     days: int = 30,
-    teacher: Dict[str, Any] = Depends(check_admin),
+    teacher: Dict[str, Any] = Depends(check_strict_admin),
 ) -> Dict[str, Any]:
     data = db.get_user_analytics_stats(days=days)
     duel_rooms = list(active_duel_rooms.values())
@@ -2026,7 +2100,9 @@ class TelemetryEventRequest(BaseModel):
     target: str = ""
 
 
-_ALLOWED_TELEMETRY_TYPES = {"map_open", "passport_open", "layer_toggle", "quiz_start"}
+_ALLOWED_TELEMETRY_TYPES = {
+    "map_open", "passport_open", "layer_toggle", "quiz_start", "analytics_mode", "dictionary_view",
+}
 
 
 @app.post("/api/telemetry/event")
@@ -2037,7 +2113,11 @@ def post_telemetry_event(req: TelemetryEventRequest, request: Request) -> Dict[s
     et = (req.event_type or "").strip()
     if et not in _ALLOWED_TELEMETRY_TYPES:
         raise HTTPException(status_code=400, detail="Недопустимый тип события телеметрии")
-    db.record_telemetry_event(et, target=(req.target or "").strip())
+    user = get_optional_current_user(request)
+    actor_hash = ""
+    if user and user.get("id"):
+        actor_hash = hashlib.sha256(f"u:{user['id']}".encode("utf-8")).hexdigest()[:16]
+    db.record_telemetry_event(et, target=(req.target or "").strip(), actor_hash=actor_hash)
     return {"status": "ok"}
 
 
@@ -2060,6 +2140,7 @@ def _build_duel_analytics(days: str = "30") -> Dict[str, Any]:
     created_count = len(rooms)
     finished_rooms = [r for r in rooms if getattr(r, "status", "") == "finished"]
     finished_count = len(finished_rooms)
+    unfinished_count = max(0, created_count - finished_count)
     center_count = sum(1 for r in rooms if getattr(r, "mode", "") == "center")
     puzzle_count = sum(1 for r in rooms if getattr(r, "mode", "") == "puzzle")
     participants = set()
@@ -2089,6 +2170,7 @@ def _build_duel_analytics(days: str = "30") -> Dict[str, Any]:
     return {
         "duels_created": created_count,
         "duels_finished": finished_count,
+        "duels_unfinished": unfinished_count,
         "center_count": center_count,
         "puzzle_count": puzzle_count,
         "unique_participants": len(participants),
@@ -2101,57 +2183,225 @@ def _build_duel_analytics(days: str = "30") -> Dict[str, Any]:
 @app.get("/api/admin/usage-analytics")
 def get_admin_usage_analytics(
     days: str = "30",
-    teacher: Dict[str, Any] = Depends(check_admin),
+    teacher: Dict[str, Any] = Depends(check_strict_admin),
 ) -> Dict[str, Any]:
     data = db.get_geoatlas_usage_analytics(days=days)
     data["duels"] = _build_duel_analytics(days=days)
     return data
 
 
+def _read_container_memory_metrics() -> Dict[str, Any]:
+    """Reads container/cgroup or Linux /proc/meminfo metrics if available; never fabricates host metrics."""
+    mem_total_mb = None
+    mem_avail_mb = None
+    try:
+        if os.path.isfile("/proc/meminfo"):
+            info = {}
+            with open("/proc/meminfo", "r", encoding="utf-8", errors="ignore") as f:
+                for line in f:
+                    if ":" in line:
+                        k, v = line.split(":", 1)
+                        parts = v.strip().split()
+                        if parts and parts[0].isdigit():
+                            info[k.strip()] = int(parts[0])
+            if "MemTotal" in info:
+                mem_total_mb = round(info["MemTotal"] / 1024.0, 1)
+            if "MemAvailable" in info:
+                mem_avail_mb = round(info["MemAvailable"] / 1024.0, 1)
+    except Exception:
+        pass
+    return {
+        "container_mem_total_mb": mem_total_mb,
+        "container_mem_available_mb": mem_avail_mb,
+        "host_metrics_status": "Недоступно в текущей конфигурации",
+        "host_metrics_note": "Метрики CPU и RAM физического хоста недоступны из изолированного контейнера и не имитируются.",
+    }
+
+
+def _collect_geodata_health_summary() -> Dict[str, Any]:
+    mbtiles_path = os.path.join(BASE_DIR, "public", "data", "worldcover_south_russia.mbtiles")
+    mbtiles_exists = os.path.isfile(mbtiles_path)
+    mbtiles_size_mb = round(os.path.getsize(mbtiles_path) / (1024 * 1024), 1) if mbtiles_exists else None
+    rostov_ok = os.path.isfile(os.path.join(BASE_DIR, "public", "maps", "rostov_passports.json"))
+    krasnodar_ok = os.path.isfile(os.path.join(BASE_DIR, "public", "maps", "krasnodar_passports.json"))
+
+    quality_status = "unknown"
+    last_checked = None
+    datasets_passed = 0
+    datasets_total = 0
+    try:
+        cached = _load_cached_quality_report()
+        if cached:
+            s = cached.get("summary") or {}
+            quality_status = str(s.get("overall_status") or "unknown")
+            last_checked = cached.get("generated_at")
+            datasets_passed = int(s.get("passed") or 0)
+            datasets_total = int(s.get("total_datasets") or 0)
+    except Exception:
+        pass
+
+    return {
+        "geodata_available": rostov_ok and krasnodar_ok,
+        "rostov_passports_ok": rostov_ok,
+        "krasnodar_passports_ok": krasnodar_ok,
+        "worldcover_mbtiles_ok": mbtiles_exists,
+        "worldcover_mbtiles_size_mb": mbtiles_size_mb,
+        "quality_status": quality_status,
+        "last_quality_check": last_checked,
+        "datasets_passed": datasets_passed,
+        "datasets_total": datasets_total,
+    }
+
+
 @app.get("/api/admin/system-health")
 def get_admin_system_health(
-    teacher: Dict[str, Any] = Depends(check_admin),
+    run_quick_check: bool = False,
+    teacher: Dict[str, Any] = Depends(check_strict_admin),
 ) -> Dict[str, Any]:
-    db_ok = False
-    db_integrity = "unknown"
-    db_size_bytes = 0
-    try:
-        if os.path.exists(db.DB_FILE):
-            db_size_bytes = os.path.getsize(db.DB_FILE)
-        conn = db._conn()
-        try:
-            conn.execute("SELECT 1").fetchone()
-            qc = conn.execute("PRAGMA quick_check").fetchone()
-            db_integrity = str(qc[0]) if qc else "ok"
-            db_ok = True
-        finally:
-            conn.close()
-    except Exception as exc:
-        db_integrity = f"error: {type(exc).__name__}"
+    from datetime import datetime
+    msk = db._moscow_tz()
+    checked_at_msk = datetime.now(msk).strftime("%Y-%m-%d %H:%M:%S")
 
-    geodata_ok = os.path.isfile(os.path.join(BASE_DIR, "public", "maps", "rostov_passports.json"))
+    sqlite_info = db.get_sqlite_health_details(run_quick_check=run_quick_check)
+    db_ok = sqlite_info["sqlite_ok"]
+    geo_info = _collect_geodata_health_summary()
+
     backup_dir = os.path.join(os.path.dirname(db.DB_FILE), "backups")
-    backups: List[str] = []
+    backups: List[Dict[str, Any]] = []
     if os.path.isdir(backup_dir):
-        backups = sorted([f for f in os.listdir(backup_dir) if not f.startswith(".")])[-5:]
+        for fname in sorted(os.listdir(backup_dir)):
+            if fname.startswith("."):
+                continue
+            if not fname.lower().endswith((".db", ".sqlite", ".bak", ".gz", ".zip")):
+                continue
+            fpath = os.path.join(backup_dir, fname)
+            if os.path.isfile(fpath) and os.path.getsize(fpath) > 0:
+                backups.append({
+                    "name": fname,
+                    "size_kb": round(os.path.getsize(fpath) / 1024.0, 1),
+                    "modified_msk": datetime.fromtimestamp(os.path.getmtime(fpath), tz=msk).strftime("%Y-%m-%d %H:%M:%S"),
+                })
+    backups = backups[-5:]
+    backups_configured = len(backups) > 0
 
     api_reqs = _http_metrics["api_requests"]
     avg_latency = round(_http_metrics["api_latency_sum_ms"] / api_reqs, 2) if api_reqs > 0 else 0.0
+    error_summary = db.get_app_error_summary(hours=24, limit=15)
+    route_perf = sorted(
+        [
+            {
+                "route": r_path,
+                "requests": m["count"],
+                "avg_ms": round(m["latency_sum_ms"] / m["count"], 1) if m["count"] > 0 else 0.0,
+                "max_ms": round(m["max_ms"], 1),
+                "errors_4xx": m["errors_4xx"],
+                "errors_5xx": m["errors_5xx"],
+            }
+            for r_path, m in _route_metrics.items()
+        ],
+        key=lambda x: -x["requests"],
+    )[:15]
+    sys_res = _read_container_memory_metrics()
+
     return {
+        "checked_at_msk": checked_at_msk,
         "app_status": "ok" if db_ok else "degraded",
         "uptime_seconds": int(time.time() - _http_metrics["started_at"]),
         "avg_api_response_ms": avg_latency,
         "api_requests_count": api_reqs,
         "http_4xx": _http_metrics["http_4xx"],
         "http_5xx": _http_metrics["http_5xx"],
-        "sqlite_size_bytes": db_size_bytes,
+        "sqlite_size_bytes": sqlite_info["sqlite_size_bytes"],
+        "wal_size_bytes": sqlite_info["wal_size_bytes"],
         "sqlite_ok": db_ok,
-        "sqlite_integrity": db_integrity,
-        "geodata_available": geodata_ok,
+        "sqlite_integrity": sqlite_info["sqlite_integrity"],
+        "quick_check_executed": sqlite_info["quick_check_executed"],
+        "sqlite_tables_count": sqlite_info["tables_count"],
+        "sqlite_indexes_count": sqlite_info["indexes_count"],
+        "sqlite_missing_tables": sqlite_info["missing_tables"],
+        "geodata_available": geo_info["geodata_available"],
+        "geodata": geo_info,
+        "backups_configured": backups_configured,
         "backups_detected": len(backups),
-        "backup_files": backups,
-        "backup_note": "Резервные копии в каталоге backups не обнаружены (управляются на уровне хоста/volume)." if not backups else "Обнаружены локальные резервные копии.",
-        "host_metrics_note": "Системные метрики диска и RAM хоста недоступны из изолированного контейнера и не имитируются.",
+        "backup_files": [b["name"] for b in backups],
+        "backup_items": backups,
+        "backup_status": "ok" if backups_configured else "not_configured",
+        "backup_note": (
+            f"Обнаружены локальные резервные копии ({len(backups)})."
+            if backups_configured
+            else "Резервное копирование не настроено (файлы копий в каталоге backups не обнаружены)."
+        ),
+        "backup_plan": [
+            "Настроить cron/systemd timer на хосте с командой sqlite3 /data/geoatlas.db \".backup /backups/geoatlas_$(date +%F).db\"",
+            "Хранить минимум 7 ежедневных копий на отдельном разделе/хранилище с проверкой целостности (PRAGMA quick_check)",
+        ],
+        "host_metrics_status": sys_res["host_metrics_status"],
+        "host_metrics_note": sys_res["host_metrics_note"],
+        "container_mem_total_mb": sys_res["container_mem_total_mb"],
+        "container_mem_available_mb": sys_res["container_mem_available_mb"],
+        "errors_24h": error_summary,
+        "route_perf": route_perf,
+    }
+
+
+@app.get("/api/admin/overview")
+def get_admin_overview(
+    teacher: Dict[str, Any] = Depends(check_strict_admin),
+) -> Dict[str, Any]:
+    """Consolidated Admin 2.0 overview reusing existing analytics, health, geodata, and audit sources."""
+    from datetime import datetime
+    msk = db._moscow_tz()
+    now_msk = datetime.now(msk).strftime("%Y-%m-%d %H:%M:%S")
+
+    u_stats = db.get_user_analytics_stats(days=30)
+    l_stats = db.get_auth_login_analytics(days="30")
+    usage = db.get_geoatlas_usage_analytics(days="all")
+    duels = _build_duel_analytics(days="all")
+    health = get_admin_system_health(run_quick_check=False, teacher=teacher)
+    audit = db.get_audit_log(days="30", limit=8)
+
+    ls = l_stats["summary"]
+    lr = usage["learning"]
+    mp = usage["maps"]
+    prac = lr.get("practicum") or {}
+
+    return {
+        "generated_at_msk": now_msk,
+        "users": {
+            "total": u_stats["users"]["total"],
+            "verified": u_stats["users"]["verified"],
+            "unverified": u_stats["users"]["unverified"],
+            "registrations_7d": u_stats["users"]["registrations_7d"],
+            "registrations_30d": u_stats["users"]["registrations_30d"],
+            "active_7d": u_stats["users"]["active_7d"],
+            "active_30d": u_stats["users"]["active_30d"],
+        },
+        "activity": {
+            "logins_today": next(
+                (d["logins"] for d in (l_stats.get("daily") or []) if d["date"] == datetime.now(msk).strftime("%Y-%m-%d")),
+                0,
+            ),
+            "unique_users_today": ls["today_unique_users"],
+            "map_opens": mp["total_map_opens"],
+            "passport_opens": mp["total_passport_opens"],
+            "completed_tests": lr["completed_tests"],
+            "practicum_attempts": prac.get("attempts", 0),
+            "duels_finished": duels["duels_finished"],
+            "duels_created": duels["duels_created"],
+        },
+        "system": {
+            "checked_at_msk": health["checked_at_msk"],
+            "app_status": health["app_status"],
+            "sqlite_ok": health["sqlite_ok"],
+            "geodata_available": health["geodata_available"],
+            "worldcover_mbtiles_ok": health["geodata"]["worldcover_mbtiles_ok"],
+            "quality_status": health["geodata"]["quality_status"],
+            "last_quality_check": health["geodata"]["last_quality_check"],
+            "errors_24h": health["errors_24h"]["total_errors"],
+            "http_5xx": health["http_5xx"],
+            "backups_configured": health["backups_configured"],
+        },
+        "recent_events": audit.get("events", []),
     }
 
 
@@ -2160,9 +2410,19 @@ def get_admin_audit_log(
     event_type: str = "all",
     days: str = "30",
     limit: int = 100,
-    teacher: Dict[str, Any] = Depends(check_admin),
+    category: str = "all",
+    status: str = "all",
+    search_id: str = "",
+    teacher: Dict[str, Any] = Depends(check_strict_admin),
 ) -> Dict[str, Any]:
-    return db.get_audit_log(event_type=event_type, days=days, limit=limit)
+    return db.get_audit_log(
+        event_type=event_type,
+        days=days,
+        limit=limit,
+        category=category,
+        status=status,
+        search_id=search_id,
+    )
 
 
 def _build_minimal_xlsx(rows: List[List[Any]]) -> bytes:
@@ -2238,40 +2498,64 @@ def _build_minimal_xlsx(rows: List[List[Any]]) -> bytes:
 def export_admin_analytics(
     format: str = "csv",
     days: str = "30",
-    teacher: Dict[str, Any] = Depends(check_admin),
+    teacher: Dict[str, Any] = Depends(check_strict_admin),
 ) -> Response:
+    from datetime import datetime
+    msk = db._moscow_tz()
+    generated_msk = datetime.now(msk).strftime("%Y-%m-%d %H:%M:%S МСК")
+    period_label = "За всё время" if str(days).lower() == "all" else f"Последние {days} дн."
+
     u_stats = db.get_user_analytics_stats(days=30 if days == "all" else int(days) if days in ("7", "30", "90") else 30)
     l_stats = db.get_auth_login_analytics(days=days)
     usage = db.get_geoatlas_usage_analytics(days=days)
     duels = _build_duel_analytics(days=days)
+    geo = _collect_geodata_health_summary()
 
     u = u_stats["users"]
     ls = l_stats["summary"]
     lr = usage["learning"]
     mp = usage["maps"]
+    prac = lr.get("practicum") or {}
+    d_stat = lr.get("dictionary") or {}
+
+    def _val(v):
+        return "Нет данных" if v is None else v
 
     rows: List[List[Any]] = [
-        ["Категория", "Показатель", "Значение"],
-        ["Пользователи", "Всего зарегистрировано", u["total"]],
-        ["Пользователи", "Подтверждённые email", u["verified"]],
-        ["Пользователи", "Неподтверждённые email", u["unverified"]],
-        ["Пользователи", "Регистрации сегодня", u["registrations_today"]],
-        ["Пользователи", "Регистрации за 7 дней", u["registrations_7d"]],
-        ["Пользователи", "Регистрации за 30 дней", u["registrations_30d"]],
-        ["Авторизации", "Всего успешных входов", ls["total_logins"]],
-        ["Авторизации", "Уникальных пользователей", ls["unique_users"]],
-        ["Авторизации", "Повторных входов", ls["repeat_logins"]],
-        ["Авторизации", "DAU / WAU / MAU", f"{ls['dau']} / {ls['wau']} / {ls['mau']}"],
-        ["Авторизации", "Возвращаемость (%)", ls["returning_rate_pct"]],
-        ["Карты", "Открытий карт (телеметрия)", mp["total_map_opens"]],
-        ["Карты", "Открытий паспортов (телеметрия)", mp["total_passport_opens"]],
-        ["Карты", "Переключений слоёв", mp["total_layer_toggles"]],
-        ["Обучение", "Завершённых тестов", lr["completed_tests"]],
-        ["Обучение", "Средний балл", lr["avg_score"]],
-        ["Обучение", "Процент правильных ответов (%)", lr["correct_answers_pct"]],
-        ["Дуэли", "Создано дуэлей", duels["duels_created"]],
-        ["Дуэли", "Завершено дуэлей", duels["duels_finished"]],
-        ["Дуэли", "Режим Center / Puzzle", f"{duels['center_count']} / {duels['puzzle_count']}"],
+        ["Метаданные", "Период отчёта", period_label, ""],
+        ["Метаданные", "Дата формирования", generated_msk, "Europe/Moscow"],
+        ["Категория", "Показатель", "Значение", "Единица измерения"],
+        ["Пользователи", "Всего зарегистрировано", u["total"], "чел."],
+        ["Пользователи", "Подтверждённые email", u["verified"], "чел."],
+        ["Пользователи", "Неподтверждённые email", u["unverified"], "чел."],
+        ["Пользователи", "Регистрации сегодня", u["registrations_today"], "чел."],
+        ["Пользователи", "Регистрации за 7 дней", u["registrations_7d"], "чел."],
+        ["Пользователи", "Регистрации за 30 дней", u["registrations_30d"], "чел."],
+        ["Пользователи", "Активные за 7 / 30 дней", f"{u['active_7d']} / {u['active_30d']}", "чел."],
+        ["Авторизации", "Всего успешных входов", ls["total_logins"], "входов"],
+        ["Авторизации", "Уникальных пользователей", ls["unique_users"], "чел."],
+        ["Авторизации", "Повторных входов", ls["repeat_logins"], "входов"],
+        ["Авторизации", "DAU / WAU / MAU", f"{ls['dau']} / {ls['wau']} / {ls['mau']}", "чел."],
+        ["Авторизации", "Возвращаемость", ls["returning_rate_pct"], "%"],
+        ["Карты", "Открытий карт (телеметрия)", mp["total_map_opens"], "событий"],
+        ["Карты", "Уникальных пользователей карт", mp.get("unique_map_users", 0), "чел."],
+        ["Карты", "Открытий паспортов (телеметрия)", mp["total_passport_opens"], "событий"],
+        ["Карты", "Переключений слоёв", mp["total_layer_toggles"], "событий"],
+        ["Обучение", "Завершённых тестов", lr["completed_tests"], "тестов"],
+        ["Обучение", "Средний балл тестов", _val(lr["avg_score"]), "баллы"],
+        ["Обучение", "Процент правильных ответов в тестах", _val(lr["correct_answers_pct"]), "%"],
+        ["Обучение", "Попыток практикума на карте", prac.get("attempts", 0), "попыток"],
+        ["Обучение", "Верных ответов практикума", prac.get("correct", 0), "ответов"],
+        ["Обучение", "Точность в практикуме", _val(prac.get("accuracy_pct")), "%"],
+        ["Обучение", "Терминов в прогрессе словаря", d_stat.get("terms_tracked", 0), "терминов"],
+        ["Обучение", "Карточек отмечено «Знаю» / «Повторить»", f"{d_stat.get('terms_known', 0)} / {d_stat.get('terms_repeat', 0)}", "карточек"],
+        ["Дуэли", "Создано дуэлей", duels["duels_created"], "игр"],
+        ["Дуэли", "Завершено дуэлей", duels["duels_finished"], "игр"],
+        ["Дуэли", "Незавершённых дуэлей", duels.get("duels_unfinished", 0), "игр"],
+        ["Дуэли", "Режим Center / Puzzle", f"{duels['center_count']} / {duels['puzzle_count']}", "игр"],
+        ["Геоданные", "Статус качества геоданных", geo["quality_status"], "статус"],
+        ["Геоданные", "Наборов прошло проверку", f"{geo['datasets_passed']} / {geo['datasets_total']}", "наборов"],
+        ["Геоданные", "WorldCover MBTiles", "Доступен" if geo["worldcover_mbtiles_ok"] else "Отсутствует", "файл"],
     ]
 
     fmt = (format or "csv").strip().lower()
@@ -2299,7 +2583,7 @@ def export_admin_analytics(
 def get_admin_login_analytics(
     days: str = "30",
     date: Optional[str] = None,
-    teacher: Dict[str, Any] = Depends(check_admin),
+    teacher: Dict[str, Any] = Depends(check_strict_admin),
 ) -> Dict[str, Any]:
     return db.get_auth_login_analytics(days=days, target_date=date)
 
@@ -2307,7 +2591,7 @@ def get_admin_login_analytics(
 @app.get("/api/admin/data-quality")
 def get_admin_data_quality(
     check_remote: bool = False,
-    teacher: Dict[str, Any] = Depends(check_admin),
+    teacher: Dict[str, Any] = Depends(check_strict_admin),
 ) -> Dict[str, Any]:
     try:
         gm = _import_geodata_monitor()
@@ -2315,6 +2599,15 @@ def get_admin_data_quality(
         report.setdefault("monitor_available", True)
         return report
     except Exception as exc:
+        try:
+            db.record_audit_event(
+                "geodata_error",
+                actor_role="system",
+                summary=f"Ошибка проверки геоданных: {type(exc).__name__}",
+                meta={"status": "error"},
+            )
+        except Exception:
+            pass
         cached = _load_cached_quality_report()
         if cached is not None:
             cached["monitor_warning"] = f"Живая проверка недоступна ({type(exc).__name__}), показан сохранённый отчёт."
@@ -2533,6 +2826,12 @@ def get_branding_endpoint() -> Dict[str, Any]:
 @app.post("/api/branding")
 def update_branding_endpoint(payload: Dict[str, Any], teacher: Dict[str, Any] = Depends(check_admin)) -> Dict[str, Any]:
     db.save_branding_db(payload)
+    db.record_audit_event(
+        "branding_updated",
+        actor_role=teacher.get("role", "admin"),
+        summary="Обновлены настройки брендирования платформы",
+        meta={"entity": "branding", "status": "success"},
+    )
     return {"status": "ok", "branding": db.load_branding_db()}
 
 @app.get("/api/student/dashboard")

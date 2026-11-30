@@ -220,17 +220,35 @@ def init_db():
                 );
                 CREATE INDEX IF NOT EXISTS idx_pa_user_time ON practice_attempts(user_id, created_at);
                 CREATE INDEX IF NOT EXISTS idx_pa_user_type ON practice_attempts(user_id, task_type);
+
+                CREATE TABLE IF NOT EXISTS app_error_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    event_id TEXT NOT NULL,
+                    category TEXT NOT NULL DEFAULT 'http_5xx',
+                    route TEXT NOT NULL,
+                    status_code INTEGER NOT NULL DEFAULT 500,
+                    duration_ms REAL NOT NULL DEFAULT 0.0,
+                    error_type TEXT NOT NULL DEFAULT '',
+                    created_at REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_app_errors_time ON app_error_events(created_at);
             """)
             conn.commit()
             for alter_sql in (
                 "ALTER TABLE results ADD COLUMN is_adaptive INTEGER DEFAULT 0",
                 "ALTER TABLE results ADD COLUMN user_id INTEGER DEFAULT NULL",
+                "ALTER TABLE telemetry_events ADD COLUMN actor_hash TEXT NOT NULL DEFAULT ''",
             ):
                 try:
                     conn.execute(alter_sql)
                     conn.commit()
                 except Exception:
                     pass
+            try:
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_telemetry_actor ON telemetry_events(actor_hash, event_type, created_at)")
+                conn.commit()
+            except Exception:
+                pass
         finally:
             conn.close()
 
@@ -1620,17 +1638,19 @@ def pop_oidc_state(state_hash: str) -> Optional[Dict[str, Any]]:
 
 
 def get_user_analytics_stats(days: int = 30) -> Dict[str, Any]:
-    """Aggregated, non-PII user, activity, test and map usage metrics for the admin dashboard."""
-    from datetime import datetime, timedelta, timezone
+    """Aggregated, non-PII user, activity, test and map usage metrics for the admin dashboard (Europe/Moscow)."""
+    from datetime import datetime, timedelta
 
     allowed_days = {7, 14, 30, 90}
     period_days = days if days in allowed_days else 30
 
-    now_dt = datetime.now(timezone.utc)
+    msk = _moscow_tz()
+    msk_offset_sec = 10800
+    now_dt = datetime.now(msk)
     today_start_dt = now_dt.replace(hour=0, minute=0, second=0, microsecond=0)
     today_start_ts = today_start_dt.timestamp()
-    cutoff_7d_ts = (now_dt - timedelta(days=7)).timestamp()
-    cutoff_30d_ts = (now_dt - timedelta(days=30)).timestamp()
+    cutoff_7d_ts = (today_start_dt - timedelta(days=6)).timestamp()
+    cutoff_30d_ts = (today_start_dt - timedelta(days=29)).timestamp()
     series_start_dt = today_start_dt - timedelta(days=period_days - 1)
     series_start_ts = series_start_dt.timestamp()
 
@@ -1654,16 +1674,20 @@ def get_user_analytics_stats(days: int = 30) -> Dict[str, Any]:
             act_row = conn.execute(
                 """
                 SELECT
-                    COUNT(DISTINCT CASE WHEN created_at >= ? THEN user_id END) AS active_7d,
-                    COUNT(DISTINCT CASE WHEN created_at >= ? THEN user_id END) AS active_30d
-                FROM user_sessions
+                    COUNT(DISTINCT CASE WHEN ts >= ? THEN user_id END) AS active_7d,
+                    COUNT(DISTINCT CASE WHEN ts >= ? THEN user_id END) AS active_30d
+                FROM (
+                    SELECT user_id, created_at AS ts FROM user_sessions WHERE created_at >= ?
+                    UNION ALL
+                    SELECT user_id, created_at AS ts FROM auth_login_events WHERE created_at >= ?
+                )
                 """,
-                (cutoff_7d_ts, cutoff_30d_ts),
+                (cutoff_7d_ts, cutoff_30d_ts, cutoff_30d_ts, cutoff_30d_ts),
             ).fetchone()
 
             reg_daily_rows = conn.execute(
-                """
-                SELECT strftime('%Y-%m-%d', created_at, 'unixepoch') AS day, COUNT(*) AS cnt
+                f"""
+                SELECT strftime('%Y-%m-%d', created_at + {msk_offset_sec}, 'unixepoch') AS day, COUNT(*) AS cnt
                 FROM users
                 WHERE created_at >= ?
                 GROUP BY day
@@ -1673,13 +1697,16 @@ def get_user_analytics_stats(days: int = 30) -> Dict[str, Any]:
             reg_by_day = {r["day"]: int(r["cnt"]) for r in reg_daily_rows if r["day"]}
 
             act_daily_rows = conn.execute(
-                """
-                SELECT strftime('%Y-%m-%d', created_at, 'unixepoch') AS day, COUNT(DISTINCT user_id) AS cnt
-                FROM user_sessions
-                WHERE created_at >= ?
+                f"""
+                SELECT strftime('%Y-%m-%d', ts + {msk_offset_sec}, 'unixepoch') AS day, COUNT(DISTINCT user_id) AS cnt
+                FROM (
+                    SELECT user_id, created_at AS ts FROM user_sessions WHERE created_at >= ?
+                    UNION ALL
+                    SELECT user_id, created_at AS ts FROM auth_login_events WHERE created_at >= ?
+                )
                 GROUP BY day
                 """,
-                (series_start_ts,),
+                (series_start_ts, series_start_ts),
             ).fetchall()
             act_by_day = {r["day"]: int(r["cnt"]) for r in act_daily_rows if r["day"]}
 
@@ -1996,16 +2023,21 @@ def get_auth_login_analytics(days: str = "30", target_date: Optional[str] = None
     }
 
 
-def record_telemetry_event(event_type: str, target: str = "", meta: Optional[Dict[str, Any]] = None) -> None:
-    """Stores lightweight non-PII product usage telemetry (maps, passports, layers, quiz_start)."""
+def record_telemetry_event(
+    event_type: str,
+    target: str = "",
+    meta: Optional[Dict[str, Any]] = None,
+    actor_hash: str = "",
+) -> None:
+    """Stores lightweight non-PII product usage telemetry (maps, passports, layers, quiz_start, analytics_mode)."""
     now = time.time()
     meta_str = json.dumps(meta or {}, ensure_ascii=False)[:1000]
     with _lock:
         conn = _conn()
         try:
             conn.execute(
-                "INSERT INTO telemetry_events (event_type, target, meta_json, created_at) VALUES (?, ?, ?, ?)",
-                (event_type[:48], (target or "")[:120], meta_str, now),
+                "INSERT INTO telemetry_events (event_type, target, meta_json, actor_hash, created_at) VALUES (?, ?, ?, ?, ?)",
+                (event_type[:48], (target or "")[:120], meta_str, (actor_hash or "")[:32], now),
             )
             conn.commit()
         finally:
@@ -2058,16 +2090,37 @@ def get_geoatlas_usage_analytics(days: str = "30") -> Dict[str, Any]:
                     "SELECT event_type, target, COUNT(*) AS cnt FROM telemetry_events WHERE created_at >= ? GROUP BY event_type, target ORDER BY cnt DESC",
                     (period_start_ts,),
                 ).fetchall()
+                uniq_map_row = conn.execute(
+                    "SELECT COUNT(DISTINCT actor_hash) AS uniq_users FROM telemetry_events WHERE event_type = 'map_open' AND actor_hash != '' AND created_at >= ?",
+                    (period_start_ts,),
+                ).fetchone()
                 res_rows = conn.execute(
                     "SELECT quiz_type, score, max_score, accuracy, mistakes_log FROM results WHERE created_at >= ?",
+                    (period_start_ts,),
+                ).fetchall()
+                pa_rows = conn.execute(
+                    "SELECT task_type, region, is_correct FROM practice_attempts WHERE created_at >= ?",
+                    (period_start_ts,),
+                ).fetchall()
+                stp_rows = conn.execute(
+                    "SELECT card_status, viewed_at, verified_at FROM student_term_progress WHERE updated_at >= ?",
                     (period_start_ts,),
                 ).fetchall()
             else:
                 te_rows = conn.execute(
                     "SELECT event_type, target, COUNT(*) AS cnt FROM telemetry_events GROUP BY event_type, target ORDER BY cnt DESC"
                 ).fetchall()
+                uniq_map_row = conn.execute(
+                    "SELECT COUNT(DISTINCT actor_hash) AS uniq_users FROM telemetry_events WHERE event_type = 'map_open' AND actor_hash != ''"
+                ).fetchone()
                 res_rows = conn.execute(
                     "SELECT quiz_type, score, max_score, accuracy, mistakes_log FROM results"
+                ).fetchall()
+                pa_rows = conn.execute(
+                    "SELECT task_type, region, is_correct FROM practice_attempts"
+                ).fetchall()
+                stp_rows = conn.execute(
+                    "SELECT card_status, viewed_at, verified_at FROM student_term_progress"
                 ).fetchall()
         finally:
             conn.close()
@@ -2075,6 +2128,8 @@ def get_geoatlas_usage_analytics(days: str = "30") -> Dict[str, Any]:
     maps_opened: Dict[str, int] = {}
     passports_opened: Dict[str, int] = {}
     layers_used: Dict[str, int] = {}
+    analytics_modes: Dict[str, int] = {}
+    dictionary_categories: Dict[str, int] = {}
     quiz_starts = 0
     for r in te_rows:
         et = r["event_type"]
@@ -2086,6 +2141,10 @@ def get_geoatlas_usage_analytics(days: str = "30") -> Dict[str, Any]:
             passports_opened[tgt] = passports_opened.get(tgt, 0) + cnt
         elif et == "layer_toggle":
             layers_used[tgt] = layers_used.get(tgt, 0) + cnt
+        elif et == "analytics_mode":
+            analytics_modes[tgt] = analytics_modes.get(tgt, 0) + cnt
+        elif et == "dictionary_view":
+            dictionary_categories[tgt] = dictionary_categories.get(tgt, 0) + cnt
         elif et == "quiz_start":
             quiz_starts += cnt
 
@@ -2115,7 +2174,12 @@ def get_geoatlas_usage_analytics(days: str = "30") -> Dict[str, Any]:
                 parsed = json.loads(raw_m) if isinstance(raw_m, str) else raw_m
                 if isinstance(parsed, list):
                     for item in parsed:
-                        q_name = item.get("name") or item.get("target") or (item if isinstance(item, str) else None)
+                        if isinstance(item, dict):
+                            q_name = item.get("object_name") or item.get("name") or item.get("target") or item.get("correct_answer")
+                        elif isinstance(item, str):
+                            q_name = item
+                        else:
+                            q_name = None
                         if q_name:
                             mistake_counter[str(q_name)[:80]] += 1
             except Exception:
@@ -2135,32 +2199,101 @@ def get_geoatlas_usage_analytics(days: str = "30") -> Dict[str, Any]:
 
     unfinished_attempts = max(0, quiz_starts - completed_tests) if quiz_starts > 0 else None
 
+    pa_total = len(pa_rows)
+    pa_correct = sum(1 for p in pa_rows if int(p["is_correct"] or 0) == 1)
+    pa_by_type: Dict[str, Dict[str, int]] = {}
+    for p in pa_rows:
+        pt = p["task_type"] or "unknown"
+        bucket = pa_by_type.setdefault(pt, {"attempts": 0, "correct": 0})
+        bucket["attempts"] += 1
+        if int(p["is_correct"] or 0) == 1:
+            bucket["correct"] += 1
+
+    terms_viewed = sum(1 for s in stp_rows if s["viewed_at"] is not None)
+    terms_repeat = sum(1 for s in stp_rows if s["card_status"] == "repeat")
+    terms_known = sum(1 for s in stp_rows if s["card_status"] == "known")
+    terms_verified = sum(1 for s in stp_rows if s["verified_at"] is not None)
+
     return {
         "period": period_key,
         "maps": {
             "total_map_opens": sum(maps_opened.values()),
+            "unique_map_users": int(uniq_map_row["uniq_users"] or 0) if uniq_map_row else 0,
             "total_passport_opens": sum(passports_opened.values()),
             "total_layer_toggles": sum(layers_used.values()),
             "by_map": [{"map": k, "count": v} for k, v in sorted(maps_opened.items(), key=lambda x: -x[1])],
             "by_passport": [{"territory": k, "count": v} for k, v in sorted(passports_opened.items(), key=lambda x: -x[1])[:12]],
             "by_layer": [{"layer": k, "count": v} for k, v in sorted(layers_used.items(), key=lambda x: -x[1])],
-            "note": "События открытия карт, паспортов и слоёв накапливаются с момента внедрения телеметрии.",
+            "by_analytics_mode": [{"mode": k, "count": v} for k, v in sorted(analytics_modes.items(), key=lambda x: -x[1])],
+            "note": "События открытия карт, паспортов, режимов аналитики и слоёв накапливаются с момента внедрения телеметрии.",
         },
         "learning": {
             "completed_tests": completed_tests,
-            "avg_score": round(total_score / completed_tests, 2) if completed_tests > 0 else 0.0,
-            "avg_accuracy_pct": round(acc_sum / completed_tests, 1) if completed_tests > 0 else 0.0,
-            "correct_answers_pct": round((total_score / total_max) * 100.0, 1) if total_max > 0 else 0.0,
+            "avg_score": round(total_score / completed_tests, 2) if completed_tests > 0 else None,
+            "avg_accuracy_pct": round(acc_sum / completed_tests, 1) if completed_tests > 0 else None,
+            "correct_answers_pct": round((total_score / total_max) * 100.0, 1) if total_max > 0 else None,
             "started_attempts": quiz_starts if quiz_starts > 0 else None,
             "unfinished_attempts": unfinished_attempts,
             "hardest_topics": hardest_topics,
             "hardest_questions": hardest_questions,
+            "practicum": {
+                "attempts": pa_total,
+                "correct": pa_correct,
+                "wrong": max(0, pa_total - pa_correct),
+                "accuracy_pct": round((pa_correct / pa_total) * 100.0, 1) if pa_total > 0 else None,
+                "by_type": [
+                    {"task_type": k, "attempts": v["attempts"], "correct": v["correct"]}
+                    for k, v in sorted(pa_by_type.items(), key=lambda x: -x[1]["attempts"])
+                ],
+            },
+            "dictionary": {
+                "terms_tracked": len(stp_rows),
+                "terms_viewed": terms_viewed,
+                "terms_repeat": terms_repeat,
+                "terms_known": terms_known,
+                "terms_verified": terms_verified,
+                "popular_categories": [
+                    {"category": k, "count": v}
+                    for k, v in sorted(dictionary_categories.items(), key=lambda x: -x[1])[:10]
+                ],
+            },
         },
     }
 
 
-def get_audit_log(event_type: Optional[str] = None, days: str = "30", limit: int = 100) -> Dict[str, Any]:
-    """Returns recent non-PII audit events filtered by event_type and period."""
+def _classify_audit_event(event_type: str, meta_obj: Dict[str, Any]) -> tuple[str, str]:
+    et = (event_type or "").lower()
+    if et in ("user_register", "email_verified", "login_success", "role_changed"):
+        cat = "auth"
+    elif et in ("branding_updated", "group_updated", "group_deleted", "map_uploaded", "map_deleted", "config_changed"):
+        cat = "admin"
+    elif et in ("geodata_error", "geodata_check"):
+        cat = "geodata"
+    elif et in ("test_completed", "duel_finished", "practicum_completed"):
+        cat = "learning"
+    else:
+        cat = "system"
+
+    status = str(meta_obj.get("status") or "").lower()
+    if status not in ("success", "warning", "error"):
+        if "error" in et or "fail" in et:
+            status = "error"
+        elif "warn" in et or "stale" in et:
+            status = "warning"
+        else:
+            status = "success"
+    return cat, status
+
+
+def get_audit_log(
+    event_type: Optional[str] = None,
+    days: str = "30",
+    limit: int = 100,
+    category: Optional[str] = None,
+    status: Optional[str] = None,
+    search_id: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Returns recent non-PII audit events filtered by event_type, category, status, id, and period."""
     from datetime import datetime, timedelta
 
     msk = _moscow_tz()
@@ -2180,18 +2313,33 @@ def get_audit_log(event_type: Optional[str] = None, days: str = "30", limit: int
         clauses.append("event_type = ?")
         params.append(event_type.strip())
 
+    sid = (search_id or "").strip()
+    if sid:
+        cleaned_id = sid.upper().replace("EVT-", "").lstrip("#")
+        if cleaned_id.isdigit():
+            clauses.append("id = ?")
+            params.append(int(cleaned_id))
+        else:
+            clauses.append("(event_type LIKE ? OR summary LIKE ? OR meta_json LIKE ?)")
+            like_q = f"%{sid}%"
+            params.extend([like_q, like_q, like_q])
+
     where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
     safe_limit = max(1, min(int(limit or 100), 300))
+    fetch_limit = safe_limit if not (category and category != "all") and not (status and status != "all") else min(500, safe_limit * 3)
 
     with _lock:
         conn = _conn()
         try:
             rows = conn.execute(
                 f"SELECT id, event_type, actor_role, summary, meta_json, created_at FROM audit_events {where_sql} ORDER BY created_at DESC LIMIT ?",
-                (*params, safe_limit),
+                (*params, fetch_limit),
             ).fetchall()
         finally:
             conn.close()
+
+    cat_filter = (category or "").strip().lower()
+    st_filter = (status or "").strip().lower()
 
     events = []
     for r in rows:
@@ -2200,15 +2348,178 @@ def get_audit_log(event_type: Optional[str] = None, days: str = "30", limit: int
             meta_obj = json.loads(r["meta_json"] or "{}")
         except Exception:
             meta_obj = {}
+        ev_cat, ev_status = _classify_audit_event(r["event_type"], meta_obj)
+        if cat_filter and cat_filter != "all" and ev_cat != cat_filter:
+            continue
+        if st_filter and st_filter != "all" and ev_status != st_filter:
+            continue
+        ev_id = int(r["id"])
         events.append({
-            "id": int(r["id"]),
+            "id": ev_id,
+            "event_code": f"EVT-{ev_id:05d}",
             "event_type": r["event_type"],
+            "category": ev_cat,
+            "status": ev_status,
             "actor_role": r["actor_role"],
             "summary": r["summary"],
             "meta": meta_obj,
             "created_at_msk": dt_msk,
         })
+        if len(events) >= safe_limit:
+            break
     return {"timezone": "Europe/Moscow", "events": events}
+
+
+def record_app_error_event(
+    event_id: str,
+    route: str,
+    status_code: int = 500,
+    duration_ms: float = 0.0,
+    category: str = "http_5xx",
+    error_type: str = "",
+) -> None:
+    """Records a sanitized technical error event (no query strings, secrets, or PII) with bounded retention."""
+    now = time.time()
+    cutoff_30d = now - 30 * 86400
+    clean_route = (route or "/").split("?", 1)[0][:180]
+    with _lock:
+        conn = _conn()
+        try:
+            conn.execute(
+                """
+                INSERT INTO app_error_events (event_id, category, route, status_code, duration_ms, error_type, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    (event_id or "")[:32],
+                    (category or "http_5xx")[:32],
+                    clean_route,
+                    int(status_code),
+                    round(float(duration_ms), 2),
+                    (error_type or "")[:64],
+                    now,
+                ),
+            )
+            # Retention: drop technical error records older than 30 days and cap at 5000 rows
+            conn.execute("DELETE FROM app_error_events WHERE created_at < ?", (cutoff_30d,))
+            conn.execute(
+                "DELETE FROM app_error_events WHERE id NOT IN (SELECT id FROM app_error_events ORDER BY id DESC LIMIT 5000)"
+            )
+            conn.commit()
+        finally:
+            conn.close()
+
+
+def get_app_error_summary(hours: int = 24, limit: int = 15) -> Dict[str, Any]:
+    """Returns recent sanitized technical error aggregates without PII or request payloads."""
+    from datetime import datetime
+    msk = _moscow_tz()
+    cutoff = time.time() - max(1, int(hours)) * 3600
+    with _lock:
+        conn = _conn()
+        try:
+            recent_rows = conn.execute(
+                """
+                SELECT event_id, category, route, status_code, duration_ms, error_type, created_at
+                FROM app_error_events
+                WHERE created_at >= ?
+                ORDER BY created_at DESC
+                LIMIT ?
+                """,
+                (cutoff, max(1, min(int(limit), 50))),
+            ).fetchall()
+            by_route_rows = conn.execute(
+                """
+                SELECT route, status_code, COUNT(*) AS cnt, MAX(created_at) AS last_ts
+                FROM app_error_events
+                WHERE created_at >= ?
+                GROUP BY route, status_code
+                ORDER BY cnt DESC
+                LIMIT 10
+                """,
+                (cutoff,),
+            ).fetchall()
+            total_24h = int(
+                conn.execute("SELECT COUNT(*) FROM app_error_events WHERE created_at >= ?", (cutoff,)).fetchone()[0]
+            )
+        finally:
+            conn.close()
+
+    recent = []
+    for r in recent_rows:
+        recent.append({
+            "event_id": r["event_id"],
+            "category": r["category"],
+            "route": r["route"],
+            "status_code": int(r["status_code"]),
+            "duration_ms": float(r["duration_ms"]),
+            "error_type": r["error_type"],
+            "created_at_msk": datetime.fromtimestamp(float(r["created_at"]), tz=msk).strftime("%Y-%m-%d %H:%M:%S"),
+        })
+    by_route = [
+        {
+            "route": r["route"],
+            "status_code": int(r["status_code"]),
+            "count": int(r["cnt"]),
+            "last_at_msk": datetime.fromtimestamp(float(r["last_ts"]), tz=msk).strftime("%Y-%m-%d %H:%M:%S"),
+        }
+        for r in by_route_rows
+    ]
+    return {"hours": hours, "total_errors": total_24h, "recent": recent, "by_route": by_route}
+
+
+def get_sqlite_health_details(run_quick_check: bool = False) -> Dict[str, Any]:
+    """Non-destructive SQLite inspection. PRAGMA quick_check runs only when explicitly requested."""
+    expected_tables = {
+        "results", "groups", "teachers", "branding", "active_session",
+        "site_stats", "users", "user_sessions", "auth_login_events",
+        "telemetry_events", "audit_events", "student_term_progress",
+        "practice_attempts", "app_error_events",
+    }
+    db_ok = False
+    db_integrity = "not_run"
+    db_size_bytes = 0
+    wal_size_bytes = 0
+    tables_found: List[str] = []
+    indexes_count = 0
+    error_note = None
+
+    try:
+        if os.path.exists(DB_FILE):
+            db_size_bytes = os.path.getsize(DB_FILE)
+        wal_path = DB_FILE + "-wal"
+        if os.path.exists(wal_path):
+            wal_size_bytes = os.path.getsize(wal_path)
+
+        conn = _conn()
+        try:
+            conn.execute("SELECT 1").fetchone()
+            t_rows = conn.execute("SELECT name FROM sqlite_master WHERE type='table'").fetchall()
+            tables_found = [str(r["name"]) for r in t_rows]
+            idx_row = conn.execute("SELECT COUNT(*) FROM sqlite_master WHERE type='index'").fetchone()
+            indexes_count = int(idx_row[0]) if idx_row else 0
+            if run_quick_check:
+                qc = conn.execute("PRAGMA quick_check").fetchone()
+                db_integrity = str(qc[0]) if qc else "ok"
+            db_ok = True
+        finally:
+            conn.close()
+    except Exception as exc:
+        db_integrity = f"error: {type(exc).__name__}"
+        error_note = type(exc).__name__
+
+    missing_tables = sorted(expected_tables - set(tables_found))
+    return {
+        "sqlite_ok": db_ok,
+        "sqlite_integrity": db_integrity,
+        "quick_check_executed": bool(run_quick_check),
+        "sqlite_size_bytes": db_size_bytes,
+        "wal_size_bytes": wal_size_bytes,
+        "tables_count": len(tables_found),
+        "indexes_count": indexes_count,
+        "missing_tables": missing_tables,
+        "error": error_note,
+    }
 
 
 # Educational Learning System (Term Progress, Flashcards & Map Practicum)
