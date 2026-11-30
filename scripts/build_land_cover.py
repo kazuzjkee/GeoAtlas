@@ -21,8 +21,6 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import geopandas as gpd
 import numpy as np
-import rasterio
-from rasterio.mask import mask as rio_mask
 from shapely.geometry import box
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -121,6 +119,9 @@ def _tiles_for_geom(geom_wgs84) -> List[str]:
 
 def _compute_geom_classes(geom_wgs84, year: str, tile_paths: Dict[str, Path]) -> Tuple[Dict[int, float], float]:
     """Computes area_km2 per ESA class & nodata_km2 using spherical latitude-corrected pixel area."""
+    import rasterio
+    from rasterio.mask import mask as rio_mask
+
     earth_r = 6371007.2
     class_areas_m2: Dict[int, float] = {}
     nodata_m2 = 0.0
