@@ -4382,29 +4382,22 @@
                 <div class="kpi-item">
                     <span class="kpi-icon">🇷🇺</span>
                     <div>
-                        <div class="kpi-val"><span class="counter" data-target="85">0</span>+</div>
-                        <div class="kpi-lbl">Субъектов РФ</div>
+                        <div class="kpi-val" id="home-maps-count">—</div>
+                        <div class="kpi-lbl">Доступных карт</div>
                     </div>
                 </div>
                 <div class="kpi-item">
-                    <span class="kpi-icon">🌊</span>
+                    <span class="kpi-icon">🗺️</span>
                     <div>
-                        <div class="kpi-val"><span class="counter" data-target="100">0</span>+</div>
-                        <div class="kpi-lbl">Акваторий и морей</div>
+                        <div class="kpi-val" id="home-passports-count">—</div>
+                        <div class="kpi-lbl">Муниципальных паспортов</div>
                     </div>
                 </div>
                 <div class="kpi-item">
-                    <span class="kpi-icon">🌐</span>
+                    <span class="kpi-icon">📖</span>
                     <div>
-                        <div class="kpi-val"><span class="counter" data-target="195">0</span>+</div>
-                        <div class="kpi-lbl">Стран масштабирования</div>
-                    </div>
-                </div>
-                <div class="kpi-item">
-                    <span class="kpi-icon">🛡️</span>
-                    <div>
-                        <div class="kpi-val">100%</div>
-                        <div class="kpi-lbl">Anti-Cheat контроль</div>
+                        <div class="kpi-val" id="home-terms-count">—</div>
+                        <div class="kpi-lbl">Терминов словаря</div>
                     </div>
                 </div>
                 <div class="kpi-item" id="site-visits-badge" style="display: none;" aria-live="polite" title="Общее количество открытий главной страницы">
@@ -4433,7 +4426,7 @@
                 <span class="section-tag-pill">📍 Картографический каталог</span>
                 <h2 class="section-h2">Интерактивные карты комплексов</h2>
                 <p class="section-sub">
-                    Пилотный макрорегион Юга России с модульным масштабированием на любые субъекты РФ, страны мира и морские акватории
+                    Доступные карты Ростовской области и Краснодарского края, муниципальная статистика и учебные режимы
                 </p>
             </div>
 
@@ -4444,7 +4437,7 @@
                 <div class="hero-pill">✨ Базовый общероссийский курс</div>
                 <h2>Российская Федерация</h2>
                 <p>
-                    Интерактивное картографирование 85+ субъектов РФ, административные центры, гидрография равнинных и горных бассейнов, а также аналитический Choropleth-слой численности населения.
+                    Интерактивная карта субъектов РФ и административных центров. Доступность этой карты определяется настройкой проекта.
                 </p>
                 <div class="hero-features">
                     <span class="feature-chip">🧩 Пазл «Собери регион»</span>
@@ -4623,6 +4616,7 @@
                 <h2 class="section-h2">Попробуйте механику «Собери регион» прямо здесь</h2>
                 <p class="section-sub">
                     Пилотный полигон агломерации: протестируйте топологическую сборку с масштабированием на любые территории мира. Перетащите районы из лотка на контурную карту или кликните по детали.
+                    Учебная модель: численность и описания профиля в песочнице условны.
                 </p>
             </div>
 
@@ -4696,7 +4690,7 @@
                             <span class="inspector-sep">•</span>
                             <span class="inspector-metric"><strong>Население:</strong> ~1.14 млн</span>
                             <span class="inspector-sep">•</span>
-                            <span class="inspector-metric"><strong>ВРП:</strong> Индустриально-логистический центр</span>
+                            <span class="inspector-metric"><strong>Учебный профиль:</strong> Индустриально-логистический центр</span>
                         </div>
                     </div>
                 </div>
@@ -4784,13 +4778,13 @@
 
                 <div class="bento-mockup-wrap">
                     <div class="anticheat-mock-header">
-                        <span class="mock-status-pill">● Монитор активности: Фокус не терялся</span>
-                        <span style="font-size: 11px; color: #64748B; font-weight: 600;">Лимит: 10 минут</span>
+                        <span class="mock-status-pill">Учебная модель интерфейса экзамена</span>
+                        <span style="font-size: 11px; color: #64748B; font-weight: 600;">Условный пример</span>
                     </div>
                     <div class="mock-token-bar interactive-token-bar" id="mockTokenBar" onclick="generateAndCopyExamToken()" title="Нажмите, чтобы сгенерировать и скопировать новый токен">
-                        <span>Цифровой токен ЮФУ:</span>
+                        <span>Демонстрационный код (не действует):</span>
                         <span class="token-code-wrap">
-                            <strong id="mockTokenValue" style="color: #4F46E5;">EXAM-SFEDU-8492-7104</strong>
+                            <strong id="mockTokenValue" style="color: #4F46E5;">DEMO-0000-0000</strong>
                             <span class="token-action-icon" id="tokenActionIcon" title="Скопировать">📋</span>
                         </span>
                         <span class="token-copied-pill" id="tokenCopiedPill">Скопировано!</span>
@@ -4820,16 +4814,16 @@
             <!-- БЕНТО-КАРТОЧКА 3: ЭКОНОМИКО-ГЕОГРАФИЧЕСКИЕ СЛОИ (5 КОЛОНОК) -->
             <div class="bento-card bento-card-5">
                 <div>
-                    <span class="bento-tag tag-blue">📊 Аналитика ВРП и демографии</span>
+                    <span class="bento-tag tag-blue">📊 Учебная модель</span>
                     <h3 class="bento-title">Choropleth-картографирование</h3>
                     <p class="bento-text">
-                        Градиентное картографирование ВРП, демографии и морехозяйственной активности. Стартовая база ЮФО с поддержкой макроэкономических показателей любого региона мира.
+                        Демонстрация связи площади и урбанизации с условным индексом. Значение ниже не является официальной экономической статистикой.
                     </p>
                 </div>
 
                 <div class="bento-mockup-wrap grp-cruncher-wrap">
                     <div class="grp-cruncher-header">
-                        <span class="cruncher-title">⚡ Live Data Cruncher: Расчёт ВРП</span>
+                        <span class="cruncher-title">⚡ Учебная модель: условный индекс</span>
                         <span class="grp-calc-badge tag-blue" id="grpClusterTag">Индустриально-логистический узел</span>
                     </div>
 
@@ -4852,9 +4846,9 @@
                     </div>
 
                     <div class="grp-result-bar">
-                        <div class="grp-result-label">Расчётный ВРП территории:</div>
+                        <div class="grp-result-label">Условный индекс (демонстрационный пример):</div>
                         <div class="grp-result-value">
-                            <span id="grpResultNum">148.6</span> <small>млрд ₽</small>
+                            <span id="grpResultNum">—</span> <small>условных единиц</small>
                         </div>
                     </div>
 
@@ -4875,28 +4869,28 @@
                         <span>LMS ЮФУ: Управление группами и синхронный пуск тестов</span>
                     </div>
                     <span class="bento-tag tag-slate">👨‍🏫 Преподавательский портал</span>
-                    <h3 class="bento-title">Учебные группы, синхронный запуск тестов и ведомости ГЭК</h3>
+                    <h3 class="bento-title">Учебные группы и синхронные тренировки</h3>
                     <p class="bento-text">
-                        Централизованный веб-кабинет педагога с персистентным управлением учебными группами («ИНоЗ-51», «Эконом-31»), абсолютным синхронным таймером запуска тестирования, защитой от списывания и мгновенным экспортом в CSV для ГЭК.
+                        Кабинет преподавателя управляет группами и запускает синхронные тренировки. Клиентские баллы пока не являются аттестационными оценками. Таблица ниже — условный пример интерфейса.
                     </p>
                 </div>
 
                 <div class="bento-mockup-wrap">
                     <div class="teacher-table-mock">
                         <div class="mock-table-row">
-                            <strong>Литвинов Е. К. (ИНоЗ ЮФУ, 5 курс ВКР)</strong>
-                            <span style="color:#059669; font-weight:700;">15 / 15 (Отлично)</span>
-                            <span class="mock-status-pill" style="font-size:10px;">0 нарушений</span>
+                            <strong>Условный студент А</strong>
+                            <span style="color:#059669; font-weight:700;">Тренировочная попытка</span>
+                            <span class="mock-status-pill" style="font-size:10px;">Демо</span>
                         </div>
                         <div class="mock-table-row">
-                            <strong>Иванов И. И. (ИНоЗ ЮФУ, 4 курс)</strong>
-                            <span style="color:#059669; font-weight:700;">15 / 15 (Отлично)</span>
-                            <span class="mock-status-pill" style="font-size:10px;">0 нарушений</span>
+                            <strong>Условный студент Б</strong>
+                            <span style="color:#059669; font-weight:700;">Тренировочная попытка</span>
+                            <span class="mock-status-pill" style="font-size:10px;">Демо</span>
                         </div>
                         <div class="mock-table-row">
-                            <strong>Петров А. С. (Экономфак, 3 курс)</strong>
-                            <span style="color:#2563EB; font-weight:700;">14 / 15 (Хорошо)</span>
-                            <span class="mock-status-pill" style="font-size:10px;">0 нарушений</span>
+                            <strong>Условный студент В</strong>
+                            <span style="color:#2563EB; font-weight:700;">Тренировочная попытка</span>
+                            <span class="mock-status-pill" style="font-size:10px;">Демо</span>
                         </div>
                     </div>
 
@@ -4905,8 +4899,8 @@
                             <span>👥 Кабинет преподавателя (LMS)</span>
                             <span class="btn-sparkle">→</span>
                         </button>
-                        <button type="button" class="btn btn-secondary btn-sm" onclick="generateGecDemoReport()" id="btnGenerateGecReport" title="Открыть ведомость аттестации и выгрузить официальный CSV-отчет">
-                            <span>📄 Демо-отчет ГЭК</span>
+                        <button type="button" class="btn btn-secondary btn-sm" onclick="generateGecDemoReport()" id="btnGenerateGecReport" title="Открыть условный пример отчёта">
+                            <span>📄 Учебный пример отчёта</span>
                             <span class="btn-sparkle">✨</span>
                         </button>
                     </div>
@@ -5212,7 +5206,7 @@
                     <span class="light green" onclick="restartGisDiagnostics()" title="Перезапустить"></span>
                 </div>
                 <div class="terminal-title">
-                    <span>📟 GeoAtlas GIS Diagnostic Terminal [v2.4.1-prod]</span>
+                    <span>📟 GeoAtlas — учебный пример диагностического журнала</span>
                 </div>
                 <div class="terminal-actions">
                     <button type="button" class="term-btn" onclick="restartGisDiagnostics()" title="Перезапустить тесты">🔄 Тест</button>
@@ -5228,7 +5222,7 @@
                 </div>
             </div>
             <div class="terminal-footer">
-                <span class="term-status-pill">● Все 3 сервиса работают в штатном режиме (100% Health)</span>
+                <span class="term-status-pill">Учебный пример диагностического журнала; статус серверов не измеряется</span>
                 <span class="term-meta">FastAPI • GeoPandas • Leaflet CDN • EPSG:4326/6933</span>
             </div>
         </div>
@@ -5239,9 +5233,9 @@
         <div class="gec-report-window">
             <div class="gec-report-header">
                 <div>
-                    <div class="gec-univ-title">🏛️ Южный федеральный университет • Институт наук о Земле</div>
-                    <h3 class="gec-doc-h3">Экзаменационная аттестационная ведомость ГЭК</h3>
-                    <p class="gec-doc-sub">Выпускная квалификационная работа (ВКР). Направление подготовки: Педагогическое образование (География и Экономика)</p>
+                    <div class="gec-univ-title">Учебная модель GeoAtlas • условные данные</div>
+                    <h3 class="gec-doc-h3">Демонстрационный отчёт о тренировочных попытках</h3>
+                    <p class="gec-doc-sub">Не содержит реальных студентов и не подтверждает экзаменационные оценки.</p>
                 </div>
                 <button type="button" onclick="closeGecReportModal()" class="close-card-btn btn-icon" style="color: #94A3B8;" title="Закрыть">&times;</button>
             </div>
@@ -5253,12 +5247,12 @@
                         <span>Региональный атлас GeoAtlas (ЮФО)</span>
                     </div>
                     <div class="gec-meta-item">
-                        <strong>Дата и время аттестации:</strong>
+                        <strong>Дата создания примера:</strong>
                         <span id="gecReportDateText">26 октября 2026 г., 10:00</span>
                     </div>
                     <div class="gec-meta-item">
-                        <strong>Протокол ГЭК:</strong>
-                        <span style="font-family: 'JetBrains Mono', monospace; color: #2563EB; font-weight: 700;">№ ГЭК-2026/04-ИНЗ</span>
+                        <strong>Статус:</strong>
+                        <span style="font-family: 'JetBrains Mono', monospace; color: #2563EB; font-weight: 700;">Условный пример, без проверки ответов</span>
                     </div>
                 </div>
 
@@ -5267,50 +5261,50 @@
                         <thead>
                             <tr>
                                 <th>№</th>
-                                <th>ФИО Студента</th>
+                                <th>Условный участник</th>
                                 <th>Группа / Профиль</th>
                                 <th>Тематический модуль</th>
-                                <th>Оценка ГЭК</th>
-                                <th>Цифровой токен сдачи</th>
-                                <th>Anti-Cheat</th>
+                                <th>Пример баллов</th>
+                                <th>Демонстрационный код</th>
+                                <th>Статус</th>
                             </tr>
                         </thead>
                         <tbody id="gecTableBody">
                             <tr>
                                 <td>1</td>
-                                <td><strong>Литвинов Е. К.</strong></td>
-                                <td>ИНоЗ ЮФУ, 5 курс (ВКР)</td>
+                                <td><strong>Участник А</strong></td>
+                                <td>Условная группа</td>
                                 <td>Пилотный полигон ЮФО + Мировые слои</td>
-                                <td><span class="gec-score-badge">15 / 15 (Отлично)</span></td>
-                                <td><span class="gec-token-code">EXAM-SFEDU-9142-8821</span></td>
-                                <td><span style="color:#059669; font-weight:700;">0 нарушений (100%)</span></td>
+                                <td><span class="gec-score-badge">15 / 15 (условно)</span></td>
+                                <td><span class="gec-token-code">DEMO-A</span></td>
+                                <td>Не проверено</td>
                             </tr>
                             <tr>
                                 <td>2</td>
-                                <td><strong>Иванов И. И.</strong></td>
-                                <td>ИНоЗ ЮФУ, 4 курс</td>
+                                <td><strong>Участник Б</strong></td>
+                                <td>Условная группа</td>
                                 <td>Агломерация Ростова-на-Дону</td>
-                                <td><span class="gec-score-badge">15 / 15 (Отлично)</span></td>
-                                <td><span class="gec-token-code">EXAM-SFEDU-8492-7104</span></td>
-                                <td><span style="color:#059669; font-weight:700;">0 нарушений (100%)</span></td>
+                                <td><span class="gec-score-badge">15 / 15 (условно)</span></td>
+                                <td><span class="gec-token-code">DEMO-B</span></td>
+                                <td>Не проверено</td>
                             </tr>
                             <tr>
                                 <td>3</td>
-                                <td><strong>Петров А. С.</strong></td>
-                                <td>Экономфак, 3 курс</td>
+                                <td><strong>Участник В</strong></td>
+                                <td>Условная группа</td>
                                 <td>Choropleth ВРП и Демография</td>
-                                <td><span class="gec-score-badge" style="background:#EFF6FF; color:#1D4ED8;">14 / 15 (Хорошо)</span></td>
-                                <td><span class="gec-token-code">EXAM-SFEDU-6218-4903</span></td>
-                                <td><span style="color:#059669; font-weight:700;">0 нарушений (100%)</span></td>
+                                <td><span class="gec-score-badge" style="background:#EFF6FF; color:#1D4ED8;">14 / 15 (условно)</span></td>
+                                <td><span class="gec-token-code">DEMO-C</span></td>
+                                <td>Не проверено</td>
                             </tr>
                             <tr>
                                 <td>4</td>
-                                <td><strong>Сидорова М. В.</strong></td>
-                                <td>ИНоЗ ЮФУ, 4 курс</td>
+                                <td><strong>Участник Г</strong></td>
+                                <td>Условная группа</td>
                                 <td>Краснодарский край и Черноморье</td>
-                                <td><span class="gec-score-badge">15 / 15 (Отлично)</span></td>
-                                <td><span class="gec-token-code">EXAM-SFEDU-7331-5029</span></td>
-                                <td><span style="color:#059669; font-weight:700;">0 нарушений (100%)</span></td>
+                                <td><span class="gec-score-badge">15 / 15 (условно)</span></td>
+                                <td><span class="gec-token-code">DEMO-D</span></td>
+                                <td>Не проверено</td>
                             </tr>
                         </tbody>
                     </table>
@@ -5318,11 +5312,11 @@
 
                 <div class="gec-summary-box">
                     <div>
-                        <strong>Итоговая статистика аттестации:</strong>
-                        <span>Всего допущено: 4 • Сдали успешно: 4 (100%) • Средний балл: 4.75</span>
+                        <strong>Учебная модель:</strong>
+                        <span>Четыре условные строки. Баллы не подтверждены серверной проверкой.</span>
                     </div>
                     <div style="font-size: 11px; color: #059669; font-weight: 700;">
-                        🛡️ Подлинность подтверждена цифровой подписью ЮФУ
+                        Данные приведены только для демонстрации интерфейса
                     </div>
                 </div>
             </div>
@@ -5336,7 +5330,7 @@
                         <span>🖨️ Печать</span>
                     </button>
                     <button type="button" onclick="downloadGecReportCsv()" class="btn btn-primary" title="Скачать ведомость в формате CSV">
-                        <span>📥 Скачать CSV (Ведомость ГЭК)</span>
+                        <span>📥 Скачать учебный CSV</span>
                     </button>
                 </div>
             </div>
@@ -5669,7 +5663,7 @@
                     <span class="inspector-sep">•</span>
                     <span class="inspector-metric"><strong>Население:</strong> ${escapeHtml(data.pop)}</span>
                     <span class="inspector-sep">•</span>
-                    <span class="inspector-metric"><strong>ВРП:</strong> ${escapeHtml(data.grp)}</span>
+                    <span class="inspector-metric"><strong>Учебный профиль:</strong> ${escapeHtml(data.grp)}</span>
                 `;
             }
         }
@@ -6626,7 +6620,7 @@
         function generateAndCopyExamToken() {
             const r1 = Math.floor(1000 + Math.random() * 9000);
             const r2 = Math.floor(1000 + Math.random() * 9000);
-            const newToken = `EXAM-SFEDU-${r1}-${r2}`;
+            const newToken = `DEMO-${r1}-${r2}`;
             const tokenEl = document.getElementById('mockTokenValue');
             const iconEl = document.getElementById('tokenActionIcon');
             const pillEl = document.getElementById('tokenCopiedPill');
@@ -6697,15 +6691,10 @@
         let gisLogSequenceIndex = 0;
 
         const gisLogSequence = [
-            { level: 'INFO', msg: 'System check initiated: FastAPI Core Gateway v2.4.1 (Python 3.11.8)... [OK]' },
-            { level: 'SUCCESS', msg: 'GeoPandas Spatial Engine: EPSG:4326 WGS-84 -> EPSG:6933 Albers projection active' },
-            { level: 'INFO', msg: 'TopoJSON/GeoJSON Cache: 55 administrative boundary polygons verified (SHA-256 ok)' },
-            { level: 'SUCCESS', msg: 'CartoDB Positron Tile CDN: latency 18ms, HTTP 200 OK, auth-token validated' },
-            { level: 'INFO', msg: 'Anti-Cheat Service: HMAC-SHA256 student session telemetry stream alive' },
-            { level: 'SUCCESS', msg: 'Choropleth Pipeline: 6 regional macro-indicators calculated in 3.4ms' },
-            { level: 'INFO', msg: 'Leaflet Vector Canvas Renderer: Hardware acceleration GPU context established' },
-            { level: 'SUCCESS', msg: 'ГЭК Protocol Integrity Check: 0 discrepancies detected across active student tokens' },
-            { level: 'INFO', msg: 'Heartbeat ping response from nodes [API: 12ms, Engine: 16ms, CDN: 22ms] - Healthy' }
+            { level: 'INFO', msg: 'Учебный пример: браузер запрашивает данные у FastAPI.' },
+            { level: 'INFO', msg: 'Учебный пример: геометрия и значения связываются по коду ОКТМО.' },
+            { level: 'INFO', msg: 'Учебный пример: Leaflet отображает легенду и атрибуцию источников.' },
+            { level: 'INFO', msg: 'Это демонстрация процесса, а не измерение состояния сервера.' }
         ];
 
         function openGisConsole() {
@@ -6776,14 +6765,8 @@
                     appendGisLogLine(gisLogSequence[gisLogSequenceIndex]);
                     gisLogSequenceIndex++;
                 } else {
-                    const pings = [
-                        { level: 'SUCCESS', msg: `Node heartbeat check: API 200 OK (ping ${(12 + Math.random() * 8).toFixed(1)}ms)` },
-                        { level: 'INFO', msg: `Spatial cache query: region polygon clip buffer cleared (${(2.1 + Math.random()).toFixed(1)}ms)` },
-                        { level: 'SUCCESS', msg: 'Anti-Cheat watch-dog: session tokens checksum verified [VALID]' },
-                        { level: 'INFO', msg: 'Leaflet Tile Worker: CartoDB Positron 256x256 cache hit ratio 98.4%' }
-                    ];
-                    const randPing = pings[Math.floor(Math.random() * pings.length)];
-                    appendGisLogLine(randPing);
+                    clearInterval(gisLogTimer);
+                    gisLogTimer = null;
                 }
             }, 1200);
         }
@@ -6811,11 +6794,11 @@
 
         function downloadGecReportCsv() {
             const rows = [
-                ['№', 'ФИО Студента', 'Группа / Профиль', 'Тематический модуль', 'Оценка ГЭК', 'Цифровой токен сдачи', 'Anti-Cheat статус'],
-                ['1', 'Литвинов Е. К.', 'ИНоЗ ЮФУ, 5 курс (ВКР)', 'Пилотный полигон ЮФО + Мировые слои', '15 / 15 (Отлично)', 'EXAM-SFEDU-9142-8821', '0 нарушений (100%)'],
-                ['2', 'Иванов И. И.', 'ИНоЗ ЮФУ, 4 курс', 'Агломерация Ростова-на-Дону', '15 / 15 (Отлично)', 'EXAM-SFEDU-8492-7104', '0 нарушений (100%)'],
-                ['3', 'Петров А. С.', 'Экономфак, 3 курс', 'Choropleth ВРП и Демография', '14 / 15 (Хорошо)', 'EXAM-SFEDU-6218-4903', '0 нарушений (100%)'],
-                ['4', 'Сидорова М. В.', 'ИНоЗ ЮФУ, 4 курс', 'Краснодарский край и Черноморье', '15 / 15 (Отлично)', 'EXAM-SFEDU-7331-5029', '0 нарушений (100%)']
+                ['№', 'Условный участник', 'Группа', 'Тематический модуль', 'Пример баллов', 'Демонстрационный код', 'Статус'],
+                ['1', 'Участник А', 'Условная группа', 'Региональная карта', '15 / 15 (условно)', 'DEMO-A', 'Не проверено'],
+                ['2', 'Участник Б', 'Условная группа', 'Муниципальная статистика', '15 / 15 (условно)', 'DEMO-B', 'Не проверено'],
+                ['3', 'Участник В', 'Условная группа', 'Географический словарь', '14 / 15 (условно)', 'DEMO-C', 'Не проверено'],
+                ['4', 'Участник Г', 'Условная группа', 'Краснодарский край', '15 / 15 (условно)', 'DEMO-D', 'Не проверено']
             ];
 
             const csvContent = '\uFEFF' + rows.map(e => e.map(cell => `"${cell.replace(/"/g, '""')}"`).join(';')).join('\r\n');
@@ -6824,7 +6807,7 @@
 
             const downloadLink = document.createElement('a');
             downloadLink.href = url;
-            downloadLink.setAttribute('download', 'Vedomost_GEK_SFEDU_GeoAtlas.csv');
+            downloadLink.setAttribute('download', 'GeoAtlas_demo_training.csv');
             document.body.appendChild(downloadLink);
             downloadLink.click();
             document.body.removeChild(downloadLink);
@@ -7818,6 +7801,26 @@
             }
         }
 
+        async function loadPublicOverview() {
+            try {
+                const response = await fetch('/api/stats/overview');
+                if (!response.ok) return;
+                const data = await response.json();
+                for (const [id, key] of [
+                    ['home-maps-count', 'available_maps'],
+                    ['home-passports-count', 'municipal_passports'],
+                    ['home-terms-count', 'dictionary_terms'],
+                ]) {
+                    const element = document.getElementById(id);
+                    if (element && Number.isInteger(data[key]) && data[key] >= 0) {
+                        element.textContent = data[key].toLocaleString('ru-RU');
+                    }
+                }
+            } catch (error) {
+                // Leave unknown counts as dashes when the data source is unavailable.
+            }
+        }
+
         async function loadPassportShowcaseDemo() {
             const titleEl = document.getElementById('ps-title');
             const subEl = document.getElementById('ps-subtitle');
@@ -7925,6 +7928,7 @@
         window.addEventListener('DOMContentLoaded', () => {
             initBranding();
             loadSiteVisitsCounter();
+            loadPublicOverview();
             initHeroMap();
             calcDynamicGrp();
             setupSandboxDropZone();

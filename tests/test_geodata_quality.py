@@ -13,6 +13,9 @@ def test_real_registry_passes_offline():
     assert report["summary"]["total_datasets"] == len(geodata_monitor.DATA_REGISTRY)
     assert report["summary"]["failed"] == 0
     assert report["summary"]["overall_status"] == "pass"
+    assert report["summary"]["not_checked"] == len(geodata_monitor.DATA_REGISTRY)
+    assert all(ds["freshness_status"] == "not_checked" for ds in report["datasets"])
+    assert all(ds["source_availability_status"] == "not_checked" for ds in report["datasets"])
 
     by_id = {d["id"]: d for d in report["datasets"]}
     assert by_id["rostov_passports"]["territory_count"] == 55

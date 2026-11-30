@@ -136,9 +136,9 @@ def _build_tasks_for_region(region: str, difficulty: str = "all") -> List[Dict[s
     # 3. Land cover (ESA WorldCover 10m real shares)
     lc_specs = [
         ("10", "Деревья", "2021", "basic", "zemnoy-pokrov",
-         f"Найдите муниципальное образование с наибольшей долей класса «Деревья» (код 10) по данным ESA WorldCover 10m ({reg_title}, 2021 г., v200)."),
+         f"Найдите муниципальное образование с наибольшей долей класса «Деревья» (код 10) от валидного покрытия по данным ESA WorldCover 10m ({reg_title}, 2021 г., v200)."),
         ("50", "Застроенные территории", "2021", "advanced", "gorod",
-         f"Найдите территорию с наибольшей долей класса «Застроенные территории» (код 50) по данным ESA WorldCover 10m ({reg_title}, 2021 г., v200)."),
+         f"Найдите территорию с наибольшей долей класса «Застроенные территории» (код 50) от валидного покрытия по данным ESA WorldCover 10m ({reg_title}, 2021 г., v200)."),
     ]
     for cid, cname, yr, diff, slug, prompt in lc_specs:
         if difficulty in ("basic", "advanced") and diff != difficulty:

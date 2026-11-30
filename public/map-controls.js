@@ -5,6 +5,10 @@
 
     window.setGeoAtlasMapLegend = function (map, items, { title = 'Легенда карты', action } = {}) {
         let legend = legends.get(map);
+        if (items === null) {
+            if (legend) legend.details.hidden = true;
+            return;
+        }
         if (!legend) {
             const details = L.DomUtil.create('details', 'geoatlas-map-legend');
             const summary = L.DomUtil.create('summary', '', details);
@@ -28,10 +32,11 @@
             if (map.zoomControl) map.zoomControl.addTo(map);
             map.on('resize', resize);
 
-            legend = { summary, list, button };
+            legend = { details, summary, list, button };
             legends.set(map, legend);
         }
 
+        legend.details.hidden = false;
         legend.summary.textContent = title;
         legend.list.replaceChildren(...items.map(({ color, label, symbol }) => {
             const item = L.DomUtil.create('li');

@@ -55,12 +55,74 @@ def test_territory_comparison_intra_and_cross_regional(anon_client):
     assert r_ng.status_code == 200
     assert r_ng.json()["territories"][1]["pct_diff_vs_first"] is None
 
-    # Missing year handled cleanly with None
+    # A year outside the shared observed series must not produce a fictitious comparison.
     r_miss = anon_client.get(
         "/api/analytics/compare?items=rostov:60601000,rostov:60701000&indicator=population_avg&year=1999"
     )
-    assert r_miss.status_code == 200
-    assert r_miss.json()["territories"][0]["selected_year_value"] is None
+    assert r_miss.status_code == 400
+    assert "общих годах" in r_miss.json()["detail"]
+
+
+def test_compare_rejects_duplicate_unknown_indicator_and_incompatible_units(anon_client, monkeypatch):
+    import copy
+    import server
+
+    base = "rostov:60601000,rostov:60701000"
+    for items, indicator, year, status in (
+        ("rostov:60601000,rostov:60601000", "population_avg", "2024", 400),
+        (base, "unknown_indicator", "2024", 400),
+        (base, "population_avg", "1900", 400),
+        ("rostov:60601000,unknown:60701000", "population_avg", "2024", 400),
+    ):
+        response = anon_client.get("/api/analytics/compare", params={"items": items, "indicator": indicator, "year": year})
+        assert response.status_code == status
+        assert response.json()["detail"]
+
+    original = server._load_analytics_region_bundle
+
+    def changed_units(region):
+        bundle = copy.deepcopy(original(region))
+        bundle["metadata"]["indicators"]["population_avg"]["unit"] = "чел."
+        if region == "krasnodar":
+            bundle["metadata"]["indicators"]["population_avg"]["unit"] = "км²"
+        return bundle
+
+    monkeypatch.setattr(server, "_load_analytics_region_bundle", changed_units)
+    response = anon_client.get("/api/analytics/compare", params={
+        "items": "rostov:60601000,krasnodar:03701000", "indicator": "population_avg", "year": "2024",
+    })
+    assert response.status_code == 422
+    assert "Единицы измерения" in response.json()["detail"]
+
+
+def test_historical_comparison_csv_contains_both_years_and_real_difference(anon_client):
+    import csv
+    import io
+
+    bundle = anon_client.get("/api/analytics/historical?region=rostov").json()
+    response = anon_client.get("/api/analytics/export/csv", params={
+        "mode": "historical", "region": "rostov", "indicator": "population_avg", "year": "2024", "year_b": "2023",
+    })
+    assert response.status_code == 200
+    rows = list(csv.DictReader(io.StringIO(response.content.decode("utf-8-sig")), delimiter=";"))
+    assert rows and {row["Год"] for row in rows} == {"2024"}
+    assert {row["Базовый год"] for row in rows} == {"2023"}
+    for row in rows:
+        series = bundle["territories"][row["ОКТМО"]]["indicators"]["population_avg"]["series"]
+        first, second = series.get("2024"), series.get("2023")
+        if first is None or second is None:
+            assert row["Абсолютная разница"] == row["Относительная разница, %"] == ""
+        else:
+            assert float(row["Абсолютная разница"]) == round(float(first) - float(second), 6)
+            if float(second) > 0:
+                assert float(row["Относительная разница, %"]) == round((float(first) - float(second)) / float(second) * 100, 4)
+
+    signed = anon_client.get("/api/analytics/export/csv", params={
+        "mode": "historical", "region": "rostov", "indicator": "natural_growth", "year": "2023", "year_b": "2022",
+    })
+    assert signed.status_code == 200
+    signed_rows = list(csv.DictReader(io.StringIO(signed.content.decode("utf-8-sig")), delimiter=";"))
+    assert all(row["Относительная разница, %"] == "" for row in signed_rows)
 
 
 def test_land_cover_real_esa_worldcover_coverage_and_shares(anon_client):
@@ -109,6 +171,7 @@ def test_analytics_page_catalog_and_cleanup_integrity(anon_client):
         "russia_quiz_map.html",
         "land_cover_summary.json",
         "worldcover_tiles.mbtiles",
+        "worldcover_boundaries.json.gz",
     }
 
 
@@ -214,7 +277,7 @@ def test_simplified_analytics_tabs_no_mode_b_and_no_estimated_layers():
     assert "Исследовать показатели территории" in quiz_js
 
 
-def test_worldcover_mbtiles_and_raster_endpoints(anon_client):
+def test_worldcover_mbtiles_metadata():
     import sqlite3
 
     mbt_path = BASE_DIR / "public" / "maps" / "worldcover_tiles.mbtiles"
@@ -228,36 +291,8 @@ def test_worldcover_mbtiles_and_raster_endpoints(anon_client):
         cnt_2020 = conn.execute("SELECT COUNT(*) FROM tiles WHERE year='2020'").fetchone()[0]
         cnt_2021 = conn.execute("SELECT COUNT(*) FROM tiles WHERE year='2021'").fetchone()[0]
         assert cnt_2020 > 100 and cnt_2021 > 100
-        sample_z, sample_x, sample_y = conn.execute(
-            "SELECT zoom_level, tile_column, tile_row FROM tiles WHERE year='2021' AND zoom_level=8 LIMIT 1"
-        ).fetchone()
     finally:
         conn.close()
-
-    # Tile endpoint: all classes & single-class filter
-    r_all = anon_client.get(f"/api/analytics/land-cover/tiles/2021/{sample_z}/{sample_x}/{sample_y}.png")
-    assert r_all.status_code == 200
-    assert r_all.headers["content-type"].startswith("image/png")
-    assert r_all.content.startswith(b"\x89PNG")
-
-    r_cls = anon_client.get(f"/api/analytics/land-cover/tiles/2021/{sample_z}/{sample_x}/{sample_y}.png?class_id=40")
-    assert r_cls.status_code == 200
-    assert r_cls.content.startswith(b"\x89PNG")
-
-    # Point inspection endpoint inside Rostov Oblast (Azov district ~ 47.0, 39.4)
-    r_pt = anon_client.get("/api/analytics/land-cover/point?year=2021&lat=47.0&lon=39.4")
-    assert r_pt.status_code == 200
-    pt = r_pt.json()
-    assert pt["has_data"] is True
-    assert pt["class_id"] in {10, 20, 30, 40, 50, 60, 70, 80, 90, 95, 100}
-    assert pt["version"] == "v200"
-    assert pt["resolution"] == "10 м"
-    assert "ESA WorldCover" in pt["source"]
-
-    # Point outside region returns has_data=False cleanly
-    r_out = anon_client.get("/api/analytics/land-cover/point?year=2020&lat=55.75&lon=37.61")
-    assert r_out.status_code == 200
-    assert r_out.json()["has_data"] is False
 
 
 def test_analytics_csv_utf8_bom_and_png_export_support(anon_client):

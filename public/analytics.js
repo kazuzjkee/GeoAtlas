@@ -55,7 +55,8 @@
     let lcMode = 'municipal'; // 'municipal' | 'satellite'
     let lcSelectedOktmo = null;
     let lcFetchSeq = 0;
-    let lcPointSeq = 0;
+    let lcPointRequest = null;
+    let lcExportRequest = null;
 
     let cmpBarChart = null;
     let cmpLineChart = null;
@@ -299,6 +300,28 @@
         return { indKey, mode, yrA, yrB };
     }
 
+    function getHistoricalSlice() {
+        const { indKey, mode, yrA, yrB } = getCurrentHistState();
+        const meta = histData.metadata?.indicators?.[indKey] || {};
+        const values = {};
+        const firstValues = {};
+        const secondValues = {};
+        for (const [oktmo, territory] of Object.entries(histData.territories || {})) {
+            const series = territory.indicators?.[indKey]?.series || {};
+            const first = series[String(yrA)] ?? null;
+            const second = mode === 'diff' ? (series[String(yrB)] ?? null) : null;
+            firstValues[oktmo] = first;
+            secondValues[oktmo] = second;
+            values[oktmo] = mode === 'diff' ? (first !== null && second !== null ? first - second : null) : first;
+        }
+        const observed = Object.values(values).filter(value => value !== null);
+        const breaks = mode === 'diff'
+            ? [Math.min(0, ...(observed.length ? observed : [0])) / 2, Math.max(0, ...(observed.length ? observed : [0])) / 2]
+            : quantileBreaks(observed, 5);
+        return { indKey, mode, yrA, yrB, unit: meta.unit || '', name: formatIndicatorName(indKey, meta),
+            source: histData.metadata?.attribution || 'Росстат / БД ПМО', values, firstValues, secondValues, breaks };
+    }
+
     function renderHistoricalMap() {
         if (!histData || !histYears.length) return;
         const { indKey, mode, yrA, yrB } = getCurrentHistState();
@@ -323,19 +346,9 @@
             }
         }
 
-        const vals = {};
-        let missingCount = 0;
-        for (const [ok, t] of Object.entries(histData.territories || {})) {
-            const s = ((t.indicators || {})[indKey] || {}).series || {};
-            const vA = s[String(yrA)];
-            if (mode === 'diff') {
-                const vB = s[String(yrB)];
-                vals[ok] = (vA !== null && vA !== undefined && vB !== null && vB !== undefined) ? (vA - vB) : null;
-            } else {
-                vals[ok] = (vA !== null && vA !== undefined) ? vA : null;
-            }
-            if (vals[ok] === null) missingCount++;
-        }
+        const slice = getHistoricalSlice();
+        const vals = slice.values;
+        const missingCount = Object.values(vals).filter(value => value === null).length;
 
         const badgesEl = document.getElementById('hist-status-badges');
         if (badgesEl) {
@@ -348,10 +361,7 @@
             `;
         }
 
-        const numList = Object.values(vals).filter(v => v !== null);
-        const breaks = mode === 'diff'
-            ? [Math.min(0, ...(numList.length ? numList : [0])) / 2, Math.max(0, ...(numList.length ? numList : [0])) / 2]
-            : quantileBreaks(numList, 5);
+        const breaks = slice.breaks;
 
         if (!histMap) {
             histMap = L.map('hist-map', { attributionControl: true });
@@ -456,6 +466,48 @@
     }
 
     // ==================== 2. LAND COVER (MUNICIPAL + SATELLITE RASTER) ====================
+
+    function landCoverSelection() {
+        return {
+            region: lcData.region,
+            year: document.getElementById('lc-year').value,
+            classId: document.getElementById('lc-class').value || (lcMode === 'satellite' ? 'all' : '40'),
+        };
+    }
+
+    function worldCoverTiles({ region, year, classId }) {
+        const query = classId === 'all' ? '' : `?class_id=${encodeURIComponent(classId)}`;
+        return `/api/analytics/land-cover/tiles/${encodeURIComponent(region)}/${encodeURIComponent(year)}/{z}/{x}/{y}.png${query}`;
+    }
+
+    function worldCoverLegend(classId) {
+        return ESA_OFFICIAL_CLASSES
+            .filter(c => classId === 'all' || classId === c.code)
+            .map(c => ({ color: c.color, label: `${c.code} — ${c.name}` }));
+    }
+
+    function clearPointInspection() {
+        lcPointRequest?.abort();
+        lcPointRequest = null;
+        document.getElementById('lc-pt-title').textContent = 'Выберите точку на карте';
+        document.getElementById('lc-pt-meta').textContent = 'Нажмите на карту, чтобы узнать класс по пикселю веб-слоя выбранного региона.';
+        document.getElementById('lc-pt-actions').replaceChildren();
+    }
+
+    function clearLandCoverLayers() {
+        if (lcGeoLayer) lcMap.removeLayer(lcGeoLayer);
+        if (lcRasterLayer) lcMap.removeLayer(lcRasterLayer);
+        lcGeoLayer = lcRasterLayer = null;
+        clearPointInspection();
+        lcExportRequest?.abort();
+        setWorldCoverExportStatus('');
+    }
+
+    function setLandCoverExportEnabled(enabled) {
+        document.getElementById('lc-export-csv-btn').disabled = !enabled;
+        document.getElementById('lc-export-png-btn').disabled = !enabled;
+    }
+
     window.switchLandCoverMode = function (mode) {
         lcMode = mode === 'satellite' ? 'satellite' : 'municipal';
         const isSat = lcMode === 'satellite';
@@ -473,11 +525,6 @@
 
         populateLandCoverClassSelect();
         renderLandCoverView();
-        if (!isSat && lcSelectedOktmo && lcData && (lcData.territories || {})[lcSelectedOktmo]) {
-            const yr = document.getElementById('lc-year')?.value || '2021';
-            const cid = document.getElementById('lc-class')?.value || '40';
-            selectLandCoverTerritory(lcSelectedOktmo, yr, cid === 'all' ? '40' : cid);
-        }
     };
 
     function populateLandCoverClassSelect() {
@@ -500,17 +547,36 @@
         const rk = document.getElementById('lc-region')?.value || 'rostov';
         const warnEl = document.getElementById('lc-warning');
 
-        if (!lcRegionCache[rk]) {
-            const res = await fetch(`/api/analytics/land-cover?region=${encodeURIComponent(rk)}`);
-            if (!res.ok) {
-                if (warnEl) warnEl.textContent = 'Набор данных ESA WorldCover 10m пока недоступен на сервере.';
-                return;
+        lcData = null;
+        lcSelectedOktmo = null;
+        clearLandCoverLayers();
+        setLandCoverExportEnabled(false);
+        if (lcMap) setGeoAtlasMapLegend(lcMap, null);
+        document.getElementById('lc-status-badges').replaceChildren();
+        document.getElementById('lc-source-box').replaceChildren();
+        document.getElementById('lc-geom-warning').style.display = 'none';
+        document.getElementById('lc-sel-title').textContent = 'Выберите муниципалитет на карте';
+        document.getElementById('lc-sel-meta').replaceChildren();
+        document.getElementById('lc-sel-classes').replaceChildren();
+        if (lcChart) {
+            lcChart.destroy();
+            lcChart = null;
+        }
+
+        warnEl.textContent = 'Загрузка данных выбранного региона…';
+        try {
+            if (!lcRegionCache[rk]) {
+                const res = await fetch(`/api/analytics/land-cover?region=${encodeURIComponent(rk)}`);
+                if (!res.ok) throw new Error();
+                lcRegionCache[rk] = await res.json();
             }
-            lcRegionCache[rk] = await res.json();
+        } catch {
+            if (seq === lcFetchSeq) warnEl.textContent = 'Набор данных ESA WorldCover для выбранного региона недоступен.';
+            return;
         }
         if (seq !== lcFetchSeq) return;
         lcData = lcRegionCache[rk];
-        lcSelectedOktmo = null;
+        setLandCoverExportEnabled(true);
 
         const meta = lcData.metadata || {};
         if (warnEl) warnEl.textContent = meta.methodology_warning || '';
@@ -518,7 +584,7 @@
         if (srcEl) {
             srcEl.innerHTML = [
                 `<div><strong>Источник:</strong> ${escapeHtml(meta.attribution || 'ESA WorldCover 10m')}</div>`,
-                `<div><strong>Лицензия:</strong> ${escapeHtml(meta.license || 'CC BY 4.0')} · <strong>Разрешение:</strong> 10 м</div>`,
+                `<div><strong>Лицензия:</strong> ${escapeHtml(meta.license || 'CC BY 4.0')} · <strong>Шаг исходного продукта:</strong> ${lcData.raster.source_resolution_m} м</div>`,
                 `<div><strong>Проекция площадей:</strong> ${escapeHtml(meta.crs_area || 'Albers Equal-Area')}</div>`,
             ].join('');
         }
@@ -535,7 +601,7 @@
         }
 
         populateLandCoverClassSelect();
-        renderLandCoverView();
+        renderLandCoverView(true);
     }
     window.loadLandCoverRegion = loadLandCoverRegion;
 
@@ -567,24 +633,24 @@
         }
     }
 
-    function renderLandCoverView() {
+    function renderLandCoverView(fitRegion = false) {
         if (!lcData) return;
         ensureLcMap();
-        if (lcGeoLayer) { lcMap.removeLayer(lcGeoLayer); lcGeoLayer = null; }
-        if (lcRasterLayer) { lcMap.removeLayer(lcRasterLayer); lcRasterLayer = null; }
+        clearLandCoverLayers();
 
-        const yr = document.getElementById('lc-year')?.value || '2021';
-        const cid = document.getElementById('lc-class')?.value || (lcMode === 'satellite' ? 'all' : '40');
+        const selection = landCoverSelection();
+        const { year: yr, classId: cid } = selection;
         const verTag = yr === '2020' ? 'ESA WorldCover 2020 v100' : 'ESA WorldCover 2021 v200';
         const badgesEl = document.getElementById('lc-status-badges');
 
         if (lcMode === 'satellite') {
-            const clsQuery = cid && cid !== 'all' ? `?class_id=${encodeURIComponent(cid)}` : '';
             const opacityPct = Number(document.getElementById('lc-opacity')?.value || 80);
-            lcRasterLayer = L.tileLayer(`/api/analytics/land-cover/tiles/${encodeURIComponent(yr)}/{z}/{x}/{y}.png${clsQuery}`, {
-                minZoom: 6,
-                maxNativeZoom: 11,
+            lcRasterLayer = L.tileLayer(worldCoverTiles(selection), {
+                minNativeZoom: lcData.raster.min_native_zoom,
+                maxNativeZoom: lcData.raster.max_native_zoom,
                 maxZoom: 15,
+                tileSize: lcData.raster.tile_size_px,
+                className: 'worldcover-tile-layer',
                 opacity: opacityPct / 100,
                 attribution: WORLDCOVER_ATTR,
             }).addTo(lcMap);
@@ -617,14 +683,17 @@
 
             const clsInfo = ESA_OFFICIAL_CLASSES.find(c => c.code === cid);
             if (badgesEl) {
+                const raster = lcData.raster;
+                const pixelSizes = raster.native_pixel_size_m.map(value => fmtNum(value)).join('–');
                 badgesEl.innerHTML = `
                     <span class="badge-chip primary">${verTag}</span>
                     <span class="badge-chip">${clsInfo ? `${clsInfo.code} — ${escapeHtml(clsInfo.name)}` : 'Все 11 классов WorldCover'}</span>
-                    <span class="badge-chip">Разрешение: 10 м · CC BY 4.0</span>
+                    <span class="badge-chip">Исходный продукт: ${raster.source_resolution_m} м</span>
+                    <span class="badge-chip">Веб-слой: до z=${raster.max_native_zoom}, ≈ ${pixelSizes} м/пикс. при этом масштабе</span>
+                    <span class="badge-chip">Точка: пиксель веб-слоя z=${raster.point_sample_zoom}</span>
                 `;
             }
-            const items = clsInfo ? [clsInfo] : ESA_OFFICIAL_CLASSES;
-            setGeoAtlasMapLegend(lcMap, items.map(c => ({ color: c.color, label: `${c.code} — ${c.name}` })));
+            setGeoAtlasMapLegend(lcMap, worldCoverLegend(cid));
         } else {
             const effCid = cid === 'all' ? '40' : cid;
             const clsInfo = ESA_OFFICIAL_CLASSES.find(c => c.code === effCid) || { code: effCid, name: effCid };
@@ -663,7 +732,7 @@
                     }
                     const clsObj = ((((lcData.territories || {})[ok] || {}).years || {})[yr] || {}).classes?.[effCid];
                     const areaTxt = clsObj ? ` · ${fmtNum(clsObj.area_km2, 'км²')}` : '';
-                    layer.bindTooltip(`<strong>${escapeHtml(feat.properties.name)}</strong><br>${escapeHtml(clsInfo.name)}: ${fmtNum(vals[ok], '%')}${areaTxt}`, { sticky: true });
+                    layer.bindTooltip(`<strong>${escapeHtml(feat.properties.name)}</strong><br>${escapeHtml(clsInfo.name)}, доля валидного покрытия: ${fmtNum(vals[ok], '%')}${areaTxt}`, { sticky: true });
                     layer.on('click', () => {
                         lcSelectedOktmo = ok;
                         selectLandCoverTerritory(ok, yr, effCid);
@@ -674,49 +743,55 @@
             if (badgesEl) {
                 badgesEl.innerHTML = `
                     <span class="badge-chip primary">${verTag}</span>
-                    <span class="badge-chip">${escapeHtml(clsInfo.name)} (доля в площади МО)</span>
+                    <span class="badge-chip">${escapeHtml(clsInfo.name)} (доля валидного покрытия)</span>
                     <span class="badge-chip">Albers Equal-Area · NoData учтён отдельно</span>
                 `;
             }
             const items = [...quantileLegend(breaks, '%'), NO_DATA];
             if (gjFeatures.some(f => f.properties.geometryError || !f.properties.oktmo)) items.push(GEOMETRY_ERROR);
             setGeoAtlasMapLegend(lcMap, items);
+            if (lcSelectedOktmo) selectLandCoverTerritory(lcSelectedOktmo, yr, effCid);
         }
 
-        if (lcData.bounds) lcMap.fitBounds(lcData.bounds);
+        if (fitRegion) lcMap.fitBounds(lcData.bounds);
     }
 
     async function inspectRasterPoint(lat, lon, oktmo = '', munName = '') {
-        const seq = ++lcPointSeq;
-        const yr = document.getElementById('lc-year')?.value || '2021';
+        if (!lcData || !lcRasterLayer) return;
+        clearPointInspection();
+        const { region, year, classId } = landCoverSelection();
+        const controller = lcPointRequest = new AbortController();
+        const query = new URLSearchParams({ region, year, lat, lon });
+        if (classId !== 'all') query.set('class_id', classId);
+
         const titleEl = document.getElementById('lc-pt-title');
         const metaEl = document.getElementById('lc-pt-meta');
         const actEl = document.getElementById('lc-pt-actions');
-        if (titleEl) titleEl.textContent = 'Чтение значения растра...';
-
+        titleEl.textContent = 'Чтение значения растра…';
+        metaEl.replaceChildren();
         try {
-            const res = await fetch(`/api/analytics/land-cover/point?year=${encodeURIComponent(yr)}&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}`);
-            if (!res.ok || seq !== lcPointSeq) return;
+            const res = await fetch(`/api/analytics/land-cover/point?${query}`, { signal: controller.signal });
+            if (!res.ok) throw new Error('Данные недоступны');
             const pt = await res.json();
-            if (titleEl) {
-                titleEl.innerHTML = `<span class="legend-swatch" style="background:${escapeHtml(pt.color)};margin-right:8px;"></span>${escapeHtml(pt.class_name)}${pt.class_id ? ` (код ${pt.class_id})` : ''}`;
-            }
-            if (metaEl) {
-                metaEl.innerHTML = [
-                    munName ? `<div><strong>Муниципалитет:</strong> ${escapeHtml(munName)}</div>` : '',
-                    `<div><strong>Координаты:</strong> ${pt.lat}°, ${pt.lon}°</div>`,
-                    `<div><strong>Продукт:</strong> ${escapeHtml(pt.product)} · <strong>Версия:</strong> ${escapeHtml(pt.version)}</div>`,
-                    `<div><strong>Разрешение:</strong> ${escapeHtml(pt.resolution)} · <strong>Источник:</strong> ${escapeHtml(pt.source)}</div>`,
-                ].join('');
-            }
-            if (actEl) {
-                actEl.innerHTML = oktmo
-                    ? `<button type="button" class="btn btn-sm btn-primary" onclick="openMunStatsFromRaster('${escapeHtml(oktmo)}')">📊 Показать статистику муниципалитета</button>`
-                    : '';
+            if (controller.signal.aborted) return;
+            titleEl.innerHTML = `<span class="legend-swatch" style="background:${escapeHtml(pt.color)};margin-right:8px;"></span>${escapeHtml(pt.class_name)}${pt.class_id ? ` (код ${pt.class_id})` : ''}`;
+            metaEl.innerHTML = [
+                munName ? `<div><strong>Муниципалитет:</strong> ${escapeHtml(munName)}</div>` : '',
+                `<div><strong>Координаты:</strong> ${pt.lat}°, ${pt.lon}°</div>`,
+                `<div><strong>Продукт:</strong> ${escapeHtml(pt.product)} · шаг исходных данных ${fmtNum(pt.source_resolution_m, 'м')}</div>`,
+                `<div><strong>Точечное значение:</strong> пиксель веб-слоя z=${pt.sample_zoom}, ≈ ${fmtNum(pt.sample_resolution_m, 'м/пикс.')} · ${escapeHtml(pt.source)}</div>`,
+            ].join('');
+            if (oktmo) {
+                const button = document.createElement('button');
+                button.className = 'btn btn-sm btn-primary';
+                button.textContent = 'Показать статистику муниципалитета';
+                button.onclick = () => window.openMunStatsFromRaster(oktmo);
+                actEl.replaceChildren(button);
             }
         } catch (err) {
-            if (titleEl) titleEl.textContent = 'Ошибка чтения растрового пикселя';
-            if (metaEl) metaEl.textContent = err.message;
+            if (controller.signal.aborted) return;
+            titleEl.textContent = 'Ошибка чтения растрового пикселя';
+            metaEl.textContent = err.message;
         }
     }
 
@@ -738,8 +813,8 @@
         const listEl = document.getElementById('lc-sel-classes');
         if (titleEl) titleEl.textContent = `${t.name} (${yr} г.)`;
         if (metaEl) {
-            metaEl.innerHTML = `Выбранный класс (<strong>${escapeHtml(selName)}</strong>): <strong>${fmtNum(selCls.share_pct, '%')}</strong> (${fmtNum(selCls.area_km2, 'км²')})<br>`
-                + `Общая площадь: ${fmtNum(t.area_km2, 'км²')} · Валидное покрытие: ${fmtNum(yObj.valid_coverage_pct, '%')} · NoData: ${fmtNum(yObj.nodata_km2 ?? 0, 'км²')}`;
+            metaEl.innerHTML = `Выбранный класс (<strong>${escapeHtml(selName)}</strong>), доля валидного покрытия: <strong>${fmtNum(selCls.share_pct, '%')}</strong> (${fmtNum(selCls.area_km2, 'км²')})<br>`
+                + `Площадь МО: ${fmtNum(t.area_km2, 'км²')} · Валидная площадь: ${fmtNum(yObj.valid_area_km2, 'км²')} (${fmtNum(yObj.valid_coverage_pct, '%')} наблюдаемой площади) · NoData: ${fmtNum(yObj.nodata_km2, 'км²')}`;
         }
 
         const rows = Object.entries(yObj.classes || {})
@@ -751,9 +826,9 @@
             .sort((a, b) => b.share - a.share);
 
         if (listEl) {
-            listEl.innerHTML = rows.slice(0, 6).map(r =>
+            listEl.innerHTML = rows.length ? rows.slice(0, 6).map(r =>
                 `<div style="display:flex;justify-content:space-between;gap:8px;padding:2px 0;"><span><span class="legend-swatch" style="background:${escapeHtml(r.color)};margin-right:6px;"></span>${escapeHtml(r.name)}</span><strong>${fmtNum(r.share, '%')} (${fmtNum(r.area, 'км²')})</strong></div>`
-            ).join('');
+            ).join('') : (yObj.valid_area_km2 > 0 ? 'Классы с долей более 0,1% не обнаружены.' : 'Нет валидного покрытия для расчёта долей.');
         }
 
         const ctx = document.getElementById('lc-chart');
@@ -915,13 +990,13 @@
         let url = `/api/analytics/export/csv?mode=${encodeURIComponent(mode)}`;
         if (mode === 'historical') {
             const rk = document.getElementById('hist-region')?.value || 'rostov';
-            const { indKey, yrA } = getCurrentHistState();
+            const { indKey, mode: histMode, yrA, yrB } = getHistoricalSlice();
             url += `&region=${encodeURIComponent(rk)}&indicator=${encodeURIComponent(indKey)}&year=${encodeURIComponent(yrA)}`;
+            if (histMode === 'diff') url += `&year_b=${encodeURIComponent(yrB)}`;
         } else if (mode === 'land_cover') {
             const rk = document.getElementById('lc-region')?.value || 'rostov';
             const yr = document.getElementById('lc-year')?.value || '2021';
-            const cidRaw = document.getElementById('lc-class')?.value || '40';
-            const cid = cidRaw === 'all' ? '40' : cidRaw;
+            const cid = document.getElementById('lc-class')?.value || '40';
             url += `&region=${encodeURIComponent(rk)}&year=${encodeURIComponent(yr)}&class_id=${encodeURIComponent(cid)}`;
         } else if (mode === 'compare') {
             const t1 = document.getElementById('cmp-t1')?.value;
@@ -936,13 +1011,17 @@
     };
 
     function projectRingPoints(ring, bounds, boxW, boxH, padX, padY) {
-        const minLon = bounds[0][1], minLat = bounds[0][0], maxLon = bounds[1][1], maxLat = bounds[1][0];
-        const lonSpan = Math.max(1e-6, maxLon - minLon);
-        const latSpan = Math.max(1e-6, maxLat - minLat);
-        return ring.map(([lon, lat]) => [
-            padX + ((lon - minLon) / lonSpan) * boxW,
-            padY + ((maxLat - lat) / latSpan) * boxH,
-        ]);
+        const southwest = L.CRS.EPSG3857.project(L.latLng(bounds[0]));
+        const northeast = L.CRS.EPSG3857.project(L.latLng(bounds[1]));
+        const spanX = Math.max(1, northeast.x - southwest.x);
+        const spanY = Math.max(1, northeast.y - southwest.y);
+        const scale = Math.min(boxW / spanX, boxH / spanY);
+        const offsetX = padX + (boxW - spanX * scale) / 2;
+        const offsetY = padY + (boxH - spanY * scale) / 2;
+        return ring.map(([lon, lat]) => {
+            const point = L.CRS.EPSG3857.project(L.latLng(lat, lon));
+            return [offsetX + (point.x - southwest.x) * scale, offsetY + (northeast.y - point.y) * scale];
+        });
     }
 
     function drawPolygonGeo(ctx, geom, bounds, boxW, boxH, padX, padY) {
@@ -958,10 +1037,155 @@
         }
     }
 
+
+    function setWorldCoverExportStatus(message) {
+        const element = document.getElementById('lc-export-status');
+        element.textContent = message;
+        element.hidden = !message;
+    }
+
+    async function downloadAnalyticsPng(canvas, filename, signal) {
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+        if (signal?.aborted) return;
+        if (!blob) throw new Error('Не удалось сформировать PNG');
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(blob);
+        link.download = filename;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 2000);
+    }
+
+    function worldCoverExportView(bounds, width, height, raster) {
+        const project = zoom => bounds.map(point => L.CRS.EPSG3857.latLngToPoint(L.latLng(point), zoom));
+        const [sw0, ne0] = project(0);
+        const fitZoom = Math.ceil(Math.log2(Math.min(width / (ne0.x - sw0.x), height / (sw0.y - ne0.y))));
+        const zoom = Math.max(raster.min_native_zoom, Math.min(raster.max_native_zoom, fitZoom));
+        const [sw, ne] = project(zoom);
+        const size = L.point(ne.x - sw.x, sw.y - ne.y);
+        const scale = Math.min(width / size.x, height / size.y);
+        return { zoom, start: L.point(sw.x, ne.y), end: L.point(ne.x, sw.y), size, scale };
+    }
+
+    async function drawWorldCoverTiles(ctx, selection, view, raster, frame, signal) {
+        const { zoom, start, end, size, scale } = view;
+        const { x, y, width, height } = frame;
+        const tileSize = raster.tile_size_px;
+        const tileUrl = worldCoverTiles(selection);
+        const marginX = x + (width - size.x * scale) / 2;
+        const marginY = y + (height - size.y * scale) / 2;
+        const tiles = [];
+
+        // Keep tile colors discrete and clip edge tiles to the export extent.
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(marginX, marginY, size.x * scale, size.y * scale);
+        ctx.clip();
+        ctx.imageSmoothingEnabled = false;
+        try {
+            for (let tx = Math.floor(start.x / tileSize); tx < Math.ceil(end.x / tileSize); tx++) {
+                for (let ty = Math.floor(start.y / tileSize); ty < Math.ceil(end.y / tileSize); ty++) {
+                    const url = L.Util.template(tileUrl, { z: zoom, x: tx, y: ty });
+                    tiles.push(fetch(url, { signal }).then(async res => {
+                        if (!res.ok) throw new Error('Тайлы WorldCover недоступны');
+                        const image = await createImageBitmap(await res.blob());
+                        try {
+                            if (signal.aborted) return;
+                            const left = Math.round(marginX + (tx * tileSize - start.x) * scale);
+                            const top = Math.round(marginY + (ty * tileSize - start.y) * scale);
+                            const right = Math.round(marginX + ((tx + 1) * tileSize - start.x) * scale);
+                            const bottom = Math.round(marginY + ((ty + 1) * tileSize - start.y) * scale);
+                            ctx.drawImage(image, left, top, right - left, bottom - top);
+                        } finally {
+                            image.close();
+                        }
+                    }));
+                }
+            }
+            await Promise.all(tiles);
+        } finally {
+            ctx.restore();
+        }
+    }
+
+    async function exportWorldCoverPng() {
+        const data = lcData;
+        const selection = landCoverSelection();
+        const { region, year, classId } = selection;
+        const raster = data.raster;
+        const items = worldCoverLegend(classId);
+        const version = year === '2020' ? 'v100' : 'v200';
+        lcExportRequest?.abort();
+        const controller = lcExportRequest = new AbortController();
+        const { signal } = controller;
+        setWorldCoverExportStatus('Подготовка растрового PNG…');
+
+        try {
+            const canvas = document.createElement('canvas');
+            canvas.width = 1200;
+            canvas.height = 842;
+            const ctx = canvas.getContext('2d');
+            const frame = { x: 28, y: 100, width: 1144, height: 590 };
+            const view = worldCoverExportView(data.bounds, frame.width, frame.height, raster);
+            const meters = raster.native_pixel_size_m
+                .map(value => fmtNum(Math.round(value * 2 ** (raster.max_native_zoom - view.zoom))))
+                .join('–');
+
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.clearRect(frame.x, frame.y, frame.width, frame.height);
+            const opacity = Number(document.getElementById('lc-opacity')?.value || 80) / 100;
+            ctx.globalAlpha = opacity;
+            await drawWorldCoverTiles(ctx, selection, view, raster, frame, signal);
+            ctx.globalAlpha = 1;
+            if (signal.aborted) return;
+            ctx.strokeStyle = '#334155';
+            ctx.lineWidth = 1;
+            for (const feature of data.features || []) {
+                drawPolygonGeo(ctx, feature.geojson, data.bounds, frame.width, frame.height, frame.x, frame.y);
+                ctx.stroke();
+            }
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.strokeRect(frame.x, frame.y, frame.width, frame.height);
+
+            ctx.fillStyle = '#0f172a';
+            ctx.font = 'bold 22px system-ui, sans-serif';
+            ctx.fillText(`GeoAtlas — ${data.region_title} · Земной покров`, 28, 34);
+            ctx.font = '15px system-ui, sans-serif';
+            const classLabel = classId === 'all' ? 'Все 11 классов' : items[0].label;
+            ctx.fillText(`ESA WorldCover ${year} ${version} · ${classLabel}`, 28, 58);
+            ctx.fillText(`Исходный шаг ${raster.source_resolution_m} м · Тайлы для PNG z=${view.zoom}, ≈ ${meters} м/пикс. · Нативный максимум z=${raster.max_native_zoom}`, 28, 80);
+
+            ctx.font = '14px system-ui, sans-serif';
+            items.forEach((item, index) => {
+                const x = 28 + (index % 3) * 381;
+                const y = 718 + Math.floor(index / 3) * 24;
+                ctx.fillStyle = item.color;
+                ctx.fillRect(x, y - 12, 14, 14);
+                ctx.strokeStyle = '#64748b';
+                ctx.strokeRect(x, y - 12, 14, 14);
+                ctx.fillStyle = '#0f172a';
+                ctx.fillText(item.label, x + 22, y);
+            });
+            ctx.fillStyle = '#475569';
+            ctx.fillText('Подложка CARTO не включена: экспорт содержит собственные тайлы и границы МО.', 28, 806);
+            ctx.fillText(`${data.metadata?.attribution || WORLDCOVER_ATTR} · Границы: © OpenStreetMap contributors (ODbL)`, 28, 825);
+
+            await downloadAnalyticsPng(canvas, `geoatlas_worldcover_${region}_${year}_${classId}.png`, signal);
+            if (!signal.aborted) setWorldCoverExportStatus('');
+        } catch (err) {
+            if (signal.aborted) return;
+            controller.abort();
+            setWorldCoverExportStatus(`Ошибка экспорта PNG. ${err.message}`);
+        } finally {
+            if (lcExportRequest === controller) lcExportRequest = null;
+        }
+    }
+
     window.exportAnalyticsMapPng = async function (tabKey) {
         const isHist = tabKey === 'historical';
         const dataObj = isHist ? histData : lcData;
         if (!dataObj || !dataObj.features) return;
+        if (!isHist && lcMode === 'satellite') return exportWorldCoverPng();
 
         const W = 1200, H = 820;
         const canvas = document.createElement('canvas');
@@ -978,58 +1202,30 @@
         let fillLookup = {};
 
         if (isHist) {
-            const { indKey, mode, yrA, yrB } = getCurrentHistState();
-            const indMeta = ((histData.metadata && histData.metadata.indicators) || {})[indKey] || {};
-            const indName = formatIndicatorName(indKey, indMeta);
-            title = `GeoAtlas — ${histData.region_title}: ${indName}`;
+            const slice = getHistoricalSlice();
+            const { mode, yrA, yrB } = slice;
+            title = `GeoAtlas — ${histData.region_title}: ${slice.name}`;
             subtitle = mode === 'diff' ? `Сравнение ${yrA} и ${yrB} гг. · Версия: ${histData.metadata?.dataset_version || 'v20260928'}` : `Срез за ${yrA} г. · Версия: ${histData.metadata?.dataset_version || 'v20260928'}`;
-            attrText = `${histData.metadata?.attribution || 'Росстат / БД ПМО (CC BY 4.0)'} · © OpenStreetMap contributors`;
-
-            const vals = {};
-            for (const [ok, t] of Object.entries(histData.territories || {})) {
-                const s = ((t.indicators || {})[indKey] || {}).series || {};
-                const vA = s[String(yrA)];
-                vals[ok] = mode === 'diff' ? ((vA != null && s[String(yrB)] != null) ? vA - s[String(yrB)] : null) : (vA ?? null);
-            }
-            const breaks = mode === 'diff' ? [-1, 1] : quantileBreaks(Object.values(vals).filter(v => v !== null), 5);
-            for (const [ok, v] of Object.entries(vals)) fillLookup[ok] = pickColor(v, breaks, mode === 'diff');
-            legendItems = mode === 'diff'
-                ? [{ c: DIFF_NEG[3], l: 'Снижение' }, { c: '#e2e8f0', l: 'Без изм.' }, { c: DIFF_POS[3], l: 'Рост' }, { c: '#94a3b8', l: 'Нет данных' }]
-                : (breaks.length ? [
-                    { c: PALETTE[0], l: `≤ ${fmtNum(breaks[0])}` },
-                    { c: PALETTE[1], l: `≤ ${fmtNum(breaks[1])}` },
-                    { c: PALETTE[2], l: `≤ ${fmtNum(breaks[2])}` },
-                    { c: PALETTE[3], l: `≤ ${fmtNum(breaks[3])}` },
-                    { c: PALETTE[4], l: `> ${fmtNum(breaks[3])}` },
-                    { c: '#94a3b8', l: 'Нет данных' },
-                ] : []);
+            attrText = `${slice.source} · © OpenStreetMap contributors`;
+            for (const [ok, value] of Object.entries(slice.values)) fillLookup[ok] = pickColor(value, slice.breaks, mode === 'diff');
+            legendItems = [...historicalLegend(slice.breaks, slice.unit, mode === 'diff'), NO_DATA]
+                .map(item => ({ c: item.color, l: item.label }));
         } else {
             const yr = document.getElementById('lc-year')?.value || '2021';
-            const cidRaw = document.getElementById('lc-class')?.value || '40';
+            const cid = landCoverSelection().classId;
             const ver = yr === '2020' ? '2020 v100' : '2021 v200';
-            const clsInfo = ESA_OFFICIAL_CLASSES.find(c => c.code === cidRaw);
-            title = `GeoAtlas — ${lcData.region_title}: Земной покров (${lcMode === 'satellite' ? 'Растр 10 м' : 'Доля в МО'})`;
-            subtitle = `${clsInfo ? `${clsInfo.code} — ${clsInfo.name}` : 'Все 11 классов WorldCover'} · ESA WorldCover ${ver}`;
+            const clsInfo = ESA_OFFICIAL_CLASSES.find(c => c.code === cid);
+            title = `GeoAtlas — ${lcData.region_title}: Земной покров (доля валидного покрытия)`;
+            subtitle = `${clsInfo ? `${clsInfo.code} — ${clsInfo.name}` : 'Класс 40'} · ESA WorldCover ${ver}`;
             attrText = `© ESA WorldCover project 2020 / 2021 (CC BY 4.0) · © OpenStreetMap contributors`;
 
-            if (lcMode === 'satellite') {
-                legendItems = (clsInfo ? [clsInfo] : ESA_OFFICIAL_CLASSES).slice(0, 8).map(c => ({ c: c.color, l: `${c.code} ${c.name}` }));
-            } else {
-                const effCid = cidRaw === 'all' ? '40' : cidRaw;
-                const vals = {};
-                for (const [ok, t] of Object.entries(lcData.territories || {})) {
-                    vals[ok] = ((((t.years || {})[yr] || {}).classes || {})[effCid] || {}).share_pct ?? null;
-                }
-                const breaks = quantileBreaks(Object.values(vals).filter(v => v !== null), 5);
-                for (const [ok, v] of Object.entries(vals)) fillLookup[ok] = pickColor(v, breaks, false);
-                legendItems = breaks.length ? [
-                    { c: PALETTE[0], l: `≤ ${fmtNum(breaks[0])}%` },
-                    { c: PALETTE[1], l: `≤ ${fmtNum(breaks[1])}%` },
-                    { c: PALETTE[2], l: `≤ ${fmtNum(breaks[2])}%` },
-                    { c: PALETTE[3], l: `≤ ${fmtNum(breaks[3])}%` },
-                    { c: PALETTE[4], l: `> ${fmtNum(breaks[3])}%` },
-                ] : [];
+            const vals = {};
+            for (const [ok, t] of Object.entries(lcData.territories || {})) {
+                vals[ok] = ((((t.years || {})[yr] || {}).classes || {})[cid] || {}).share_pct ?? null;
             }
+            const breaks = quantileBreaks(Object.values(vals).filter(v => v !== null), 5);
+            for (const [ok, v] of Object.entries(vals)) fillLookup[ok] = pickColor(v, breaks, false);
+            legendItems = quantileLegend(breaks, '%').map(({ color, label }) => ({ c: color, l: label }));
         }
 
         // Header
@@ -1049,25 +1245,15 @@
 
         const bounds = dataObj.bounds || [[43.3, 36.6], [50.3, 44.3]];
 
-        // Render municipal thematic layer (or boundary overlay in satellite mode)
+        // Render the municipal thematic layer.
         for (const f of dataObj.features) {
             drawPolygonGeo(ctx, f.geojson, bounds, boxW, boxH, padX, padY);
-            if (!isHist && lcMode === 'satellite') {
-                ctx.fillStyle = 'rgba(226, 232, 240, 0.35)';
-            } else {
-                ctx.fillStyle = fillLookup[f.oktmo] || '#94a3b8';
-            }
+            ctx.fillStyle = fillLookup[f.oktmo] || '#94a3b8';
             ctx.fill('evenodd');
             ctx.strokeStyle = '#334155';
             ctx.lineWidth = 1;
             ctx.stroke();
         }
-
-        // Scale bar (~100 km at region mid-latitude)
-        ctx.fillStyle = '#0F172A';
-        ctx.fillRect(padX + 18, padY + boxH - 28, 110, 4);
-        ctx.font = 'bold 12px Inter, Arial, sans-serif';
-        ctx.fillText('~ 100 км', padX + 18, padY + boxH - 34);
 
         // Legend
         let lx = 28, ly = padY + boxH + 28;
@@ -1088,14 +1274,7 @@
         ctx.font = '11.5px Inter, Arial, sans-serif';
         ctx.fillText(`Источники и лицензии: ${attrText}`, 28, H - 20);
 
-        canvas.toBlob((blob) => {
-            if (!blob) return;
-            const a = document.createElement('a');
-            a.href = URL.createObjectURL(blob);
-            a.download = `geoatlas_${tabKey}_${dataObj.region}.png`;
-            a.click();
-            setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-        }, 'image/png');
+        await downloadAnalyticsPng(canvas, `geoatlas_${tabKey}_${dataObj.region}.png`);
     };
 
     document.addEventListener('DOMContentLoaded', () => {

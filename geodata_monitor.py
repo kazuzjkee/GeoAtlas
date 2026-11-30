@@ -518,12 +518,15 @@ def _validate_land_cover_json(
                     errors.append(f"Отсутствует год {yr} для {rk}:{ok}")
                     continue
                 cov = ydata.get("valid_coverage_pct")
+                valid_area = ydata.get("valid_area_km2")
                 nodata_km2 = ydata.get("nodata_km2")
-                if cov is None or float(cov) <= 0:
-                    errors.append(f"Нулевое или отсутствующее покрытие valid_coverage_pct для {rk}:{ok}/{yr}")
+                if cov is None or not 0 <= float(cov) <= 100 or valid_area is None or float(valid_area) < 0:
+                    errors.append(f"Некорректное валидное покрытие для {rk}:{ok}/{yr}")
                 else:
                     coverage_samples.append(float(cov))
-                    if float(cov) < 95.0:
+                    if float(cov) == 0:
+                        warnings.append(f"Полностью отсутствует валидное покрытие для {rk}:{ok}/{yr}")
+                    elif float(cov) < 95.0:
                         warnings.append(f"Низкое покрытие ({cov}%) для {rk}:{ok}/{yr}")
                 if nodata_km2 is None or float(nodata_km2) < 0:
                     errors.append(f"Некорректный nodata_km2 для {rk}:{ok}/{yr}")
@@ -537,11 +540,18 @@ def _validate_land_cover_json(
                     if cid not in classes_meta:
                         errors.append(f"Неизвестный класс '{cid}' в {rk}:{ok}/{yr}")
                     c_area = float(cobj.get("area_km2", -1))
-                    c_share = float(cobj.get("share_pct", -1))
-                    if c_area < 0 or c_share < 0:
+                    share_value = cobj.get("share_pct")
+                    c_share = float(share_value) if share_value is not None else None
+                    if c_area < 0 or (c_share is not None and c_share < 0):
                         errors.append(f"Отрицательная площадь или доля класса {cid} в {rk}:{ok}/{yr}")
-                    share_sum += c_share
-                if not (98.5 <= share_sum <= 101.5):
+                    if valid_area is not None and float(valid_area) == 0:
+                        if c_area != 0 or c_share is not None:
+                            errors.append(f"При NoData площадь и доля класса {cid} должны быть 0 и null в {rk}:{ok}/{yr}")
+                    elif c_share is None:
+                        errors.append(f"При валидном покрытии отсутствует доля класса {cid} в {rk}:{ok}/{yr}")
+                    else:
+                        share_sum += c_share
+                if valid_area is not None and float(valid_area) > 0 and not (98.5 <= share_sum <= 101.5):
                     errors.append(f"Сумма долей классов {share_sum:.2f}% вне допуска [98.5, 101.5] в {rk}:{ok}/{yr}")
 
     avg_cov = round(sum(coverage_samples) / len(coverage_samples), 2) if coverage_samples else 0.0
@@ -668,8 +678,8 @@ def evaluate_dataset(
 
     # Freshness status (decoupled from check_result & never false 'stale' on network failure)
     remote_info: Dict[str, Any] = {
-        "freshness_status": "fresh" if val_res["check_result"] == "pass" else "attention",
-        "remote_version": entry.get("declared_version"),
+        "freshness_status": "not_checked",
+        "remote_version": None,
         "newer_available": False,
         "note": "Локальная проверка выполнена без обращения к внешним серверам.",
     }
@@ -678,8 +688,10 @@ def evaluate_dataset(
         remote_info = checker(entry.get("declared_version", ""))
         if val_res["check_result"] != "pass" and remote_info["freshness_status"] == "fresh":
             remote_info["freshness_status"] = "attention"
-    elif val_res["check_result"] == "fail":
-        remote_info["freshness_status"] = "attention"
+    source_availability = "available" if check_remote and remote_info["freshness_status"] in ("fresh", "stale") else (
+        "unavailable" if check_remote and remote_info["freshness_status"] == "unknown" else "not_checked"
+    )
+    license_status = "requires_review" if entry["id"] in ("russia_unified_boundaries", "compiled_maps_metadata") else "documented"
 
     return {
         "id": entry["id"],
@@ -707,6 +719,9 @@ def evaluate_dataset(
         "missing_total": val_res["missing_total"],
         "check_result": val_res["check_result"],
         "freshness_status": remote_info["freshness_status"],
+        "source_availability_status": source_availability,
+        "license_status": license_status,
+        "local_version": val_res["actual_version"],
         "newer_available": bool(remote_info.get("newer_available", False)),
         "remote_version": remote_info.get("remote_version"),
         "freshness_note": remote_info.get("note", ""),
@@ -732,6 +747,7 @@ def build_quality_report(
     failed = sum(1 for r in results if r["check_result"] == "fail")
     stale_count = sum(1 for r in results if r["freshness_status"] == "stale")
     unknown_count = sum(1 for r in results if r["freshness_status"] == "unknown")
+    not_checked_count = sum(1 for r in results if r["freshness_status"] == "not_checked")
 
     return {
         "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -743,6 +759,7 @@ def build_quality_report(
             "failed": failed,
             "stale": stale_count,
             "unknown": unknown_count,
+            "not_checked": not_checked_count,
             "overall_status": "fail" if failed > 0 else ("warn" if warned > 0 or stale_count > 0 else "pass"),
         },
         "datasets": results,

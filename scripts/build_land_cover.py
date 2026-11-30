@@ -157,6 +157,17 @@ def _compute_geom_classes(geom_wgs84, year: str, tile_paths: Dict[str, Path]) ->
     return class_km2, round(nodata_m2 / 1_000_000.0, 4)
 
 
+def _class_shares(cls_km2: Dict[int, float], valid_km2: float) -> Dict[str, Dict[str, Any]]:
+    """The percentage denominator is classified area; no coverage means unknown, not zero."""
+    return {
+        str(cid): {
+            "area_km2": round(cls_km2.get(cid, 0.0), 3),
+            "share_pct": round(cls_km2.get(cid, 0.0) / valid_km2 * 100.0, 2) if valid_km2 > 0 else None,
+        }
+        for cid in ESA_CLASSES
+    }
+
+
 def build_land_cover(years: Tuple[str, ...] = ("2020", "2021")) -> Dict[str, Any]:
     regions_out: Dict[str, Any] = {}
     all_tiles_needed: Dict[str, set] = {y: set() for y in years}
@@ -185,11 +196,7 @@ def build_land_cover(years: Tuple[str, ...] = ("2020", "2021")) -> Dict[str, Any
                 valid_km2 = round(sum(cls_km2.values()), 4)
                 total_obs = valid_km2 + nodata_km2
                 coverage_pct = round((valid_km2 / total_obs) * 100.0, 2) if total_obs > 0 else 0.0
-                classes_fmt = {}
-                for cid, meta in ESA_CLASSES.items():
-                    akm = cls_km2.get(cid, 0.0)
-                    share = round((akm / valid_km2) * 100.0, 2) if valid_km2 > 0 else 0.0
-                    classes_fmt[str(cid)] = {"area_km2": round(akm, 3), "share_pct": share}
+                classes_fmt = _class_shares(cls_km2, valid_km2)
                 by_year[y] = {
                     "valid_area_km2": round(valid_km2, 2),
                     "nodata_km2": round(nodata_km2, 3),
@@ -197,26 +204,12 @@ def build_land_cover(years: Tuple[str, ...] = ("2020", "2021")) -> Dict[str, Any
                     "classes": classes_fmt,
                 }
 
-            changes = {}
-            if "2020" in by_year and "2021" in by_year:
-                for cid in ESA_CLASSES:
-                    k = str(cid)
-                    a20 = by_year["2020"]["classes"][k]["area_km2"]
-                    a21 = by_year["2021"]["classes"][k]["area_km2"]
-                    s20 = by_year["2020"]["classes"][k]["share_pct"]
-                    s21 = by_year["2021"]["classes"][k]["share_pct"]
-                    changes[k] = {
-                        "area_diff_km2": round(a21 - a20, 3),
-                        "share_diff_pp": round(s21 - s20, 2),
-                    }
-
             territories_out[ok] = {
                 "oktmo": ok,
                 "name": g["name"],
                 "type": g["type"],
                 "area_km2": g["area_km2"],
                 "years": by_year,
-                "changes_2020_2021": changes,
             }
         regions_out[rk] = {
             "total_territories": len(territories_out),
@@ -235,6 +228,7 @@ def build_land_cover(years: Tuple[str, ...] = ("2020", "2021")) -> Dict[str, Any
             "license": "CC BY 4.0",
             "attribution": "© ESA WorldCover project 2020 / 2021 (CC BY 4.0)",
             "source_url": "https://esa-worldcover.org/en/data-access",
+            "share_denominator": "valid_area_km2",
             "methodology_warning": (
                 "Спутниковая классификация отражает физический земной покров, а не юридические категории земель. "
                 "WorldCover 2020 (v100) и 2021 (v200) построены разными версиями алгоритмов; различия между ними "

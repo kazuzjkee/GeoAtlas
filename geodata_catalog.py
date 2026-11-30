@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any, Dict, List
+import worldcover as worldcover_module
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -32,7 +33,7 @@ def get_geodata_catalog() -> List[Dict[str, Any]]:
     rostov_status = _dataset_status("rostov_passports", BASE_DIR / "public" / "maps" / "rostov_passports.json")
     krasnodar_status = _dataset_status("krasnodar_passports", BASE_DIR / "public" / "maps" / "krasnodar_passports.json")
 
-    return [
+    catalog = [
         {
             "id": "rostov_bdmo_passports",
             "title": "Муниципальные паспорта Ростовской области",
@@ -105,12 +106,36 @@ def get_geodata_catalog() -> List[Dict[str, Any]]:
             "temporal_range": "Актуальный срез",
             "spatial_resolution": "Векторные полигоны",
             "coverage": "Российская Федерация",
-            "license": "GADM / ODbL 1.0",
+            "license": "Условия GADM и ODbL требуют раздельной проверки для производной карты",
             "source_url": "https://gadm.org/",
             "methodology": "Общероссийская карта субъектов (управляется флагом RUSSIA_MAP_ENABLED).",
             "downloaded_at": "2026-11-26",
             "version": "v4.1",
-            "status": "verified",
-            "limitations": "В интерфейсе скрыта по умолчанию флагом RUSSIA_MAP_ENABLED=False до завершения академической доработки.",
+            "status": "present_unverified",
+            "limitations": "В интерфейсе скрыта по умолчанию флагом RUSSIA_MAP_ENABLED=False. Право распространения производной карты требует отдельной проверки условий обоих источников.",
         },
     ]
+    for item in catalog:
+        if item["id"] == "osm_municipal_boundaries":
+            item["status"] = "present_unverified"
+        item["structure_status"] = item["status"]
+        item["source_availability_status"] = "not_checked"
+        item["freshness_status"] = "not_checked"
+        item["license_status"] = "requires_review" if item["id"] == "russia_boundaries" else "documented"
+        item["checked_at"] = None
+        item["boundary_version"] = "osm-local-2026" if item["id"] != "russia_boundaries" else "v4.1 / OSM local 2026 (точное соответствие требует сверки)"
+    worldcover = next(item for item in catalog if item["id"] == "esa_worldcover_10m")
+    worldcover["raster_artifact"] = worldcover_module.TILE_DB.relative_to(BASE_DIR).as_posix()
+    worldcover["raster_status"] = "verified" if worldcover_module.archive_health()["ok"] else "invalid"
+    worldcover["derived_from"] = [
+        "ESA WorldCover 2020 v100 / 2021 v200",
+        "public/maps/land_cover_summary.json — муниципальная агрегация",
+        f"{worldcover_module.TILE_DB.relative_to(BASE_DIR).as_posix()} — передискретизированные веб-тайлы",
+        "public/maps/worldcover_boundaries.json.gz — маска регионов",
+    ]
+    russia = next(item for item in catalog if item["id"] == "russia_boundaries")
+    russia["source_components"] = [
+        {"organization": "GADM", "source_url": "https://gadm.org/", "license_status": "requires_review"},
+        {"organization": "OpenStreetMap contributors", "source_url": "https://www.openstreetmap.org/", "license": "ODbL 1.0"},
+    ]
+    return catalog

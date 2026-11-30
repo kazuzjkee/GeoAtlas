@@ -1773,16 +1773,17 @@ let allResults = [];
                         <div style="font-size: 22px; font-weight: 800; color: ${(s.failed || 0) > 0 ? '#DC2626' : '#D97706'}; margin-top: 4px;">${s.warned || 0} / ${s.failed || 0}</div>
                     </div>
                     <div class="exec-metric-card" style="background: var(--bg-sunken); border: 1px solid var(--border); padding: 14px; border-radius: 10px;">
-                        <div style="font-size: 11px; color: var(--text-light); font-weight: 700;">УСТАРЕВШИЕ / НЕИЗВЕСТНО</div>
-                        <div style="font-size: 22px; font-weight: 800; color: ${(s.stale || 0) > 0 ? '#DC2626' : '#2563EB'}; margin-top: 4px;">${s.stale || 0} / ${s.unknown || 0}</div>
+                        <div style="font-size: 11px; color: var(--text-light); font-weight: 700;">УСТАРЕВШИЕ / НЕ ПРОВЕРЕНО ИЛИ НЕДОСТУПНО</div>
+                        <div style="font-size: 22px; font-weight: 800; color: ${(s.stale || 0) > 0 ? '#DC2626' : '#2563EB'}; margin-top: 4px;">${s.stale || 0} / ${(s.unknown || 0) + (s.not_checked || 0)}</div>
                     </div>
                 `;
             }
 
             tbody.innerHTML = (report.datasets || []).map(ds => {
                 const checkColor = ds.check_result === 'pass' ? '#059669' : (ds.check_result === 'warn' ? '#D97706' : '#DC2626');
-                const freshColors = { fresh: '#059669', attention: '#D97706', stale: '#DC2626', unknown: '#64748B' };
+                const freshColors = { fresh: '#059669', attention: '#D97706', stale: '#DC2626', unknown: '#64748B', not_checked: '#64748B' };
                 const freshColor = freshColors[ds.freshness_status] || '#64748B';
+                const freshnessLabel = { fresh: 'Актуальность подтверждена', stale: 'Обновление доступно', unknown: 'Источник недоступен', not_checked: 'Не проверено', attention: 'Требует внимания' }[ds.freshness_status] || 'Неизвестно';
                 const newerBadge = ds.newer_available ? `<div style="font-size:11px;color:#DC2626;font-weight:700;">Доступна ${escapeHtml(ds.remote_version || '')}</div>` : '';
                 const warnCount = (ds.warnings || []).length + (ds.errors || []).length;
                 return `
@@ -1795,7 +1796,7 @@ let allResults = [];
                         <td>${ds.coverage_pct}%</td>
                         <td>${ds.missing_total}</td>
                         <td><span style="font-weight:700;color:${checkColor};text-transform:uppercase;">${escapeHtml(ds.check_result)}</span></td>
-                        <td><span style="font-weight:700;color:${freshColor};text-transform:uppercase;">${escapeHtml(ds.freshness_status)}</span>${newerBadge}</td>
+                        <td><span style="font-weight:700;color:${freshColor};">${freshnessLabel}</span>${newerBadge}</td>
                         <td><button type="button" class="btn btn-secondary btn-sm" onclick="showDataQualityDetails('${escapeHtml(ds.id)}')">Подробнее</button></td>
                     </tr>
                 `;

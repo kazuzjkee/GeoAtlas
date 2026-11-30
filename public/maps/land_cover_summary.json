@@ -73,7 +73,8 @@
         "group": "moss_lichen",
         "color": "#fae6a0"
       }
-    }
+    },
+    "share_denominator": "valid_area_km2"
   },
   "regions": {
     "rostov": {
@@ -187,52 +188,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 42.927,
-              "share_diff_pp": 1.5
-            },
-            "20": {
-              "area_diff_km2": -0.426,
-              "share_diff_pp": -0.01
-            },
-            "30": {
-              "area_diff_km2": -8.014,
-              "share_diff_pp": -0.29
-            },
-            "40": {
-              "area_diff_km2": -16.874,
-              "share_diff_pp": -0.59
-            },
-            "50": {
-              "area_diff_km2": -1.655,
-              "share_diff_pp": -0.06
-            },
-            "60": {
-              "area_diff_km2": -11.707,
-              "share_diff_pp": -0.41
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.324,
-              "share_diff_pp": 0.01
-            },
-            "90": {
-              "area_diff_km2": -4.575,
-              "share_diff_pp": -0.16
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60704000": {
@@ -342,52 +297,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 0.752,
-              "share_diff_pp": 1.14
-            },
-            "20": {
-              "area_diff_km2": -0.309,
-              "share_diff_pp": -0.47
-            },
-            "30": {
-              "area_diff_km2": 2.128,
-              "share_diff_pp": 3.23
-            },
-            "40": {
-              "area_diff_km2": -2.28,
-              "share_diff_pp": -3.45
-            },
-            "50": {
-              "area_diff_km2": 0.882,
-              "share_diff_pp": 1.34
-            },
-            "60": {
-              "area_diff_km2": -1.155,
-              "share_diff_pp": -1.75
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -0.008,
-              "share_diff_pp": -0.01
-            },
-            "90": {
-              "area_diff_km2": -0.01,
-              "share_diff_pp": -0.01
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -499,52 +408,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 0.472,
-              "share_diff_pp": 0.58
-            },
-            "20": {
-              "area_diff_km2": -0.006,
-              "share_diff_pp": -0.01
-            },
-            "30": {
-              "area_diff_km2": 0.476,
-              "share_diff_pp": 0.59
-            },
-            "40": {
-              "area_diff_km2": -0.948,
-              "share_diff_pp": -1.18
-            },
-            "50": {
-              "area_diff_km2": 1.033,
-              "share_diff_pp": 1.28
-            },
-            "60": {
-              "area_diff_km2": -1.134,
-              "share_diff_pp": -1.41
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.148,
-              "share_diff_pp": 0.19
-            },
-            "90": {
-              "area_diff_km2": -0.04,
-              "share_diff_pp": -0.05
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60602000": {
@@ -654,52 +517,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 30.839,
-              "share_diff_pp": 2.68
-            },
-            "20": {
-              "area_diff_km2": -0.001,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -20.67,
-              "share_diff_pp": -1.79
-            },
-            "40": {
-              "area_diff_km2": -22.659,
-              "share_diff_pp": -1.97
-            },
-            "50": {
-              "area_diff_km2": -0.506,
-              "share_diff_pp": -0.04
-            },
-            "60": {
-              "area_diff_km2": -6.958,
-              "share_diff_pp": -0.6
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 2.14,
-              "share_diff_pp": 0.18
-            },
-            "90": {
-              "area_diff_km2": 17.817,
-              "share_diff_pp": 1.55
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -811,52 +628,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 17.49,
-              "share_diff_pp": 2.01
-            },
-            "20": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -8.993,
-              "share_diff_pp": -1.04
-            },
-            "40": {
-              "area_diff_km2": -5.579,
-              "share_diff_pp": -0.64
-            },
-            "50": {
-              "area_diff_km2": -0.213,
-              "share_diff_pp": -0.03
-            },
-            "60": {
-              "area_diff_km2": -2.812,
-              "share_diff_pp": -0.32
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -0.868,
-              "share_diff_pp": -0.1
-            },
-            "90": {
-              "area_diff_km2": 0.975,
-              "share_diff_pp": 0.11
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60605000": {
@@ -966,52 +737,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 9.175,
-              "share_diff_pp": 0.97
-            },
-            "20": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -27.997,
-              "share_diff_pp": -2.95
-            },
-            "40": {
-              "area_diff_km2": -13.205,
-              "share_diff_pp": -1.39
-            },
-            "50": {
-              "area_diff_km2": 1.659,
-              "share_diff_pp": 0.17
-            },
-            "60": {
-              "area_diff_km2": -8.558,
-              "share_diff_pp": -0.91
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 3.44,
-              "share_diff_pp": 0.36
-            },
-            "90": {
-              "area_diff_km2": 35.486,
-              "share_diff_pp": 3.75
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -1123,52 +848,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": -3.093,
-              "share_diff_pp": -0.87
-            },
-            "20": {
-              "area_diff_km2": -0.001,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -0.765,
-              "share_diff_pp": -0.22
-            },
-            "40": {
-              "area_diff_km2": -1.434,
-              "share_diff_pp": -0.4
-            },
-            "50": {
-              "area_diff_km2": 7.456,
-              "share_diff_pp": 2.1
-            },
-            "60": {
-              "area_diff_km2": -4.288,
-              "share_diff_pp": -1.2
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.387,
-              "share_diff_pp": 0.1
-            },
-            "90": {
-              "area_diff_km2": 1.737,
-              "share_diff_pp": 0.49
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60712000": {
@@ -1278,52 +957,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 1.798,
-              "share_diff_pp": 0.98
-            },
-            "20": {
-              "area_diff_km2": -0.126,
-              "share_diff_pp": -0.07
-            },
-            "30": {
-              "area_diff_km2": 6.558,
-              "share_diff_pp": 3.57
-            },
-            "40": {
-              "area_diff_km2": -3.679,
-              "share_diff_pp": -2.01
-            },
-            "50": {
-              "area_diff_km2": 2.678,
-              "share_diff_pp": 1.46
-            },
-            "60": {
-              "area_diff_km2": -7.103,
-              "share_diff_pp": -3.86
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -0.427,
-              "share_diff_pp": -0.24
-            },
-            "90": {
-              "area_diff_km2": 0.302,
-              "share_diff_pp": 0.17
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -1435,52 +1068,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 38.053,
-              "share_diff_pp": 2.23
-            },
-            "20": {
-              "area_diff_km2": -0.004,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -15.308,
-              "share_diff_pp": -0.9
-            },
-            "40": {
-              "area_diff_km2": -19.674,
-              "share_diff_pp": -1.15
-            },
-            "50": {
-              "area_diff_km2": -0.55,
-              "share_diff_pp": -0.04
-            },
-            "60": {
-              "area_diff_km2": -4.101,
-              "share_diff_pp": -0.24
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -0.067,
-              "share_diff_pp": 0.0
-            },
-            "90": {
-              "area_diff_km2": 1.65,
-              "share_diff_pp": 0.1
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60636000": {
@@ -1590,52 +1177,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 49.788,
-              "share_diff_pp": 2.41
-            },
-            "20": {
-              "area_diff_km2": -0.003,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -15.423,
-              "share_diff_pp": -0.75
-            },
-            "40": {
-              "area_diff_km2": -21.78,
-              "share_diff_pp": -1.05
-            },
-            "50": {
-              "area_diff_km2": -3.5,
-              "share_diff_pp": -0.17
-            },
-            "60": {
-              "area_diff_km2": -7.87,
-              "share_diff_pp": -0.38
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 1.827,
-              "share_diff_pp": 0.09
-            },
-            "90": {
-              "area_diff_km2": -3.039,
-              "share_diff_pp": -0.15
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -1747,52 +1288,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 3.129,
-              "share_diff_pp": 0.07
-            },
-            "20": {
-              "area_diff_km2": -0.017,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -37.559,
-              "share_diff_pp": -0.8
-            },
-            "40": {
-              "area_diff_km2": 43.628,
-              "share_diff_pp": 0.93
-            },
-            "50": {
-              "area_diff_km2": 1.255,
-              "share_diff_pp": 0.02
-            },
-            "60": {
-              "area_diff_km2": -11.671,
-              "share_diff_pp": -0.25
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 1.801,
-              "share_diff_pp": 0.04
-            },
-            "90": {
-              "area_diff_km2": -0.566,
-              "share_diff_pp": -0.02
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60635000": {
@@ -1902,52 +1397,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 14.452,
-              "share_diff_pp": 1.64
-            },
-            "20": {
-              "area_diff_km2": -0.001,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 9.201,
-              "share_diff_pp": 1.05
-            },
-            "40": {
-              "area_diff_km2": -19.919,
-              "share_diff_pp": -2.26
-            },
-            "50": {
-              "area_diff_km2": 2.3,
-              "share_diff_pp": 0.26
-            },
-            "60": {
-              "area_diff_km2": -5.425,
-              "share_diff_pp": -0.61
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.386,
-              "share_diff_pp": 0.04
-            },
-            "90": {
-              "area_diff_km2": -0.993,
-              "share_diff_pp": -0.12
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -2059,52 +1508,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 4.077,
-              "share_diff_pp": 0.11
-            },
-            "20": {
-              "area_diff_km2": -0.007,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -46.697,
-              "share_diff_pp": -1.24
-            },
-            "40": {
-              "area_diff_km2": 51.712,
-              "share_diff_pp": 1.37
-            },
-            "50": {
-              "area_diff_km2": 2.506,
-              "share_diff_pp": 0.06
-            },
-            "60": {
-              "area_diff_km2": -13.644,
-              "share_diff_pp": -0.37
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 1.726,
-              "share_diff_pp": 0.04
-            },
-            "90": {
-              "area_diff_km2": 0.326,
-              "share_diff_pp": 0.01
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60644000": {
@@ -2214,52 +1617,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 27.343,
-              "share_diff_pp": 1.46
-            },
-            "20": {
-              "area_diff_km2": -0.004,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 30.826,
-              "share_diff_pp": 1.65
-            },
-            "40": {
-              "area_diff_km2": -53.892,
-              "share_diff_pp": -2.87
-            },
-            "50": {
-              "area_diff_km2": 0.913,
-              "share_diff_pp": 0.05
-            },
-            "60": {
-              "area_diff_km2": -9.389,
-              "share_diff_pp": -0.5
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 2.368,
-              "share_diff_pp": 0.13
-            },
-            "90": {
-              "area_diff_km2": 1.836,
-              "share_diff_pp": 0.09
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -2371,52 +1728,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 32.554,
-              "share_diff_pp": 2.11
-            },
-            "20": {
-              "area_diff_km2": -0.058,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -2.747,
-              "share_diff_pp": -0.18
-            },
-            "40": {
-              "area_diff_km2": -24.375,
-              "share_diff_pp": -1.58
-            },
-            "50": {
-              "area_diff_km2": -1.075,
-              "share_diff_pp": -0.07
-            },
-            "60": {
-              "area_diff_km2": -4.293,
-              "share_diff_pp": -0.28
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.758,
-              "share_diff_pp": 0.05
-            },
-            "90": {
-              "area_diff_km2": -0.764,
-              "share_diff_pp": -0.05
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60737000": {
@@ -2526,52 +1837,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": -0.049,
-              "share_diff_pp": -0.06
-            },
-            "20": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -0.789,
-              "share_diff_pp": -0.93
-            },
-            "40": {
-              "area_diff_km2": 0.29,
-              "share_diff_pp": 0.35
-            },
-            "50": {
-              "area_diff_km2": 1.66,
-              "share_diff_pp": 1.96
-            },
-            "60": {
-              "area_diff_km2": -0.973,
-              "share_diff_pp": -1.15
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -0.008,
-              "share_diff_pp": -0.01
-            },
-            "90": {
-              "area_diff_km2": -0.131,
-              "share_diff_pp": -0.15
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -2683,52 +1948,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 27.695,
-              "share_diff_pp": 1.04
-            },
-            "20": {
-              "area_diff_km2": -0.035,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -12.473,
-              "share_diff_pp": -0.47
-            },
-            "40": {
-              "area_diff_km2": 14.271,
-              "share_diff_pp": 0.54
-            },
-            "50": {
-              "area_diff_km2": 3.338,
-              "share_diff_pp": 0.12
-            },
-            "60": {
-              "area_diff_km2": -33.274,
-              "share_diff_pp": -1.25
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 1.049,
-              "share_diff_pp": 0.04
-            },
-            "90": {
-              "area_diff_km2": -0.572,
-              "share_diff_pp": -0.02
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60608000": {
@@ -2838,52 +2057,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 39.048,
-              "share_diff_pp": 1.46
-            },
-            "20": {
-              "area_diff_km2": -0.017,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 9.089,
-              "share_diff_pp": 0.34
-            },
-            "40": {
-              "area_diff_km2": -17.063,
-              "share_diff_pp": -0.64
-            },
-            "50": {
-              "area_diff_km2": 1.24,
-              "share_diff_pp": 0.04
-            },
-            "60": {
-              "area_diff_km2": -40.123,
-              "share_diff_pp": -1.5
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -0.168,
-              "share_diff_pp": 0.0
-            },
-            "90": {
-              "area_diff_km2": 7.992,
-              "share_diff_pp": 0.29
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -2995,52 +2168,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 23.442,
-              "share_diff_pp": 1.23
-            },
-            "20": {
-              "area_diff_km2": -0.022,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -8.043,
-              "share_diff_pp": -0.42
-            },
-            "40": {
-              "area_diff_km2": -9.849,
-              "share_diff_pp": -0.52
-            },
-            "50": {
-              "area_diff_km2": 1.986,
-              "share_diff_pp": 0.1
-            },
-            "60": {
-              "area_diff_km2": -9.463,
-              "share_diff_pp": -0.5
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.164,
-              "share_diff_pp": 0.01
-            },
-            "90": {
-              "area_diff_km2": 1.785,
-              "share_diff_pp": 0.1
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60609000": {
@@ -3150,52 +2277,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 5.482,
-              "share_diff_pp": 0.41
-            },
-            "20": {
-              "area_diff_km2": -0.003,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -19.462,
-              "share_diff_pp": -1.44
-            },
-            "40": {
-              "area_diff_km2": 18.48,
-              "share_diff_pp": 1.38
-            },
-            "50": {
-              "area_diff_km2": 2.595,
-              "share_diff_pp": 0.19
-            },
-            "60": {
-              "area_diff_km2": -7.673,
-              "share_diff_pp": -0.58
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.735,
-              "share_diff_pp": 0.06
-            },
-            "90": {
-              "area_diff_km2": -0.154,
-              "share_diff_pp": -0.01
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -3307,52 +2388,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 31.829,
-              "share_diff_pp": 2.33
-            },
-            "20": {
-              "area_diff_km2": -0.066,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -0.546,
-              "share_diff_pp": -0.04
-            },
-            "40": {
-              "area_diff_km2": -29.246,
-              "share_diff_pp": -2.14
-            },
-            "50": {
-              "area_diff_km2": -0.008,
-              "share_diff_pp": 0.0
-            },
-            "60": {
-              "area_diff_km2": -3.438,
-              "share_diff_pp": -0.26
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.652,
-              "share_diff_pp": 0.05
-            },
-            "90": {
-              "area_diff_km2": 0.823,
-              "share_diff_pp": 0.06
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60727000": {
@@ -3462,52 +2497,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 4.534,
-              "share_diff_pp": 3.55
-            },
-            "20": {
-              "area_diff_km2": -0.011,
-              "share_diff_pp": -0.01
-            },
-            "30": {
-              "area_diff_km2": -6.996,
-              "share_diff_pp": -5.47
-            },
-            "40": {
-              "area_diff_km2": 0.217,
-              "share_diff_pp": 0.17
-            },
-            "50": {
-              "area_diff_km2": 0.998,
-              "share_diff_pp": 0.78
-            },
-            "60": {
-              "area_diff_km2": -2.874,
-              "share_diff_pp": -2.25
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.994,
-              "share_diff_pp": 0.78
-            },
-            "90": {
-              "area_diff_km2": 3.136,
-              "share_diff_pp": 2.45
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -3619,52 +2608,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 3.648,
-              "share_diff_pp": 3.27
-            },
-            "20": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -1.667,
-              "share_diff_pp": -1.5
-            },
-            "40": {
-              "area_diff_km2": 1.203,
-              "share_diff_pp": 1.08
-            },
-            "50": {
-              "area_diff_km2": 0.95,
-              "share_diff_pp": 0.85
-            },
-            "60": {
-              "area_diff_km2": -3.744,
-              "share_diff_pp": -3.36
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -0.012,
-              "share_diff_pp": -0.01
-            },
-            "90": {
-              "area_diff_km2": -0.379,
-              "share_diff_pp": -0.34
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60653000": {
@@ -3774,52 +2717,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 38.428,
-              "share_diff_pp": 1.4
-            },
-            "20": {
-              "area_diff_km2": -0.053,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -10.594,
-              "share_diff_pp": -0.38
-            },
-            "40": {
-              "area_diff_km2": -4.676,
-              "share_diff_pp": -0.17
-            },
-            "50": {
-              "area_diff_km2": 1.403,
-              "share_diff_pp": 0.05
-            },
-            "60": {
-              "area_diff_km2": -29.047,
-              "share_diff_pp": -1.06
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.516,
-              "share_diff_pp": 0.02
-            },
-            "90": {
-              "area_diff_km2": 4.024,
-              "share_diff_pp": 0.14
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -3931,52 +2828,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 14.626,
-              "share_diff_pp": 0.29
-            },
-            "20": {
-              "area_diff_km2": -0.012,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 95.536,
-              "share_diff_pp": 1.9
-            },
-            "40": {
-              "area_diff_km2": -100.747,
-              "share_diff_pp": -2.0
-            },
-            "50": {
-              "area_diff_km2": 3.628,
-              "share_diff_pp": 0.07
-            },
-            "60": {
-              "area_diff_km2": -19.55,
-              "share_diff_pp": -0.39
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 4.208,
-              "share_diff_pp": 0.08
-            },
-            "90": {
-              "area_diff_km2": 2.31,
-              "share_diff_pp": 0.05
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60650000": {
@@ -4086,52 +2937,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 34.841,
-              "share_diff_pp": 0.99
-            },
-            "20": {
-              "area_diff_km2": -0.034,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 42.55,
-              "share_diff_pp": 1.2
-            },
-            "40": {
-              "area_diff_km2": -61.313,
-              "share_diff_pp": -1.73
-            },
-            "50": {
-              "area_diff_km2": 1.285,
-              "share_diff_pp": 0.03
-            },
-            "60": {
-              "area_diff_km2": -19.981,
-              "share_diff_pp": -0.56
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 1.852,
-              "share_diff_pp": 0.05
-            },
-            "90": {
-              "area_diff_km2": 0.801,
-              "share_diff_pp": 0.03
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -4243,52 +3048,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 39.015,
-              "share_diff_pp": 1.45
-            },
-            "20": {
-              "area_diff_km2": -0.048,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -17.033,
-              "share_diff_pp": -0.63
-            },
-            "40": {
-              "area_diff_km2": -22.838,
-              "share_diff_pp": -0.85
-            },
-            "50": {
-              "area_diff_km2": 1.678,
-              "share_diff_pp": 0.06
-            },
-            "60": {
-              "area_diff_km2": -4.973,
-              "share_diff_pp": -0.19
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -0.582,
-              "share_diff_pp": -0.02
-            },
-            "90": {
-              "area_diff_km2": 4.78,
-              "share_diff_pp": 0.18
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60715000": {
@@ -4398,52 +3157,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 0.77,
-              "share_diff_pp": 2.13
-            },
-            "20": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -1.139,
-              "share_diff_pp": -3.16
-            },
-            "40": {
-              "area_diff_km2": 0.373,
-              "share_diff_pp": 1.04
-            },
-            "50": {
-              "area_diff_km2": 1.872,
-              "share_diff_pp": 5.19
-            },
-            "60": {
-              "area_diff_km2": -1.949,
-              "share_diff_pp": -5.41
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.072,
-              "share_diff_pp": 0.2
-            },
-            "90": {
-              "area_diff_km2": 0.001,
-              "share_diff_pp": 0.0
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -4555,52 +3268,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 47.771,
-              "share_diff_pp": 1.52
-            },
-            "20": {
-              "area_diff_km2": -0.016,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -44.822,
-              "share_diff_pp": -1.43
-            },
-            "40": {
-              "area_diff_km2": 6.249,
-              "share_diff_pp": 0.2
-            },
-            "50": {
-              "area_diff_km2": 1.777,
-              "share_diff_pp": 0.05
-            },
-            "60": {
-              "area_diff_km2": -14.955,
-              "share_diff_pp": -0.48
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.076,
-              "share_diff_pp": 0.01
-            },
-            "90": {
-              "area_diff_km2": 3.919,
-              "share_diff_pp": 0.12
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60659000": {
@@ -4710,52 +3377,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 38.019,
-              "share_diff_pp": 1.5
-            },
-            "20": {
-              "area_diff_km2": -0.02,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 10.761,
-              "share_diff_pp": 0.43
-            },
-            "40": {
-              "area_diff_km2": -16.599,
-              "share_diff_pp": -0.66
-            },
-            "50": {
-              "area_diff_km2": 1.965,
-              "share_diff_pp": 0.08
-            },
-            "60": {
-              "area_diff_km2": -36.48,
-              "share_diff_pp": -1.44
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.354,
-              "share_diff_pp": 0.02
-            },
-            "90": {
-              "area_diff_km2": 2.001,
-              "share_diff_pp": 0.08
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -4867,52 +3488,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 41.535,
-              "share_diff_pp": 2.1
-            },
-            "20": {
-              "area_diff_km2": -0.012,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -21.629,
-              "share_diff_pp": -1.09
-            },
-            "40": {
-              "area_diff_km2": -35.571,
-              "share_diff_pp": -1.79
-            },
-            "50": {
-              "area_diff_km2": -0.275,
-              "share_diff_pp": -0.01
-            },
-            "60": {
-              "area_diff_km2": -12.782,
-              "share_diff_pp": -0.65
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 1.067,
-              "share_diff_pp": 0.06
-            },
-            "90": {
-              "area_diff_km2": 27.665,
-              "share_diff_pp": 1.4
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60613000": {
@@ -5022,52 +3597,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 8.914,
-              "share_diff_pp": 0.22
-            },
-            "20": {
-              "area_diff_km2": -0.016,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 17.171,
-              "share_diff_pp": 0.43
-            },
-            "40": {
-              "area_diff_km2": -18.178,
-              "share_diff_pp": -0.46
-            },
-            "50": {
-              "area_diff_km2": 1.362,
-              "share_diff_pp": 0.03
-            },
-            "60": {
-              "area_diff_km2": -13.615,
-              "share_diff_pp": -0.34
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 3.171,
-              "share_diff_pp": 0.08
-            },
-            "90": {
-              "area_diff_km2": 1.192,
-              "share_diff_pp": 0.03
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -5179,52 +3708,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 14.466,
-              "share_diff_pp": 1.25
-            },
-            "20": {
-              "area_diff_km2": -0.027,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 1.201,
-              "share_diff_pp": 0.1
-            },
-            "40": {
-              "area_diff_km2": -10.511,
-              "share_diff_pp": -0.91
-            },
-            "50": {
-              "area_diff_km2": 1.508,
-              "share_diff_pp": 0.13
-            },
-            "60": {
-              "area_diff_km2": -10.058,
-              "share_diff_pp": -0.86
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 2.652,
-              "share_diff_pp": 0.23
-            },
-            "90": {
-              "area_diff_km2": 0.769,
-              "share_diff_pp": 0.07
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60740000": {
@@ -5334,52 +3817,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 4.216,
-              "share_diff_pp": 2.63
-            },
-            "20": {
-              "area_diff_km2": -0.003,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -5.017,
-              "share_diff_pp": -3.14
-            },
-            "40": {
-              "area_diff_km2": 0.479,
-              "share_diff_pp": 0.3
-            },
-            "50": {
-              "area_diff_km2": 2.821,
-              "share_diff_pp": 1.77
-            },
-            "60": {
-              "area_diff_km2": -3.157,
-              "share_diff_pp": -1.97
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.241,
-              "share_diff_pp": 0.15
-            },
-            "90": {
-              "area_diff_km2": 0.42,
-              "share_diff_pp": 0.26
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -5491,52 +3928,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 44.314,
-              "share_diff_pp": 1.73
-            },
-            "20": {
-              "area_diff_km2": -0.031,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 17.775,
-              "share_diff_pp": 0.7
-            },
-            "40": {
-              "area_diff_km2": -22.889,
-              "share_diff_pp": -0.89
-            },
-            "50": {
-              "area_diff_km2": 1.558,
-              "share_diff_pp": 0.07
-            },
-            "60": {
-              "area_diff_km2": -40.213,
-              "share_diff_pp": -1.57
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.116,
-              "share_diff_pp": 0.0
-            },
-            "90": {
-              "area_diff_km2": -0.629,
-              "share_diff_pp": -0.03
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60718000": {
@@ -5646,52 +4037,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 1.311,
-              "share_diff_pp": 4.08
-            },
-            "20": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -0.504,
-              "share_diff_pp": -1.57
-            },
-            "40": {
-              "area_diff_km2": 0.322,
-              "share_diff_pp": 1.01
-            },
-            "50": {
-              "area_diff_km2": 0.348,
-              "share_diff_pp": 1.09
-            },
-            "60": {
-              "area_diff_km2": -1.489,
-              "share_diff_pp": -4.64
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.005,
-              "share_diff_pp": 0.01
-            },
-            "90": {
-              "area_diff_km2": 0.006,
-              "share_diff_pp": 0.02
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -5803,52 +4148,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 59.219,
-              "share_diff_pp": 2.79
-            },
-            "20": {
-              "area_diff_km2": -0.002,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -25.423,
-              "share_diff_pp": -1.19
-            },
-            "40": {
-              "area_diff_km2": -7.319,
-              "share_diff_pp": -0.35
-            },
-            "50": {
-              "area_diff_km2": -0.056,
-              "share_diff_pp": 0.0
-            },
-            "60": {
-              "area_diff_km2": -29.531,
-              "share_diff_pp": -1.39
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 1.43,
-              "share_diff_pp": 0.07
-            },
-            "90": {
-              "area_diff_km2": 1.682,
-              "share_diff_pp": 0.08
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60651000": {
@@ -5958,52 +4257,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 8.014,
-              "share_diff_pp": 0.57
-            },
-            "20": {
-              "area_diff_km2": -0.005,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -4.45,
-              "share_diff_pp": -0.31
-            },
-            "40": {
-              "area_diff_km2": 8.193,
-              "share_diff_pp": 0.59
-            },
-            "50": {
-              "area_diff_km2": 6.949,
-              "share_diff_pp": 0.5
-            },
-            "60": {
-              "area_diff_km2": -8.647,
-              "share_diff_pp": -0.62
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 6.772,
-              "share_diff_pp": 0.48
-            },
-            "90": {
-              "area_diff_km2": -16.826,
-              "share_diff_pp": -1.2
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -6115,52 +4368,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 46.655,
-              "share_diff_pp": 1.44
-            },
-            "20": {
-              "area_diff_km2": -0.038,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -18.329,
-              "share_diff_pp": -0.56
-            },
-            "40": {
-              "area_diff_km2": -20.63,
-              "share_diff_pp": -0.64
-            },
-            "50": {
-              "area_diff_km2": 4.478,
-              "share_diff_pp": 0.14
-            },
-            "60": {
-              "area_diff_km2": -27.892,
-              "share_diff_pp": -0.86
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.508,
-              "share_diff_pp": 0.02
-            },
-            "90": {
-              "area_diff_km2": 15.25,
-              "share_diff_pp": 0.48
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60730000": {
@@ -6270,52 +4477,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 4.81,
-              "share_diff_pp": 3.44
-            },
-            "20": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -4.701,
-              "share_diff_pp": -3.37
-            },
-            "40": {
-              "area_diff_km2": 1.02,
-              "share_diff_pp": 0.73
-            },
-            "50": {
-              "area_diff_km2": 1.917,
-              "share_diff_pp": 1.37
-            },
-            "60": {
-              "area_diff_km2": -3.233,
-              "share_diff_pp": -2.31
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -0.101,
-              "share_diff_pp": -0.07
-            },
-            "90": {
-              "area_diff_km2": 0.289,
-              "share_diff_pp": 0.21
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -6427,52 +4588,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 24.367,
-              "share_diff_pp": 1.65
-            },
-            "20": {
-              "area_diff_km2": -0.002,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 0.8,
-              "share_diff_pp": 0.05
-            },
-            "40": {
-              "area_diff_km2": -26.823,
-              "share_diff_pp": -1.81
-            },
-            "50": {
-              "area_diff_km2": 1.817,
-              "share_diff_pp": 0.13
-            },
-            "60": {
-              "area_diff_km2": -2.957,
-              "share_diff_pp": -0.2
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.671,
-              "share_diff_pp": 0.05
-            },
-            "90": {
-              "area_diff_km2": 2.128,
-              "share_diff_pp": 0.14
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60634000": {
@@ -6582,52 +4697,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 21.028,
-              "share_diff_pp": 0.83
-            },
-            "20": {
-              "area_diff_km2": -0.036,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -11.499,
-              "share_diff_pp": -0.45
-            },
-            "40": {
-              "area_diff_km2": -0.963,
-              "share_diff_pp": -0.04
-            },
-            "50": {
-              "area_diff_km2": 3.471,
-              "share_diff_pp": 0.14
-            },
-            "60": {
-              "area_diff_km2": -13.932,
-              "share_diff_pp": -0.55
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 1.414,
-              "share_diff_pp": 0.05
-            },
-            "90": {
-              "area_diff_km2": 0.517,
-              "share_diff_pp": 0.02
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -6739,52 +4808,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 18.555,
-              "share_diff_pp": 0.85
-            },
-            "20": {
-              "area_diff_km2": -0.001,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -12.03,
-              "share_diff_pp": -0.55
-            },
-            "40": {
-              "area_diff_km2": 7.431,
-              "share_diff_pp": 0.34
-            },
-            "50": {
-              "area_diff_km2": 2.982,
-              "share_diff_pp": 0.14
-            },
-            "60": {
-              "area_diff_km2": -12.393,
-              "share_diff_pp": -0.57
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 3.182,
-              "share_diff_pp": 0.15
-            },
-            "90": {
-              "area_diff_km2": -7.726,
-              "share_diff_pp": -0.35
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60640000": {
@@ -6894,52 +4917,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 20.977,
-              "share_diff_pp": 1.05
-            },
-            "20": {
-              "area_diff_km2": -0.034,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -18.26,
-              "share_diff_pp": -0.91
-            },
-            "40": {
-              "area_diff_km2": 10.302,
-              "share_diff_pp": 0.51
-            },
-            "50": {
-              "area_diff_km2": 0.745,
-              "share_diff_pp": 0.04
-            },
-            "60": {
-              "area_diff_km2": -15.513,
-              "share_diff_pp": -0.77
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 1.045,
-              "share_diff_pp": 0.05
-            },
-            "90": {
-              "area_diff_km2": 0.736,
-              "share_diff_pp": 0.04
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -7051,52 +5028,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 50.168,
-              "share_diff_pp": 1.83
-            },
-            "20": {
-              "area_diff_km2": -0.002,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -23.165,
-              "share_diff_pp": -0.85
-            },
-            "40": {
-              "area_diff_km2": -22.711,
-              "share_diff_pp": -0.83
-            },
-            "50": {
-              "area_diff_km2": 2.683,
-              "share_diff_pp": 0.1
-            },
-            "60": {
-              "area_diff_km2": -15.593,
-              "share_diff_pp": -0.57
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.104,
-              "share_diff_pp": 0.01
-            },
-            "90": {
-              "area_diff_km2": 8.516,
-              "share_diff_pp": 0.31
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60645000": {
@@ -7206,52 +5137,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 12.96,
-              "share_diff_pp": 0.47
-            },
-            "20": {
-              "area_diff_km2": -0.006,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -4.102,
-              "share_diff_pp": -0.15
-            },
-            "40": {
-              "area_diff_km2": 6.454,
-              "share_diff_pp": 0.24
-            },
-            "50": {
-              "area_diff_km2": -0.079,
-              "share_diff_pp": -0.01
-            },
-            "60": {
-              "area_diff_km2": -19.727,
-              "share_diff_pp": -0.72
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 2.535,
-              "share_diff_pp": 0.09
-            },
-            "90": {
-              "area_diff_km2": 1.965,
-              "share_diff_pp": 0.07
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -7363,52 +5248,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 19.002,
-              "share_diff_pp": 0.57
-            },
-            "20": {
-              "area_diff_km2": -0.19,
-              "share_diff_pp": -0.01
-            },
-            "30": {
-              "area_diff_km2": 58.747,
-              "share_diff_pp": 1.76
-            },
-            "40": {
-              "area_diff_km2": -75.852,
-              "share_diff_pp": -2.26
-            },
-            "50": {
-              "area_diff_km2": 2.863,
-              "share_diff_pp": 0.09
-            },
-            "60": {
-              "area_diff_km2": -10.749,
-              "share_diff_pp": -0.32
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 12.099,
-              "share_diff_pp": 0.36
-            },
-            "90": {
-              "area_diff_km2": -5.921,
-              "share_diff_pp": -0.18
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60652000": {
@@ -7518,52 +5357,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 21.165,
-              "share_diff_pp": 1.63
-            },
-            "20": {
-              "area_diff_km2": -0.01,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -9.671,
-              "share_diff_pp": -0.75
-            },
-            "40": {
-              "area_diff_km2": -4.831,
-              "share_diff_pp": -0.37
-            },
-            "50": {
-              "area_diff_km2": 0.624,
-              "share_diff_pp": 0.05
-            },
-            "60": {
-              "area_diff_km2": -8.847,
-              "share_diff_pp": -0.68
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 1.247,
-              "share_diff_pp": 0.1
-            },
-            "90": {
-              "area_diff_km2": 0.321,
-              "share_diff_pp": 0.02
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -7675,52 +5468,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 20.357,
-              "share_diff_pp": 0.85
-            },
-            "20": {
-              "area_diff_km2": -0.022,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -20.96,
-              "share_diff_pp": -0.87
-            },
-            "40": {
-              "area_diff_km2": 14.656,
-              "share_diff_pp": 0.61
-            },
-            "50": {
-              "area_diff_km2": 4.196,
-              "share_diff_pp": 0.17
-            },
-            "60": {
-              "area_diff_km2": -20.552,
-              "share_diff_pp": -0.85
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 1.409,
-              "share_diff_pp": 0.05
-            },
-            "90": {
-              "area_diff_km2": 0.917,
-              "share_diff_pp": 0.04
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60719000": {
@@ -7830,52 +5577,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 5.855,
-              "share_diff_pp": 3.69
-            },
-            "20": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -4.697,
-              "share_diff_pp": -2.95
-            },
-            "40": {
-              "area_diff_km2": 5.442,
-              "share_diff_pp": 3.42
-            },
-            "50": {
-              "area_diff_km2": 0.947,
-              "share_diff_pp": 0.6
-            },
-            "60": {
-              "area_diff_km2": -6.388,
-              "share_diff_pp": -4.03
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.008,
-              "share_diff_pp": 0.01
-            },
-            "90": {
-              "area_diff_km2": -1.167,
-              "share_diff_pp": -0.73
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -7987,52 +5688,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 32.91,
-              "share_diff_pp": 1.55
-            },
-            "20": {
-              "area_diff_km2": -0.01,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -4.792,
-              "share_diff_pp": -0.23
-            },
-            "40": {
-              "area_diff_km2": -27.202,
-              "share_diff_pp": -1.28
-            },
-            "50": {
-              "area_diff_km2": 2.071,
-              "share_diff_pp": 0.09
-            },
-            "60": {
-              "area_diff_km2": -5.364,
-              "share_diff_pp": -0.26
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -0.446,
-              "share_diff_pp": -0.02
-            },
-            "90": {
-              "area_diff_km2": 2.832,
-              "share_diff_pp": 0.13
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60657000": {
@@ -8142,52 +5797,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": -3.67,
-              "share_diff_pp": -0.15
-            },
-            "20": {
-              "area_diff_km2": -0.122,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 22.192,
-              "share_diff_pp": 0.87
-            },
-            "40": {
-              "area_diff_km2": -14.712,
-              "share_diff_pp": -0.58
-            },
-            "50": {
-              "area_diff_km2": 3.386,
-              "share_diff_pp": 0.13
-            },
-            "60": {
-              "area_diff_km2": -22.299,
-              "share_diff_pp": -0.87
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -0.966,
-              "share_diff_pp": -0.04
-            },
-            "90": {
-              "area_diff_km2": 16.192,
-              "share_diff_pp": 0.64
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -8299,52 +5908,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 29.29,
-              "share_diff_pp": 1.39
-            },
-            "20": {
-              "area_diff_km2": -0.002,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -36.408,
-              "share_diff_pp": -1.73
-            },
-            "40": {
-              "area_diff_km2": 15.206,
-              "share_diff_pp": 0.72
-            },
-            "50": {
-              "area_diff_km2": 1.347,
-              "share_diff_pp": 0.06
-            },
-            "60": {
-              "area_diff_km2": -11.138,
-              "share_diff_pp": -0.52
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 1.175,
-              "share_diff_pp": 0.06
-            },
-            "90": {
-              "area_diff_km2": 0.53,
-              "share_diff_pp": 0.02
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60630000": {
@@ -8455,52 +6018,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 15.516,
-              "share_diff_pp": 0.82
-            },
-            "20": {
-              "area_diff_km2": -0.17,
-              "share_diff_pp": -0.01
-            },
-            "30": {
-              "area_diff_km2": 11.022,
-              "share_diff_pp": 0.57
-            },
-            "40": {
-              "area_diff_km2": -18.209,
-              "share_diff_pp": -0.95
-            },
-            "50": {
-              "area_diff_km2": 4.137,
-              "share_diff_pp": 0.22
-            },
-            "60": {
-              "area_diff_km2": -11.569,
-              "share_diff_pp": -0.6
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 3.36,
-              "share_diff_pp": 0.18
-            },
-            "90": {
-              "area_diff_km2": -4.086,
-              "share_diff_pp": -0.21
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "60612000": {
@@ -8610,52 +6127,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 6.766,
-              "share_diff_pp": 0.5
-            },
-            "20": {
-              "area_diff_km2": -0.181,
-              "share_diff_pp": -0.01
-            },
-            "30": {
-              "area_diff_km2": 26.447,
-              "share_diff_pp": 1.93
-            },
-            "40": {
-              "area_diff_km2": -16.832,
-              "share_diff_pp": -1.23
-            },
-            "50": {
-              "area_diff_km2": 3.067,
-              "share_diff_pp": 0.23
-            },
-            "60": {
-              "area_diff_km2": -12.148,
-              "share_diff_pp": -0.89
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 2.938,
-              "share_diff_pp": 0.21
-            },
-            "90": {
-              "area_diff_km2": -10.057,
-              "share_diff_pp": -0.74
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         }
@@ -8772,52 +6243,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 12.343,
-              "share_diff_pp": 0.65
-            },
-            "20": {
-              "area_diff_km2": -0.021,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 30.151,
-              "share_diff_pp": 1.59
-            },
-            "40": {
-              "area_diff_km2": -12.466,
-              "share_diff_pp": -0.66
-            },
-            "50": {
-              "area_diff_km2": 7.642,
-              "share_diff_pp": 0.4
-            },
-            "60": {
-              "area_diff_km2": -24.643,
-              "share_diff_pp": -1.31
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -1.588,
-              "share_diff_pp": -0.08
-            },
-            "90": {
-              "area_diff_km2": -11.42,
-              "share_diff_pp": -0.61
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "03701000": {
@@ -8927,52 +6352,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": -2.756,
-              "share_diff_pp": -0.33
-            },
-            "20": {
-              "area_diff_km2": -0.09,
-              "share_diff_pp": -0.01
-            },
-            "30": {
-              "area_diff_km2": 12.447,
-              "share_diff_pp": 1.49
-            },
-            "40": {
-              "area_diff_km2": -10.514,
-              "share_diff_pp": -1.26
-            },
-            "50": {
-              "area_diff_km2": 15.435,
-              "share_diff_pp": 1.85
-            },
-            "60": {
-              "area_diff_km2": -14.35,
-              "share_diff_pp": -1.71
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 2.006,
-              "share_diff_pp": 0.24
-            },
-            "90": {
-              "area_diff_km2": -2.178,
-              "share_diff_pp": -0.26
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -9084,52 +6463,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 33.94,
-              "share_diff_pp": 2.12
-            },
-            "20": {
-              "area_diff_km2": -0.002,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 19.855,
-              "share_diff_pp": 1.24
-            },
-            "40": {
-              "area_diff_km2": -40.941,
-              "share_diff_pp": -2.56
-            },
-            "50": {
-              "area_diff_km2": 2.274,
-              "share_diff_pp": 0.14
-            },
-            "60": {
-              "area_diff_km2": -24.601,
-              "share_diff_pp": -1.54
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 1.343,
-              "share_diff_pp": 0.08
-            },
-            "90": {
-              "area_diff_km2": 8.134,
-              "share_diff_pp": 0.51
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "03720000": {
@@ -9239,52 +6572,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 18.648,
-              "share_diff_pp": 2.21
-            },
-            "20": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 2.157,
-              "share_diff_pp": 0.25
-            },
-            "40": {
-              "area_diff_km2": -0.262,
-              "share_diff_pp": -0.03
-            },
-            "50": {
-              "area_diff_km2": 5.27,
-              "share_diff_pp": 0.63
-            },
-            "60": {
-              "area_diff_km2": -26.065,
-              "share_diff_pp": -3.08
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.229,
-              "share_diff_pp": 0.03
-            },
-            "90": {
-              "area_diff_km2": 0.023,
-              "share_diff_pp": 0.01
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -9396,52 +6683,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 21.898,
-              "share_diff_pp": 1.62
-            },
-            "20": {
-              "area_diff_km2": -0.024,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 15.271,
-              "share_diff_pp": 1.13
-            },
-            "40": {
-              "area_diff_km2": -15.496,
-              "share_diff_pp": -1.15
-            },
-            "50": {
-              "area_diff_km2": 8.238,
-              "share_diff_pp": 0.61
-            },
-            "60": {
-              "area_diff_km2": -9.162,
-              "share_diff_pp": -0.68
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.436,
-              "share_diff_pp": 0.03
-            },
-            "90": {
-              "area_diff_km2": -21.161,
-              "share_diff_pp": -1.57
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "03643000": {
@@ -9551,52 +6792,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 9.756,
-              "share_diff_pp": 0.46
-            },
-            "20": {
-              "area_diff_km2": -0.052,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 27.755,
-              "share_diff_pp": 1.31
-            },
-            "40": {
-              "area_diff_km2": -24.851,
-              "share_diff_pp": -1.18
-            },
-            "50": {
-              "area_diff_km2": 4.508,
-              "share_diff_pp": 0.21
-            },
-            "60": {
-              "area_diff_km2": -17.713,
-              "share_diff_pp": -0.83
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -3.376,
-              "share_diff_pp": -0.16
-            },
-            "90": {
-              "area_diff_km2": 3.974,
-              "share_diff_pp": 0.18
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -9708,52 +6903,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 17.797,
-              "share_diff_pp": 1.83
-            },
-            "20": {
-              "area_diff_km2": -0.036,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 25.159,
-              "share_diff_pp": 2.58
-            },
-            "40": {
-              "area_diff_km2": -45.5,
-              "share_diff_pp": -4.66
-            },
-            "50": {
-              "area_diff_km2": 6.819,
-              "share_diff_pp": 0.7
-            },
-            "60": {
-              "area_diff_km2": -28.532,
-              "share_diff_pp": -2.92
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 7.01,
-              "share_diff_pp": 0.72
-            },
-            "90": {
-              "area_diff_km2": 17.283,
-              "share_diff_pp": 1.77
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "03620000": {
@@ -9863,52 +7012,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 46.668,
-              "share_diff_pp": 1.88
-            },
-            "20": {
-              "area_diff_km2": -0.008,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 2.654,
-              "share_diff_pp": 0.11
-            },
-            "40": {
-              "area_diff_km2": -28.887,
-              "share_diff_pp": -1.16
-            },
-            "50": {
-              "area_diff_km2": 3.369,
-              "share_diff_pp": 0.13
-            },
-            "60": {
-              "area_diff_km2": -9.499,
-              "share_diff_pp": -0.38
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 9.414,
-              "share_diff_pp": 0.38
-            },
-            "90": {
-              "area_diff_km2": -23.713,
-              "share_diff_pp": -0.96
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -10020,52 +7123,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 5.342,
-              "share_diff_pp": 0.36
-            },
-            "20": {
-              "area_diff_km2": -0.002,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 12.315,
-              "share_diff_pp": 0.82
-            },
-            "40": {
-              "area_diff_km2": 12.179,
-              "share_diff_pp": 0.81
-            },
-            "50": {
-              "area_diff_km2": 4.056,
-              "share_diff_pp": 0.27
-            },
-            "60": {
-              "area_diff_km2": -8.102,
-              "share_diff_pp": -0.55
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 3.33,
-              "share_diff_pp": 0.22
-            },
-            "90": {
-              "area_diff_km2": -29.117,
-              "share_diff_pp": -1.95
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "03601000": {
@@ -10175,52 +7232,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 25.426,
-              "share_diff_pp": 1.57
-            },
-            "20": {
-              "area_diff_km2": -0.012,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 28.894,
-              "share_diff_pp": 1.78
-            },
-            "40": {
-              "area_diff_km2": -30.797,
-              "share_diff_pp": -1.9
-            },
-            "50": {
-              "area_diff_km2": 2.34,
-              "share_diff_pp": 0.14
-            },
-            "60": {
-              "area_diff_km2": -28.464,
-              "share_diff_pp": -1.76
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -0.673,
-              "share_diff_pp": -0.04
-            },
-            "90": {
-              "area_diff_km2": 3.285,
-              "share_diff_pp": 0.2
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -10332,52 +7343,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 17.001,
-              "share_diff_pp": 0.49
-            },
-            "20": {
-              "area_diff_km2": -0.677,
-              "share_diff_pp": -0.02
-            },
-            "30": {
-              "area_diff_km2": -20.316,
-              "share_diff_pp": -0.58
-            },
-            "40": {
-              "area_diff_km2": 0.352,
-              "share_diff_pp": 0.01
-            },
-            "50": {
-              "area_diff_km2": 13.642,
-              "share_diff_pp": 0.39
-            },
-            "60": {
-              "area_diff_km2": -11.996,
-              "share_diff_pp": -0.35
-            },
-            "70": {
-              "area_diff_km2": 0.584,
-              "share_diff_pp": 0.02
-            },
-            "80": {
-              "area_diff_km2": 0.532,
-              "share_diff_pp": 0.02
-            },
-            "90": {
-              "area_diff_km2": 0.061,
-              "share_diff_pp": 0.0
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.817,
-              "share_diff_pp": 0.02
-            }
           }
         },
         "03504000": {
@@ -10487,52 +7452,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": -6.278,
-              "share_diff_pp": -0.36
-            },
-            "20": {
-              "area_diff_km2": -0.089,
-              "share_diff_pp": -0.01
-            },
-            "30": {
-              "area_diff_km2": 16.035,
-              "share_diff_pp": 0.91
-            },
-            "40": {
-              "area_diff_km2": -7.881,
-              "share_diff_pp": -0.45
-            },
-            "50": {
-              "area_diff_km2": 2.235,
-              "share_diff_pp": 0.13
-            },
-            "60": {
-              "area_diff_km2": -4.313,
-              "share_diff_pp": -0.24
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.776,
-              "share_diff_pp": 0.04
-            },
-            "90": {
-              "area_diff_km2": -0.484,
-              "share_diff_pp": -0.02
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -10644,52 +7563,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 4.379,
-              "share_diff_pp": 0.19
-            },
-            "20": {
-              "area_diff_km2": -0.139,
-              "share_diff_pp": -0.01
-            },
-            "30": {
-              "area_diff_km2": 6.372,
-              "share_diff_pp": 0.27
-            },
-            "40": {
-              "area_diff_km2": -1.104,
-              "share_diff_pp": -0.05
-            },
-            "50": {
-              "area_diff_km2": 2.891,
-              "share_diff_pp": 0.13
-            },
-            "60": {
-              "area_diff_km2": -12.411,
-              "share_diff_pp": -0.53
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.053,
-              "share_diff_pp": 0.0
-            },
-            "90": {
-              "area_diff_km2": -0.039,
-              "share_diff_pp": 0.0
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "03608000": {
@@ -10799,52 +7672,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 11.898,
-              "share_diff_pp": 0.9
-            },
-            "20": {
-              "area_diff_km2": -0.067,
-              "share_diff_pp": -0.01
-            },
-            "30": {
-              "area_diff_km2": 32.392,
-              "share_diff_pp": 2.45
-            },
-            "40": {
-              "area_diff_km2": -30.028,
-              "share_diff_pp": -2.27
-            },
-            "50": {
-              "area_diff_km2": 4.932,
-              "share_diff_pp": 0.37
-            },
-            "60": {
-              "area_diff_km2": -23.092,
-              "share_diff_pp": -1.74
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 3.497,
-              "share_diff_pp": 0.27
-            },
-            "90": {
-              "area_diff_km2": 0.469,
-              "share_diff_pp": 0.03
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -10956,52 +7783,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 16.082,
-              "share_diff_pp": 1.17
-            },
-            "20": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 4.216,
-              "share_diff_pp": 0.3
-            },
-            "40": {
-              "area_diff_km2": 0.88,
-              "share_diff_pp": 0.06
-            },
-            "50": {
-              "area_diff_km2": 2.481,
-              "share_diff_pp": 0.18
-            },
-            "60": {
-              "area_diff_km2": -4.537,
-              "share_diff_pp": -0.33
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 3.418,
-              "share_diff_pp": 0.24
-            },
-            "90": {
-              "area_diff_km2": -22.539,
-              "share_diff_pp": -1.64
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "03605000": {
@@ -11111,52 +7892,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": -8.127,
-              "share_diff_pp": -0.33
-            },
-            "20": {
-              "area_diff_km2": -0.417,
-              "share_diff_pp": -0.02
-            },
-            "30": {
-              "area_diff_km2": 12.047,
-              "share_diff_pp": 0.49
-            },
-            "40": {
-              "area_diff_km2": -1.123,
-              "share_diff_pp": -0.05
-            },
-            "50": {
-              "area_diff_km2": 3.28,
-              "share_diff_pp": 0.14
-            },
-            "60": {
-              "area_diff_km2": -5.192,
-              "share_diff_pp": -0.22
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -0.499,
-              "share_diff_pp": -0.02
-            },
-            "90": {
-              "area_diff_km2": 0.033,
-              "share_diff_pp": 0.0
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -11268,52 +8003,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 44.092,
-              "share_diff_pp": 2.05
-            },
-            "20": {
-              "area_diff_km2": -0.045,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -0.375,
-              "share_diff_pp": -0.02
-            },
-            "40": {
-              "area_diff_km2": -44.37,
-              "share_diff_pp": -2.06
-            },
-            "50": {
-              "area_diff_km2": 3.383,
-              "share_diff_pp": 0.16
-            },
-            "60": {
-              "area_diff_km2": -6.715,
-              "share_diff_pp": -0.31
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 1.37,
-              "share_diff_pp": 0.06
-            },
-            "90": {
-              "area_diff_km2": 2.66,
-              "share_diff_pp": 0.13
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "03616000": {
@@ -11423,52 +8112,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 15.116,
-              "share_diff_pp": 0.72
-            },
-            "20": {
-              "area_diff_km2": 0.008,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -10.662,
-              "share_diff_pp": -0.5
-            },
-            "40": {
-              "area_diff_km2": 19.513,
-              "share_diff_pp": 0.93
-            },
-            "50": {
-              "area_diff_km2": 2.414,
-              "share_diff_pp": 0.12
-            },
-            "60": {
-              "area_diff_km2": -18.389,
-              "share_diff_pp": -0.88
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 41.784,
-              "share_diff_pp": 1.99
-            },
-            "90": {
-              "area_diff_km2": -49.784,
-              "share_diff_pp": -2.36
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -11580,52 +8223,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 10.649,
-              "share_diff_pp": 0.47
-            },
-            "20": {
-              "area_diff_km2": -0.103,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 3.497,
-              "share_diff_pp": 0.16
-            },
-            "40": {
-              "area_diff_km2": 4.229,
-              "share_diff_pp": 0.19
-            },
-            "50": {
-              "area_diff_km2": 3.187,
-              "share_diff_pp": 0.15
-            },
-            "60": {
-              "area_diff_km2": -5.35,
-              "share_diff_pp": -0.24
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 27.297,
-              "share_diff_pp": 1.23
-            },
-            "90": {
-              "area_diff_km2": -43.406,
-              "share_diff_pp": -1.95
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "03610000": {
@@ -11735,52 +8332,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 20.691,
-              "share_diff_pp": 1.51
-            },
-            "20": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -5.171,
-              "share_diff_pp": -0.38
-            },
-            "40": {
-              "area_diff_km2": -2.585,
-              "share_diff_pp": -0.19
-            },
-            "50": {
-              "area_diff_km2": 3.995,
-              "share_diff_pp": 0.29
-            },
-            "60": {
-              "area_diff_km2": -5.365,
-              "share_diff_pp": -0.39
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 1.583,
-              "share_diff_pp": 0.11
-            },
-            "90": {
-              "area_diff_km2": -13.149,
-              "share_diff_pp": -0.96
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -11892,52 +8443,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 15.992,
-              "share_diff_pp": 1.62
-            },
-            "20": {
-              "area_diff_km2": -0.011,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 4.196,
-              "share_diff_pp": 0.42
-            },
-            "40": {
-              "area_diff_km2": -22.013,
-              "share_diff_pp": -2.22
-            },
-            "50": {
-              "area_diff_km2": 4.225,
-              "share_diff_pp": 0.43
-            },
-            "60": {
-              "area_diff_km2": -4.475,
-              "share_diff_pp": -0.46
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -0.125,
-              "share_diff_pp": -0.01
-            },
-            "90": {
-              "area_diff_km2": 2.212,
-              "share_diff_pp": 0.23
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "03532000": {
@@ -12047,52 +8552,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 34.178,
-              "share_diff_pp": 2.41
-            },
-            "20": {
-              "area_diff_km2": -0.129,
-              "share_diff_pp": -0.01
-            },
-            "30": {
-              "area_diff_km2": -6.463,
-              "share_diff_pp": -0.46
-            },
-            "40": {
-              "area_diff_km2": -23.237,
-              "share_diff_pp": -1.64
-            },
-            "50": {
-              "area_diff_km2": 3.184,
-              "share_diff_pp": 0.22
-            },
-            "60": {
-              "area_diff_km2": -4.967,
-              "share_diff_pp": -0.35
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -0.897,
-              "share_diff_pp": -0.07
-            },
-            "90": {
-              "area_diff_km2": -1.67,
-              "share_diff_pp": -0.12
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -12204,52 +8663,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 10.558,
-              "share_diff_pp": 0.87
-            },
-            "20": {
-              "area_diff_km2": -0.067,
-              "share_diff_pp": -0.01
-            },
-            "30": {
-              "area_diff_km2": 2.161,
-              "share_diff_pp": 0.18
-            },
-            "40": {
-              "area_diff_km2": 0.697,
-              "share_diff_pp": 0.06
-            },
-            "50": {
-              "area_diff_km2": 2.441,
-              "share_diff_pp": 0.2
-            },
-            "60": {
-              "area_diff_km2": -15.635,
-              "share_diff_pp": -1.28
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -0.151,
-              "share_diff_pp": -0.01
-            },
-            "90": {
-              "area_diff_km2": -0.004,
-              "share_diff_pp": 0.0
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "03633000": {
@@ -12359,52 +8772,6 @@
                   "share_pct": 1.23
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 46.141,
-              "share_diff_pp": 1.24
-            },
-            "20": {
-              "area_diff_km2": 0.002,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -38.9,
-              "share_diff_pp": -1.04
-            },
-            "40": {
-              "area_diff_km2": -4.234,
-              "share_diff_pp": -0.12
-            },
-            "50": {
-              "area_diff_km2": 2.746,
-              "share_diff_pp": 0.07
-            },
-            "60": {
-              "area_diff_km2": -3.099,
-              "share_diff_pp": -0.09
-            },
-            "70": {
-              "area_diff_km2": 2.387,
-              "share_diff_pp": 0.06
-            },
-            "80": {
-              "area_diff_km2": -1.782,
-              "share_diff_pp": -0.05
-            },
-            "90": {
-              "area_diff_km2": 0.143,
-              "share_diff_pp": 0.01
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": -3.405,
-              "share_diff_pp": -0.09
             }
           }
         },
@@ -12516,52 +8883,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 45.484,
-              "share_diff_pp": 2.43
-            },
-            "20": {
-              "area_diff_km2": -0.001,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 16.196,
-              "share_diff_pp": 0.86
-            },
-            "40": {
-              "area_diff_km2": -53.092,
-              "share_diff_pp": -2.83
-            },
-            "50": {
-              "area_diff_km2": 2.993,
-              "share_diff_pp": 0.16
-            },
-            "60": {
-              "area_diff_km2": -6.314,
-              "share_diff_pp": -0.34
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -6.416,
-              "share_diff_pp": -0.34
-            },
-            "90": {
-              "area_diff_km2": 1.15,
-              "share_diff_pp": 0.06
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "03656000": {
@@ -12671,52 +8992,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 36.017,
-              "share_diff_pp": 3.19
-            },
-            "20": {
-              "area_diff_km2": -0.006,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 2.41,
-              "share_diff_pp": 0.22
-            },
-            "40": {
-              "area_diff_km2": -32.379,
-              "share_diff_pp": -2.87
-            },
-            "50": {
-              "area_diff_km2": 0.263,
-              "share_diff_pp": 0.02
-            },
-            "60": {
-              "area_diff_km2": -5.354,
-              "share_diff_pp": -0.47
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.027,
-              "share_diff_pp": 0.01
-            },
-            "90": {
-              "area_diff_km2": -0.98,
-              "share_diff_pp": -0.09
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -12828,52 +9103,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 37.161,
-              "share_diff_pp": 2.73
-            },
-            "20": {
-              "area_diff_km2": -0.04,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -0.632,
-              "share_diff_pp": -0.05
-            },
-            "40": {
-              "area_diff_km2": -33.178,
-              "share_diff_pp": -2.44
-            },
-            "50": {
-              "area_diff_km2": -0.977,
-              "share_diff_pp": -0.07
-            },
-            "60": {
-              "area_diff_km2": -4.98,
-              "share_diff_pp": -0.36
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.498,
-              "share_diff_pp": 0.03
-            },
-            "90": {
-              "area_diff_km2": 2.149,
-              "share_diff_pp": 0.16
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "03705000": {
@@ -12983,52 +9212,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 4.551,
-              "share_diff_pp": 1.6
-            },
-            "20": {
-              "area_diff_km2": -0.005,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 2.266,
-              "share_diff_pp": 0.8
-            },
-            "40": {
-              "area_diff_km2": -8.268,
-              "share_diff_pp": -2.9
-            },
-            "50": {
-              "area_diff_km2": 4.253,
-              "share_diff_pp": 1.49
-            },
-            "60": {
-              "area_diff_km2": -3.083,
-              "share_diff_pp": -1.08
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.255,
-              "share_diff_pp": 0.09
-            },
-            "90": {
-              "area_diff_km2": 0.03,
-              "share_diff_pp": 0.01
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -13140,52 +9323,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 73.706,
-              "share_diff_pp": 3.02
-            },
-            "20": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -34.906,
-              "share_diff_pp": -1.42
-            },
-            "40": {
-              "area_diff_km2": -30.447,
-              "share_diff_pp": -1.25
-            },
-            "50": {
-              "area_diff_km2": 0.882,
-              "share_diff_pp": 0.04
-            },
-            "60": {
-              "area_diff_km2": -7.311,
-              "share_diff_pp": -0.3
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -2.277,
-              "share_diff_pp": -0.09
-            },
-            "90": {
-              "area_diff_km2": 0.353,
-              "share_diff_pp": 0.01
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "03653000": {
@@ -13295,52 +9432,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 23.18,
-              "share_diff_pp": 1.54
-            },
-            "20": {
-              "area_diff_km2": -0.019,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -0.599,
-              "share_diff_pp": -0.04
-            },
-            "40": {
-              "area_diff_km2": -7.818,
-              "share_diff_pp": -0.52
-            },
-            "50": {
-              "area_diff_km2": 8.225,
-              "share_diff_pp": 0.55
-            },
-            "60": {
-              "area_diff_km2": -7.283,
-              "share_diff_pp": -0.48
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -6.291,
-              "share_diff_pp": -0.42
-            },
-            "90": {
-              "area_diff_km2": -9.395,
-              "share_diff_pp": -0.63
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -13452,52 +9543,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 13.102,
-              "share_diff_pp": 1.24
-            },
-            "20": {
-              "area_diff_km2": -0.351,
-              "share_diff_pp": -0.03
-            },
-            "30": {
-              "area_diff_km2": -7.176,
-              "share_diff_pp": -0.68
-            },
-            "40": {
-              "area_diff_km2": 3.973,
-              "share_diff_pp": 0.37
-            },
-            "50": {
-              "area_diff_km2": 1.775,
-              "share_diff_pp": 0.17
-            },
-            "60": {
-              "area_diff_km2": -5.431,
-              "share_diff_pp": -0.51
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -0.058,
-              "share_diff_pp": 0.0
-            },
-            "90": {
-              "area_diff_km2": -5.834,
-              "share_diff_pp": -0.55
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "03618000": {
@@ -13607,52 +9652,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 20.243,
-              "share_diff_pp": 1.65
-            },
-            "20": {
-              "area_diff_km2": -0.198,
-              "share_diff_pp": -0.02
-            },
-            "30": {
-              "area_diff_km2": 10.506,
-              "share_diff_pp": 0.86
-            },
-            "40": {
-              "area_diff_km2": -28.587,
-              "share_diff_pp": -2.33
-            },
-            "50": {
-              "area_diff_km2": 8.044,
-              "share_diff_pp": 0.65
-            },
-            "60": {
-              "area_diff_km2": -7.711,
-              "share_diff_pp": -0.63
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.669,
-              "share_diff_pp": 0.05
-            },
-            "90": {
-              "area_diff_km2": -2.965,
-              "share_diff_pp": -0.24
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -13764,52 +9763,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 46.937,
-              "share_diff_pp": 2.58
-            },
-            "20": {
-              "area_diff_km2": -0.005,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 16.079,
-              "share_diff_pp": 0.88
-            },
-            "40": {
-              "area_diff_km2": -60.523,
-              "share_diff_pp": -3.32
-            },
-            "50": {
-              "area_diff_km2": 2.839,
-              "share_diff_pp": 0.15
-            },
-            "60": {
-              "area_diff_km2": -6.071,
-              "share_diff_pp": -0.34
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.337,
-              "share_diff_pp": 0.02
-            },
-            "90": {
-              "area_diff_km2": 0.407,
-              "share_diff_pp": 0.02
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "03621000": {
@@ -13919,52 +9872,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 17.301,
-              "share_diff_pp": 1.22
-            },
-            "20": {
-              "area_diff_km2": -0.025,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 7.941,
-              "share_diff_pp": 0.56
-            },
-            "40": {
-              "area_diff_km2": -20.534,
-              "share_diff_pp": -1.44
-            },
-            "50": {
-              "area_diff_km2": 6.748,
-              "share_diff_pp": 0.48
-            },
-            "60": {
-              "area_diff_km2": -7.76,
-              "share_diff_pp": -0.54
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -1.34,
-              "share_diff_pp": -0.1
-            },
-            "90": {
-              "area_diff_km2": -2.333,
-              "share_diff_pp": -0.16
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -14076,52 +9983,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 18.426,
-              "share_diff_pp": 1.22
-            },
-            "20": {
-              "area_diff_km2": -0.023,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 15.785,
-              "share_diff_pp": 1.05
-            },
-            "40": {
-              "area_diff_km2": -19.445,
-              "share_diff_pp": -1.29
-            },
-            "50": {
-              "area_diff_km2": 5.777,
-              "share_diff_pp": 0.39
-            },
-            "60": {
-              "area_diff_km2": -7.624,
-              "share_diff_pp": -0.51
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -0.521,
-              "share_diff_pp": -0.04
-            },
-            "90": {
-              "area_diff_km2": -12.375,
-              "share_diff_pp": -0.82
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "03628000": {
@@ -14231,52 +10092,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 40.12,
-              "share_diff_pp": 1.7
-            },
-            "20": {
-              "area_diff_km2": -0.092,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 9.194,
-              "share_diff_pp": 0.38
-            },
-            "40": {
-              "area_diff_km2": -39.399,
-              "share_diff_pp": -1.66
-            },
-            "50": {
-              "area_diff_km2": -0.372,
-              "share_diff_pp": -0.02
-            },
-            "60": {
-              "area_diff_km2": -8.955,
-              "share_diff_pp": -0.38
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -0.172,
-              "share_diff_pp": -0.01
-            },
-            "90": {
-              "area_diff_km2": -0.326,
-              "share_diff_pp": -0.01
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -14388,52 +10203,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 45.514,
-              "share_diff_pp": 2.49
-            },
-            "20": {
-              "area_diff_km2": -0.043,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -1.945,
-              "share_diff_pp": -0.11
-            },
-            "40": {
-              "area_diff_km2": -47.381,
-              "share_diff_pp": -2.6
-            },
-            "50": {
-              "area_diff_km2": 7.454,
-              "share_diff_pp": 0.41
-            },
-            "60": {
-              "area_diff_km2": -7.858,
-              "share_diff_pp": -0.43
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.846,
-              "share_diff_pp": 0.04
-            },
-            "90": {
-              "area_diff_km2": 3.413,
-              "share_diff_pp": 0.19
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "03627000": {
@@ -14543,52 +10312,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 21.128,
-              "share_diff_pp": 1.38
-            },
-            "20": {
-              "area_diff_km2": -0.001,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 22.661,
-              "share_diff_pp": 1.48
-            },
-            "40": {
-              "area_diff_km2": -44.637,
-              "share_diff_pp": -2.92
-            },
-            "50": {
-              "area_diff_km2": 9.578,
-              "share_diff_pp": 0.63
-            },
-            "60": {
-              "area_diff_km2": -10.978,
-              "share_diff_pp": -0.72
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 1.768,
-              "share_diff_pp": 0.11
-            },
-            "90": {
-              "area_diff_km2": 0.482,
-              "share_diff_pp": 0.03
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -14700,52 +10423,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 54.862,
-              "share_diff_pp": 3.08
-            },
-            "20": {
-              "area_diff_km2": -0.013,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 4.546,
-              "share_diff_pp": 0.25
-            },
-            "40": {
-              "area_diff_km2": -54.653,
-              "share_diff_pp": -3.06
-            },
-            "50": {
-              "area_diff_km2": 1.196,
-              "share_diff_pp": 0.07
-            },
-            "60": {
-              "area_diff_km2": -5.737,
-              "share_diff_pp": -0.32
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": -2.585,
-              "share_diff_pp": -0.15
-            },
-            "90": {
-              "area_diff_km2": 2.384,
-              "share_diff_pp": 0.14
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "03613000": {
@@ -14855,52 +10532,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 20.822,
-              "share_diff_pp": 1.5
-            },
-            "20": {
-              "area_diff_km2": -0.011,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 7.682,
-              "share_diff_pp": 0.55
-            },
-            "40": {
-              "area_diff_km2": -28.511,
-              "share_diff_pp": -2.04
-            },
-            "50": {
-              "area_diff_km2": 6.26,
-              "share_diff_pp": 0.45
-            },
-            "60": {
-              "area_diff_km2": -9.699,
-              "share_diff_pp": -0.7
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 1.823,
-              "share_diff_pp": 0.13
-            },
-            "90": {
-              "area_diff_km2": 1.635,
-              "share_diff_pp": 0.12
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -15012,52 +10643,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 21.959,
-              "share_diff_pp": 1.48
-            },
-            "20": {
-              "area_diff_km2": -0.011,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 1.167,
-              "share_diff_pp": 0.08
-            },
-            "40": {
-              "area_diff_km2": -22.727,
-              "share_diff_pp": -1.53
-            },
-            "50": {
-              "area_diff_km2": 2.813,
-              "share_diff_pp": 0.18
-            },
-            "60": {
-              "area_diff_km2": -5.408,
-              "share_diff_pp": -0.36
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.93,
-              "share_diff_pp": 0.06
-            },
-            "90": {
-              "area_diff_km2": 1.278,
-              "share_diff_pp": 0.09
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "03612000": {
@@ -15167,52 +10752,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 40.857,
-              "share_diff_pp": 2.37
-            },
-            "20": {
-              "area_diff_km2": -0.083,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": -2.423,
-              "share_diff_pp": -0.14
-            },
-            "40": {
-              "area_diff_km2": -32.151,
-              "share_diff_pp": -1.86
-            },
-            "50": {
-              "area_diff_km2": 3.5,
-              "share_diff_pp": 0.2
-            },
-            "60": {
-              "area_diff_km2": -7.905,
-              "share_diff_pp": -0.46
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 0.119,
-              "share_diff_pp": 0.01
-            },
-            "90": {
-              "area_diff_km2": -1.914,
-              "share_diff_pp": -0.11
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         },
@@ -15324,52 +10863,6 @@
                 }
               }
             }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 17.612,
-              "share_diff_pp": 0.8
-            },
-            "20": {
-              "area_diff_km2": -0.004,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 24.963,
-              "share_diff_pp": 1.13
-            },
-            "40": {
-              "area_diff_km2": 34.84,
-              "share_diff_pp": 1.59
-            },
-            "50": {
-              "area_diff_km2": 4.706,
-              "share_diff_pp": 0.21
-            },
-            "60": {
-              "area_diff_km2": -33.618,
-              "share_diff_pp": -1.53
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 9.4,
-              "share_diff_pp": 0.43
-            },
-            "90": {
-              "area_diff_km2": -57.9,
-              "share_diff_pp": -2.64
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            }
           }
         },
         "03651000": {
@@ -15479,52 +10972,6 @@
                   "share_pct": 0.0
                 }
               }
-            }
-          },
-          "changes_2020_2021": {
-            "10": {
-              "area_diff_km2": 27.201,
-              "share_diff_pp": 1.4
-            },
-            "20": {
-              "area_diff_km2": -0.012,
-              "share_diff_pp": 0.0
-            },
-            "30": {
-              "area_diff_km2": 42.228,
-              "share_diff_pp": 2.17
-            },
-            "40": {
-              "area_diff_km2": -27.066,
-              "share_diff_pp": -1.39
-            },
-            "50": {
-              "area_diff_km2": 4.199,
-              "share_diff_pp": 0.21
-            },
-            "60": {
-              "area_diff_km2": -74.911,
-              "share_diff_pp": -3.86
-            },
-            "70": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "80": {
-              "area_diff_km2": 12.077,
-              "share_diff_pp": 0.62
-            },
-            "90": {
-              "area_diff_km2": 16.283,
-              "share_diff_pp": 0.84
-            },
-            "95": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
-            },
-            "100": {
-              "area_diff_km2": 0.0,
-              "share_diff_pp": 0.0
             }
           }
         }
