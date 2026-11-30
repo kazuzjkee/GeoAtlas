@@ -164,6 +164,7 @@ def test_admin_bootstrap_production_creates_once_no_duplicates(tmp_path, monkeyp
     from fastapi.testclient import TestClient
     import server as srv
     prod_client = TestClient(srv.app, base_url="https://testserver")
+    prod_client.headers.update({"Sec-Fetch-Site": "same-origin"})
     login_res = prod_client.post("/api/auth/login", json={"email": "bootadmin", "password": "StrongBootPass123!"})
     assert login_res.status_code == 200
     assert login_res.json()["user"]["role"] == "admin"
@@ -240,6 +241,7 @@ def test_admin_bootstrap_with_populated_teachers_and_existing_email(tmp_path, mo
     from fastapi.testclient import TestClient
     import server as srv
     prod_client = TestClient(srv.app, base_url="https://testserver")
+    prod_client.headers.update({"Sec-Fetch-Site": "same-origin"})
     l_res = prod_client.post("/api/auth/login", json={"email": "newadmin@sfedu.ru", "password": "BrandNewAdmin123!"})
     assert l_res.status_code == 200
     assert l_res.json()["user"]["role"] == "admin"

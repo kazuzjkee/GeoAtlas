@@ -3,7 +3,9 @@
 
     const FAV_KEY = 'geoatlas_dict_favorites';
     const RECENT_KEY = 'geoatlas_dict_recent';
-    const FLASH_KEY = 'geoatlas_flashcards_v1';
+    const FLASH_KEY = 'geoatlas_flashcards_v2';
+    let activeFlashOwnerId = null;
+    const flashStorageKey = () => `${FLASH_KEY}:${activeFlashOwnerId ? `user:${activeFlashOwnerId}` : 'guest'}`;
 
     let dictData = { metadata: {}, categories: [], terms: [] };
     let termsBySlug = new Map();
@@ -527,13 +529,13 @@
 
     function loadLocalFlashcards() {
         try {
-            const obj = JSON.parse(localStorage.getItem(FLASH_KEY) || '{}');
+            const obj = JSON.parse(localStorage.getItem(flashStorageKey()) || '{}');
             return (obj && typeof obj === 'object') ? obj : {};
         } catch (e) { return {}; }
     }
 
     function saveLocalFlashcards(map) {
-        try { localStorage.setItem(FLASH_KEY, JSON.stringify(map)); } catch (e) {}
+        try { localStorage.setItem(flashStorageKey(), JSON.stringify(map)); } catch (e) {}
     }
 
     function markTermViewed(slug) {
@@ -552,9 +554,17 @@
     }
 
     async function syncGuestFlashcardsIfAuth() {
-        fcStateMap = loadLocalFlashcards();
-        const items = Object.values(fcStateMap);
         try {
+            const identity = await fetch('/api/auth/me');
+            if (!identity.ok) {
+                activeFlashOwnerId = null;
+                fcStateMap = loadLocalFlashcards();
+                return;
+            }
+            const account = (await identity.json()).user;
+            activeFlashOwnerId = Number(account?.id) || null;
+            fcStateMap = loadLocalFlashcards();
+            const items = Object.values(fcStateMap).map(item => ({ ...item, owner_id: activeFlashOwnerId }));
             const res = items.length
                 ? await fetch('/api/student/terms/sync', {
                     method: 'POST',
@@ -571,6 +581,14 @@
             }
         } catch (e) {}
     }
+
+    window.addEventListener('storage', (event) => {
+        if (event.key === 'sfeduStudent') {
+            activeFlashOwnerId = null;
+            fcStateMap = {};
+            syncGuestFlashcardsIfAuth();
+        }
+    });
 
     window.openFlashcardsMode = function (focusSlug) {
         const catView = document.getElementById('dict-catalog-view');
@@ -631,6 +649,7 @@
         const nextSec = status === 'repeat' ? 600 : ([1, 3, 7, 14][Math.min(3, Math.max(0, reps - 1))] * 86400);
         fcStateMap[t.slug] = {
             ...cur,
+            owner_id: activeFlashOwnerId,
             card_status: status,
             repetitions: reps,
             last_reviewed_at: now,
@@ -640,7 +659,7 @@
         fetch('/api/student/terms/progress', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ term_slug: t.slug, viewed: true, card_status: status }),
+            body: JSON.stringify({ term_slug: t.slug, viewed: true, card_status: status, event_id: crypto.randomUUID() }),
         }).catch(() => {});
 
         fcIdx = (fcIdx + 1) % Math.max(1, fcQueue.length);

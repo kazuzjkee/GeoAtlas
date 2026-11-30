@@ -19,6 +19,7 @@ def test_heatmap_empty(client):
 
 
 def test_heatmap_with_mistakes(client):
+    import db
     # Сохраняем 2 теста с ошибками для тестового студента
     payload1 = {
         "email": "heatmap_test@sfedu.ru", "name": "Heat Test", "group": "G-01",
@@ -34,8 +35,8 @@ def test_heatmap_with_mistakes(client):
         "mistakes_log": ["Аксайский район", "Зерноградский район"],
         "submission_id": "heat_sub_2"
     }
-    client.post("/api/results/save", json=payload1)
-    client.post("/api/results/save", json=payload2)
+    db.save_result(payload1)
+    db.save_result(payload2)
 
     res = client.get("/api/student/heatmap?email=heatmap_test@sfedu.ru")
     assert res.status_code == 200

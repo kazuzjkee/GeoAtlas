@@ -4,6 +4,7 @@ import sqlite3
 import threading
 import time
 import tempfile
+import hashlib
 from typing import Any, Dict, List, Optional, Tuple
 
 DATA_DIR = os.environ.get("GEOATLAS_DATA_DIR", tempfile.gettempdir())
@@ -36,6 +37,7 @@ def init_db():
                     accuracy INTEGER,
                     time_spent TEXT,
                     is_exam INTEGER,
+                    verification_status TEXT NOT NULL DEFAULT 'legacy_unverified',
                     is_adaptive INTEGER DEFAULT 0,
                     exam_token TEXT,
                     violations INTEGER,
@@ -95,6 +97,28 @@ def init_db():
                     id INTEGER PRIMARY KEY CHECK (id = 1),
                     session_data TEXT NOT NULL,
                     updated_at REAL
+                );
+
+                CREATE TABLE IF NOT EXISTS exam_sessions (
+                    session_id TEXT PRIMARY KEY,
+                    teacher_id TEXT NOT NULL,
+                    group_id TEXT NOT NULL,
+                    session_data TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    started_at_ms INTEGER NOT NULL,
+                    end_at_ms INTEGER NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_exam_sessions_teacher ON exam_sessions(teacher_id,status,started_at_ms);
+                CREATE INDEX IF NOT EXISTS idx_exam_sessions_group ON exam_sessions(group_id,status,started_at_ms);
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_exam_active_group ON exam_sessions(group_id) WHERE status='active';
+
+                CREATE TABLE IF NOT EXISTS legacy_migrations (
+                    source_name TEXT PRIMARY KEY,
+                    source_sha256 TEXT NOT NULL,
+                    source_count INTEGER NOT NULL,
+                    verified_count INTEGER NOT NULL,
+                    completed_at REAL NOT NULL
                 );
 
                 CREATE TABLE IF NOT EXISTS site_stats (
@@ -201,6 +225,14 @@ def init_db():
                 CREATE INDEX IF NOT EXISTS idx_stp_user_term ON student_term_progress(user_id, term_slug);
                 CREATE INDEX IF NOT EXISTS idx_stp_user_review ON student_term_progress(user_id, next_review_at);
 
+                CREATE TABLE IF NOT EXISTS student_term_events (
+                    user_id INTEGER NOT NULL,
+                    event_id TEXT NOT NULL,
+                    term_slug TEXT NOT NULL,
+                    created_at REAL NOT NULL,
+                    PRIMARY KEY (user_id, event_id)
+                );
+
                 CREATE TABLE IF NOT EXISTS practice_attempts (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     submission_id TEXT NOT NULL UNIQUE,
@@ -234,21 +266,17 @@ def init_db():
                 CREATE INDEX IF NOT EXISTS idx_app_errors_time ON app_error_events(created_at);
             """)
             conn.commit()
-            for alter_sql in (
-                "ALTER TABLE results ADD COLUMN is_adaptive INTEGER DEFAULT 0",
-                "ALTER TABLE results ADD COLUMN user_id INTEGER DEFAULT NULL",
-                "ALTER TABLE telemetry_events ADD COLUMN actor_hash TEXT NOT NULL DEFAULT ''",
+            for table, column, declaration in (
+                ("results", "is_adaptive", "INTEGER DEFAULT 0"),
+                ("results", "user_id", "INTEGER DEFAULT NULL"),
+                ("results", "verification_status", "TEXT NOT NULL DEFAULT 'legacy_unverified'"),
+                ("telemetry_events", "actor_hash", "TEXT NOT NULL DEFAULT ''"),
             ):
-                try:
-                    conn.execute(alter_sql)
-                    conn.commit()
-                except Exception:
-                    pass
-            try:
-                conn.execute("CREATE INDEX IF NOT EXISTS idx_telemetry_actor ON telemetry_events(actor_hash, event_type, created_at)")
-                conn.commit()
-            except Exception:
-                pass
+                existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+                if column not in existing:
+                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_telemetry_actor ON telemetry_events(actor_hash, event_type, created_at)")
+            conn.commit()
         finally:
             conn.close()
 
@@ -278,6 +306,32 @@ def load_results() -> List[Dict[str, Any]]:
         finally:
             conn.close()
 
+
+def load_public_leaderboard(limit: int = 25) -> List[Dict[str, Any]]:
+    """Return an explicit public projection of training results only."""
+    with _lock:
+        conn = _conn()
+        try:
+            rows = conn.execute("""
+                SELECT quiz_type, score, max_score, accuracy
+                FROM results WHERE COALESCE(is_exam, 0) = 0
+                ORDER BY accuracy DESC, score DESC, created_at ASC
+                LIMIT ?
+            """, (min(max(int(limit), 1), 25),)).fetchall()
+            return [
+                {
+                    "rank": index,
+                    "name": f"Участник №{index}",
+                    "quiz_type": row["quiz_type"],
+                    "score": row["score"],
+                    "max_score": row["max_score"],
+                    "accuracy": row["accuracy"],
+                }
+                for index, row in enumerate(rows, start=1)
+            ]
+        finally:
+            conn.close()
+
 def save_result(result: Dict[str, Any]) -> Dict[str, Any]:
     sub_id = str(result.get("submission_id") or "").strip()
     if not sub_id:
@@ -285,53 +339,26 @@ def save_result(result: Dict[str, Any]) -> Dict[str, Any]:
     with _lock:
         conn = _conn()
         try:
+            conn.execute("BEGIN IMMEDIATE")
             existing = conn.execute(
-                "SELECT score, accuracy FROM results WHERE submission_id = ?",
+                "SELECT user_id, email, score, accuracy, verification_status FROM results WHERE submission_id = ?",
                 (sub_id,)
             ).fetchone()
             if existing:
-                if (result.get("score", 0) > existing["score"]) or \
-                   (result.get("accuracy", 0) > existing["accuracy"]):
-                    conn.execute("""
-                        UPDATE results SET
-                            date=?, email=?, name=?, grp=?, quiz_type=?,
-                            score=?, max_score=?, accuracy=?, time_spent=?,
-                            is_exam=?, is_adaptive=?, exam_token=?, violations=?, exam_status=?,
-                            session_id=?, teacher_id=?, mistakes_log=?,
-                            client_timestamp=?, created_at=?
-                        WHERE submission_id=?
-                    """, (
-                        result.get("date", ""),
-                        result.get("email", ""),
-                        result.get("name", ""),
-                        result.get("group", ""),
-                        result.get("quiz_type", ""),
-                        result.get("score", 0),
-                        result.get("max_score", 0),
-                        result.get("accuracy", 0),
-                        result.get("time_spent", ""),
-                        1 if result.get("is_exam") else 0,
-                        1 if result.get("is_adaptive") else 0,
-                        result.get("exam_token", ""),
-                        result.get("violations", 0),
-                        result.get("exam_status", "Сдано"),
-                        result.get("session_id", ""),
-                        result.get("teacher_id", ""),
-                        json.dumps(result.get("mistakes_log", []), ensure_ascii=False),
-                        result.get("client_timestamp", 0),
-                        time.time(),
-                        sub_id
-                    ))
-                    conn.commit()
-                    return {"status": "ok", "deduplicated": True, "updated": True}
-                return {"status": "ok", "deduplicated": True, "updated": False}
+                if (result.get("user_id") is not None and existing["user_id"] != result.get("user_id")) or \
+                   (result.get("user_id") is None and str(existing["email"] or "").lower() != str(result.get("email") or "").lower()):
+                    return {"status": "conflict", "detail": "submission_id belongs to another user"}
+                return {"status": "ok", "deduplicated": True, "updated": False,
+                        "score": existing["score"], "accuracy": existing["accuracy"],
+                        "verification_status": existing["verification_status"]}
             conn.execute("""
                 INSERT INTO results (
                     submission_id, date, email, name, grp, quiz_type,
                     score, max_score, accuracy, time_spent, is_exam, is_adaptive,
                     exam_token, violations, exam_status, session_id,
-                    teacher_id, mistakes_log, client_timestamp, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    teacher_id, mistakes_log, client_timestamp, created_at,
+                    user_id, verification_status
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, (
                 sub_id,
                 result.get("date", ""),
@@ -352,10 +379,14 @@ def save_result(result: Dict[str, Any]) -> Dict[str, Any]:
                 result.get("teacher_id", ""),
                 json.dumps(result.get("mistakes_log", []), ensure_ascii=False),
                 result.get("client_timestamp", 0),
-                time.time()
+                time.time(),
+                result.get("user_id"),
+                result.get("verification_status", "legacy_unverified"),
             ))
             conn.commit()
-            return {"status": "ok", "deduplicated": False}
+            return {"status": "ok", "deduplicated": False,
+                    "score": result.get("score", 0), "accuracy": result.get("accuracy", 0),
+                    "verification_status": result.get("verification_status", "legacy_unverified")}
         finally:
             conn.close()
 
@@ -1007,123 +1038,227 @@ def save_active_session_db(data: Optional[Dict[str, Any]]) -> None:
         finally:
             conn.close()
 
+
+def create_exam_session(data: Dict[str, Any]) -> Dict[str, Any]:
+    now_ms = int(time.time() * 1000)
+    with _lock:
+        conn = _conn()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            conn.execute("""UPDATE exam_sessions SET status='completed',updated_at=?
+                WHERE status='active' AND end_at_ms<=?""", (time.time(), now_ms))
+            existing = conn.execute("SELECT session_id FROM exam_sessions WHERE group_id=? AND status='active'", (data["group_id"],)).fetchone()
+            if existing:
+                conn.rollback()
+                raise ValueError("У группы уже есть активная сессия")
+            conn.execute("""INSERT INTO exam_sessions
+                (session_id,teacher_id,group_id,session_data,status,started_at_ms,end_at_ms,updated_at)
+                VALUES (?,?,?,?,?,?,?,?)""", (
+                data["session_id"], data["teacher_id"], data["group_id"],
+                json.dumps(data, ensure_ascii=False), "active", data["started_at"], data["end_time"], time.time(),
+            ))
+            conn.commit()
+            return data
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+
+def load_exam_session(session_id: Optional[str] = None, group_id: Optional[str] = None,
+                      teacher_id: Optional[str] = None, active_only: bool = True) -> Optional[Dict[str, Any]]:
+    now_ms = int(time.time() * 1000)
+    with _lock:
+        conn = _conn()
+        try:
+            conn.execute("""UPDATE exam_sessions SET status='completed',updated_at=?
+                WHERE status='active' AND end_at_ms<=?""", (time.time(), now_ms))
+            conn.commit()
+            conditions = ["1=1"]
+            params: List[Any] = []
+            for column, value in (("session_id", session_id), ("group_id", group_id), ("teacher_id", teacher_id)):
+                if value is not None:
+                    conditions.append(f"{column}=?")
+                    params.append(value)
+            if active_only:
+                conditions.append("status='active'")
+            row = conn.execute("SELECT * FROM exam_sessions WHERE " + " AND ".join(conditions) +
+                               " ORDER BY started_at_ms DESC LIMIT 1", params).fetchone()
+            if not row:
+                return None
+            data = json.loads(row["session_data"])
+            data["status"] = row["status"]
+            return data
+        finally:
+            conn.close()
+
+
+def stop_exam_session(session_id: str, teacher_id: Optional[str] = None) -> bool:
+    with _lock:
+        conn = _conn()
+        try:
+            sql = "UPDATE exam_sessions SET status='stopped',updated_at=? WHERE session_id=? AND status='active'"
+            args: List[Any] = [time.time(), session_id]
+            if teacher_id is not None:
+                sql += " AND teacher_id=?"
+                args.append(teacher_id)
+            changed = conn.execute(sql, args).rowcount
+            conn.commit()
+            return changed == 1
+        finally:
+            conn.close()
+
 # Legacy Migration
 
-def migrate_legacy_json(base_dir: str):
-    import os as _os
-    conn = _conn()
-    try:
-        has_results = conn.execute("SELECT COUNT(*) as c FROM results").fetchone()["c"]
-        has_groups = conn.execute("SELECT COUNT(*) as c FROM groups").fetchone()["c"]
-        has_sessions = conn.execute("SELECT COUNT(*) as c FROM sessions_history").fetchone()["c"]
-        has_teachers = conn.execute("SELECT COUNT(*) as c FROM teachers").fetchone()["c"]
-        has_branding = conn.execute("SELECT COUNT(*) as c FROM branding").fetchone()["c"]
-        has_active = conn.execute("SELECT COUNT(*) as c FROM active_session").fetchone()["c"]
-    finally:
-        conn.close()
+_LEGACY_SOURCES = {
+    "quiz_results.json": ("results", list),
+    "groups.json": ("groups", list),
+    "sessions_history.json": ("sessions_history", list),
+    "teachers.json": ("teachers", list),
+    "branding.json": ("branding", dict),
+    "active_session.json": ("active_session", dict),
+}
 
-    p_results = _os.path.join(base_dir, "quiz_results.json")
-    if _os.path.exists(p_results):
-        try:
-            if has_results == 0:
-                with open(p_results, "r", encoding="utf-8") as f:
-                    for r in json.load(f):
-                        if not r.get("submission_id"):
-                            r["submission_id"] = f"legacy_{int(time.time()*1000)}_{abs(hash(str(r))) % 100000}"
-                        save_result(r)
-        except Exception:
-            pass
-        finally:
-            try:
-                _os.remove(p_results)
-            except Exception:
-                pass
 
-    p_groups = _os.path.join(base_dir, "groups.json")
-    if _os.path.exists(p_groups):
-        try:
-            if has_groups == 0:
-                with open(p_groups, "r", encoding="utf-8") as f:
-                    for g in json.load(f):
-                        save_group(g)
-        except Exception:
-            pass
-        finally:
-            try:
-                _os.remove(p_groups)
-            except Exception:
-                pass
+def _legacy_items(source_name: str, data: Any) -> List[Tuple[str, Dict[str, Any]]]:
+    """Validate the complete source before any row is written."""
+    expected_type = _LEGACY_SOURCES[source_name][1]
+    if not isinstance(data, expected_type):
+        raise ValueError(f"{source_name}: expected {expected_type.__name__}")
+    if isinstance(data, dict):
+        if source_name == "branding.json":
+            if not all(isinstance(k, str) and k and isinstance(v, (str, int, float, bool, list, dict, type(None))) for k, v in data.items()):
+                raise ValueError(f"{source_name}: invalid branding entry")
+            return [(key, {"value": value}) for key, value in data.items()]
+        return [("1", data)] if data else []
 
-    p_sessions = _os.path.join(base_dir, "sessions_history.json")
-    if _os.path.exists(p_sessions):
-        try:
-            if has_sessions == 0:
-                with open(p_sessions, "r", encoding="utf-8") as f:
-                    for s in json.load(f):
-                        record_session_history(s)
-        except Exception:
-            pass
-        finally:
-            try:
-                _os.remove(p_sessions)
-            except Exception:
-                pass
+    items = []
+    seen = set()
+    for index, item in enumerate(data):
+        if not isinstance(item, dict):
+            raise ValueError(f"{source_name}: item {index} is not an object")
+        if source_name == "quiz_results.json":
+            if not isinstance(item.get("email"), str) or not item["email"].strip():
+                raise ValueError(f"{source_name}: missing email at item {index}")
+            key = str(item.get("submission_id") or "").strip() or "legacy_" + hashlib.sha256(
+                json.dumps(item, ensure_ascii=False, sort_keys=True).encode("utf-8")
+            ).hexdigest()[:32]
+        elif source_name == "groups.json":
+            key = str(item.get("id") or "").strip()
+            if not isinstance(item.get("students", []), list):
+                raise ValueError(f"{source_name}: invalid students at item {index}")
+        elif source_name == "sessions_history.json":
+            key = str(item.get("sessionId") or item.get("session_id") or "").strip()
+        else:
+            username = str(item.get("username") or "").strip()
+            key = str(item.get("teacher_id") or "").strip() or ("teacher-" + username if username else "")
+            if not username or not isinstance(item.get("password_hash"), str) or not item["password_hash"]:
+                raise ValueError(f"{source_name}: invalid teacher at item {index}")
+        if not key or key in seen:
+            raise ValueError(f"{source_name}: missing or duplicate key at item {index}")
+        seen.add(key)
+        items.append((key, item))
+    return items
 
-    p_teachers = _os.path.join(base_dir, "teachers.json")
-    if _os.path.exists(p_teachers):
-        try:
-            if has_teachers == 0:
-                with open(p_teachers, "r", encoding="utf-8") as f:
-                    teachers_data = json.load(f)
-                    if isinstance(teachers_data, list):
-                        seen_ids = set()
-                        for t in teachers_data:
-                            t_id = t.get("teacher_id")
-                            uname = t.get("username", "")
-                            if not t_id or t_id in seen_ids:
-                                t_id = f"teacher-{uname}" if uname else f"teacher-{int(time.time()*1000)}"
-                                t["teacher_id"] = t_id
-                            seen_ids.add(t_id)
-                            save_teacher_db(t)
-        except Exception:
-            pass
-        finally:
-            try:
-                _os.remove(p_teachers)
-            except Exception:
-                pass
 
-    p_branding = _os.path.join(base_dir, "branding.json")
-    if _os.path.exists(p_branding):
-        try:
-            if has_branding == 0:
-                with open(p_branding, "r", encoding="utf-8") as f:
-                    branding_data = json.load(f)
-                    if isinstance(branding_data, dict):
-                        save_branding_db(branding_data)
-        except Exception:
-            pass
-        finally:
-            try:
-                _os.remove(p_branding)
-            except Exception:
-                pass
+def _insert_legacy_item(conn: sqlite3.Connection, source_name: str, key: str, item: Dict[str, Any]) -> None:
+    if source_name == "quiz_results.json":
+        conn.execute("""INSERT INTO results (
+            submission_id, date, email, name, grp, quiz_type, score, max_score,
+            accuracy, time_spent, is_exam, is_adaptive, exam_token, violations,
+            exam_status, session_id, teacher_id, mistakes_log, client_timestamp, created_at
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""", (
+            key, item.get("date", ""), item["email"], item.get("name", ""),
+            item.get("group", ""), item.get("quiz_type", ""), item.get("score", 0),
+            item.get("max_score", 0), item.get("accuracy", 0), item.get("time_spent", ""),
+            int(bool(item.get("is_exam"))), int(bool(item.get("is_adaptive"))),
+            item.get("exam_token", ""), item.get("violations", 0),
+            item.get("exam_status", "Сдано"), item.get("session_id", ""),
+            item.get("teacher_id", ""), json.dumps(item.get("mistakes_log", []), ensure_ascii=False),
+            item.get("client_timestamp", 0), time.time(),
+        ))
+    elif source_name == "groups.json":
+        conn.execute("INSERT INTO groups (id,name,description,students,teacher_id,created_at,updated_at) VALUES (?,?,?,?,?,?,?)", (
+            key, item.get("name", ""), item.get("description", ""),
+            json.dumps(item.get("students", []), ensure_ascii=False),
+            item.get("teacher_id", "teacher-ivanov"), item.get("created_at", ""), time.time(),
+        ))
+    elif source_name == "sessions_history.json":
+        conn.execute("INSERT INTO sessions_history (session_id,data,updated_at) VALUES (?,?,?)", (
+            key, json.dumps(item, ensure_ascii=False), time.time(),
+        ))
+    elif source_name == "teachers.json":
+        conn.execute("INSERT INTO teachers (teacher_id,username,password_hash,full_name,organization,department,role) VALUES (?,?,?,?,?,?,?)", (
+            key, item["username"], item["password_hash"], item.get("full_name", ""),
+            item.get("organization", ""), item.get("department", ""), item.get("role", "teacher"),
+        ))
+    elif source_name == "branding.json":
+        value = item["value"]
+        conn.execute("INSERT INTO branding (key,value) VALUES (?,?)", (
+            key, value if isinstance(value, str) else json.dumps(value, ensure_ascii=False),
+        ))
+    else:
+        conn.execute("INSERT INTO active_session (id,session_data,updated_at) VALUES (1,?,?)", (
+            json.dumps(item, ensure_ascii=False), time.time(),
+        ))
 
-    p_active = _os.path.join(base_dir, "active_session.json")
-    if _os.path.exists(p_active):
+
+def migrate_legacy_json(base_dir: str) -> Dict[str, str]:
+    """Import each complete legacy source once; leave originals available for recovery."""
+    sources = []
+    for name in _LEGACY_SOURCES:
+        path = os.path.join(base_dir, name)
+        if not os.path.isfile(path):
+            continue
+        raw = open(path, "rb").read()
         try:
-            if has_active == 0:
-                with open(p_active, "r", encoding="utf-8") as f:
-                    active_data = json.load(f)
-                    if isinstance(active_data, dict) and active_data:
-                        save_active_session_db(active_data)
-        except Exception:
-            pass
+            data = json.loads(raw.decode("utf-8-sig"))
+        except (UnicodeError, json.JSONDecodeError) as exc:
+            raise ValueError(f"{name}: invalid JSON") from exc
+        sources.append((name, hashlib.sha256(raw).hexdigest(), _legacy_items(name, data)))
+
+    outcomes = {}
+    with _lock:
+        conn = _conn()
+        try:
+            for name, digest, items in sources:
+                table = _LEGACY_SOURCES[name][0]
+                conn.execute("BEGIN IMMEDIATE")
+                try:
+                    completed = conn.execute("SELECT source_sha256 FROM legacy_migrations WHERE source_name=?", (name,)).fetchone()
+                    if completed:
+                        if completed["source_sha256"] != digest:
+                            raise ValueError(f"{name}: source changed after migration")
+                        outcomes[name] = "already_imported"
+                        conn.rollback()
+                        continue
+                    existing = conn.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
+                    if existing:
+                        outcomes[name] = "skipped_nonempty_destination"
+                        conn.rollback()
+                        continue
+                    key_column = {"quiz_results.json": "submission_id", "groups.json": "id",
+                                  "sessions_history.json": "session_id", "teachers.json": "teacher_id",
+                                  "branding.json": "key", "active_session.json": "id"}[name]
+                    for key, item in items:
+                        _insert_legacy_item(conn, name, key, item)
+                    verified = sum(conn.execute(
+                        f"SELECT COUNT(*) FROM {table} WHERE {key_column}=?", (key,)
+                    ).fetchone()[0] for key, _ in items)
+                    if verified != len(items):
+                        raise RuntimeError(f"{name}: transferred {verified}/{len(items)} rows")
+                    conn.execute("INSERT INTO legacy_migrations VALUES (?,?,?,?,?)", (
+                        name, digest, len(items), verified, time.time(),
+                    ))
+                    conn.commit()
+                    outcomes[name] = "imported"
+                except Exception:
+                    conn.rollback()
+                    raise
         finally:
-            try:
-                _os.remove(p_active)
-            except Exception:
-                pass
+            conn.close()
+    return outcomes
 
 
 def get_site_stat(key: str = "site_visits") -> int:
@@ -2541,6 +2676,7 @@ def upsert_student_term_progress(
     card_status: Optional[str] = None,
     verified: bool = False,
     now_ts: Optional[float] = None,
+    event_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     slug = (term_slug or "").strip()
     if not slug:
@@ -2553,6 +2689,18 @@ def upsert_student_term_progress(
                 "SELECT * FROM student_term_progress WHERE user_id = ? AND term_slug = ?",
                 (user_id, slug),
             ).fetchone()
+            if event_id and conn.execute(
+                "SELECT 1 FROM student_term_events WHERE user_id=? AND event_id=?",
+                (user_id, event_id),
+            ).fetchone():
+                return {
+                    "term_slug": slug, "viewed": bool(row and row["viewed_at"]),
+                    "card_status": row["card_status"] if row else "none",
+                    "repetitions": int(row["repetitions"]) if row else 0,
+                    "last_reviewed_at": row["last_reviewed_at"] if row else None,
+                    "next_review_at": row["next_review_at"] if row else None,
+                    "verified": bool(row and row["verified_at"]),
+                }
             viewed_at = row["viewed_at"] if row else None
             if viewed and viewed_at is None:
                 viewed_at = ts
@@ -2565,7 +2713,7 @@ def upsert_student_term_progress(
             last_rev = row["last_reviewed_at"] if row else None
             next_rev = row["next_review_at"] if row else None
 
-            if card_status in ("repeat", "known"):
+            if card_status in ("repeat", "known") and (event_id or card_status != cur_status):
                 cur_status = card_status
                 reps = (reps + 1) if card_status == "known" else 0
                 last_rev = ts
@@ -2590,6 +2738,10 @@ def upsert_student_term_progress(
                     """,
                     (user_id, slug, viewed_at, cur_status, reps, last_rev, next_rev, verified_at, ts),
                 )
+            if event_id:
+                conn.execute("INSERT INTO student_term_events (user_id,event_id,term_slug,created_at) VALUES (?,?,?,?)", (
+                    user_id, event_id, slug, ts,
+                ))
             conn.commit()
             return {
                 "term_slug": slug,
@@ -2608,18 +2760,42 @@ def sync_student_terms_batch(user_id: int, items: List[Dict[str, Any]]) -> Dict[
     synced = 0
     for item in (items or [])[:300]:
         slug = str(item.get("term_slug") or "").strip()
-        if not slug:
+        if not slug or item.get("owner_id") != user_id:
             continue
         status = item.get("card_status")
         if status not in ("repeat", "known", "none", None):
-            status = None
-        upsert_student_term_progress(
-            user_id=user_id,
-            term_slug=slug,
-            viewed=bool(item.get("viewed")),
-            card_status=status if status in ("repeat", "known") else None,
-            verified=False,
-        )
+            continue
+        reviewed_at = item.get("last_reviewed_at")
+        reps = item.get("repetitions", 0)
+        if reviewed_at is not None:
+            try:
+                reviewed_at = float(reviewed_at)
+                reps = max(0, min(int(reps), 10000))
+            except (TypeError, ValueError):
+                continue
+            if reviewed_at <= 0 or reviewed_at > time.time() + 60:
+                continue
+        with _lock:
+            conn = _conn()
+            try:
+                row = conn.execute("SELECT * FROM student_term_progress WHERE user_id=? AND term_slug=?", (user_id, slug)).fetchone()
+                if row and (reviewed_at is None or reviewed_at <= (row["last_reviewed_at"] or 0)):
+                    continue
+                now = time.time()
+                viewed_at = (row["viewed_at"] if row else None) or (now if item.get("viewed") else None)
+                next_review = _compute_next_review(status, max(1, reps), reviewed_at) if reviewed_at and status in ("repeat", "known") else None
+                if row:
+                    conn.execute("""UPDATE student_term_progress SET viewed_at=?,card_status=?,repetitions=?,
+                        last_reviewed_at=?,next_review_at=?,updated_at=? WHERE user_id=? AND term_slug=?""",
+                        (viewed_at, status, reps, reviewed_at, next_review, now, user_id, slug))
+                else:
+                    conn.execute("""INSERT INTO student_term_progress
+                        (user_id,term_slug,viewed_at,card_status,repetitions,last_reviewed_at,next_review_at,updated_at)
+                        VALUES (?,?,?,?,?,?,?,?)""",
+                        (user_id, slug, viewed_at, status or "none", reps, reviewed_at, next_review, now))
+                conn.commit()
+            finally:
+                conn.close()
         synced += 1
     return {"synced": synced, **get_student_terms_progress(user_id)}
 

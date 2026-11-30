@@ -8,6 +8,12 @@ function escapeHtml(str) {
         .replace(/'/g, '&#039;');
 }
 
+function resultStatusLabel(result) {
+    return result.verification_status === 'verified_exam'
+        ? (result.exam_status || 'Проверено сервером')
+        : 'Непроверенный тренировочный результат';
+}
+
 let allResults = [];
     let allGroups = [];
     let activeSession = null;
@@ -19,39 +25,6 @@ let allResults = [];
     let allTeachers = [];
     let rawServerResults = [];
     let rawServerGroups = [];
-
-    const DEFAULT_PRESET_GROUPS = [
-        {
-            id: "grp-geofak-51",
-            name: "ИНоЗ-51 (ВКР)",
-            description: "5 курс, профиль: География и Экономика (ВКР)",
-            students: [
-                { name: "Литвинов Е. К.", email: "elitvinov@sfedu.ru" },
-                { name: "Иванов И. И.", email: "ivanov@sfedu.ru" },
-                { name: "Сидорова М. В.", email: "sidorova@sfedu.ru" }
-            ],
-            created_at: "26.10.2026 10:00"
-        },
-        {
-            id: "grp-econom-31",
-            name: "Эконом-31 (ЮФО)",
-            description: "3 курс, экономический анализ и ВРП",
-            students: [
-                { name: "Петров А. С.", email: "petrov@sfedu.ru" }
-            ],
-            created_at: "26.10.2026 10:00"
-        },
-        {
-            id: "grp-geofak-41",
-            name: "ИНоЗ-41 (Бакалавриат)",
-            description: "4 курс, картография и ГИС",
-            students: [
-                { name: "Ковалев Д. В.", email: "kovalev@sfedu.ru" },
-                { name: "Смирнова А. А.", email: "smirnova@sfedu.ru" }
-            ],
-            created_at: "26.10.2026 10:00"
-        }
-    ];
 
     function initData() {
         // Загрузка профиля преподавателя
@@ -90,64 +63,22 @@ let allResults = [];
         }
 
         // Загрузка результатов тестирования
-        let serverResultsLoaded = false;
         try {
             const raw = document.getElementById('server-results-data').textContent.trim();
             if (raw && raw !== '__SERVER_RESULTS_JSON__') {
                 allResults = JSON.parse(raw);
-                serverResultsLoaded = true;
             }
         } catch (e) {
             allResults = [];
         }
 
-        if (!serverResultsLoaded) {
-            try {
-                const local = localStorage.getItem('rostovQuizResults');
-                if (local) {
-                    const parsed = JSON.parse(local);
-                    if (Array.isArray(parsed) && parsed.length > 0) {
-                        allResults = parsed.map(r => ({
-                            date: r.date,
-                            name: r.student || r.name || 'Анонимно',
-                            email: r.email || '-',
-                            group: r.group || 'Не указана',
-                            quiz_type: r.type || r.quiz_type || 'Общий',
-                            score: r.score,
-                            max_score: r.maxScore || r.max_score,
-                            accuracy: r.accuracy,
-                            time_spent: r.time_spent,
-                            is_exam: !!r.is_exam,
-                            exam_token: r.exam_token || '',
-                            violations: r.violations || 0,
-                            exam_status: r.exam_status || 'Сдано',
-                            session_id: r.session_id || ''
-                        }));
-                    }
-                }
-            } catch (e) {}
-        }
-
         // Загрузка учебных групп
-        let serverGroupsLoaded = false;
         try {
             const grpRaw = document.getElementById('server-groups-data')?.textContent.trim();
             if (grpRaw && grpRaw !== '__SERVER_GROUPS_JSON__') {
                 allGroups = JSON.parse(grpRaw);
-                serverGroupsLoaded = true;
             }
         } catch (e) {}
-
-        if (!serverGroupsLoaded) {
-            try {
-                const localGrp = localStorage.getItem('sfeduGroups');
-                if (localGrp) allGroups = JSON.parse(localGrp);
-            } catch(e) {}
-        }
-        if (!allGroups || allGroups.length === 0) {
-            allGroups = DEFAULT_PRESET_GROUPS.slice();
-            localStorage.setItem('sfeduGroups', JSON.stringify(allGroups));
-        }
 
         buildKnownStudentsRoster();
 
@@ -159,12 +90,6 @@ let allResults = [];
             }
         } catch (e) {}
 
-        if (!activeSession) {
-            try {
-                const localSess = localStorage.getItem('activeExamSession');
-                if (localSess) activeSession = JSON.parse(localSess);
-            } catch(e) {}
-        }
 
         updateKPIs();
         updateMistakesAnalytics();
@@ -177,9 +102,7 @@ let allResults = [];
 
         const isDean = currentTeacher && (
             currentTeacher.role === 'dean' ||
-            currentTeacher.role === 'admin' ||
-            currentTeacher.username === 'dean_geo' ||
-            currentTeacher.username === 'admin'
+            currentTeacher.role === 'admin'
         );
         if (isDean) {
             initExecutiveDashboard();
@@ -485,7 +408,7 @@ let allResults = [];
         showToast(`Студент ${name} добавлен в каталог`);
     }
 
-    function saveGroupFromModal() {
+    async function saveGroupFromModal() {
         const idInput = document.getElementById('edit-group-id').value;
         const nameInput = document.getElementById('modal-group-name').value.trim();
         const descInput = document.getElementById('modal-group-desc').value.trim();
@@ -516,41 +439,42 @@ let allResults = [];
             teacher_id: (currentTeacher && currentTeacher.teacher_id) ? currentTeacher.teacher_id : 'teacher-geo-01'
         };
 
-        const existingIdx = allGroups.findIndex(g => g.id === groupId);
-        if (existingIdx >= 0) {
-            allGroups[existingIdx] = groupObj;
-        } else {
-            allGroups.push(groupObj);
+        try {
+            const response = await fetch('/api/admin/groups', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(groupObj)
+            });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const saved = await response.json();
+            allGroups = saved.groups;
+            rawServerGroups = allGroups.slice();
+            closeGroupModal();
+            renderGroupsManager();
+            renderDispatcherGroups();
+            showToast(`Группа «${nameInput}» успешно сохранена!`);
+        } catch (error) {
+            showToast(`Не удалось сохранить группу: ${error.message}`);
         }
-
-        // Сохраняем локально и отправляем на бэкенд
-        localStorage.setItem('sfeduGroups', JSON.stringify(allGroups));
-
-        fetch('/api/admin/groups', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(groupObj)
-        }).catch(() => {});
-
-        closeGroupModal();
-        renderGroupsManager();
-        renderDispatcherGroups();
-        showToast(`Группа «${nameInput}» успешно сохранена!`);
     }
 
-    function deleteGroup(groupId) {
+    async function deleteGroup(groupId) {
         const grp = allGroups.find(g => g.id === groupId);
         if (!grp) return;
 
         if (confirm(`Вы действительно хотите удалить группу «${grp.name}»?`)) {
-            allGroups = allGroups.filter(g => g.id !== groupId);
-            localStorage.setItem('sfeduGroups', JSON.stringify(allGroups));
-
-            fetch(`/api/admin/groups/${groupId}`, { method: 'DELETE' }).catch(() => {});
-
-            renderGroupsManager();
-            renderDispatcherGroups();
-            showToast(`Группа «${grp.name}» удалена`);
+            try {
+                const response = await fetch(`/api/admin/groups/${encodeURIComponent(groupId)}`, { method: 'DELETE' });
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+                const saved = await response.json();
+                allGroups = saved.groups;
+                rawServerGroups = allGroups.slice();
+                renderGroupsManager();
+                renderDispatcherGroups();
+                showToast(`Группа «${grp.name}» удалена`);
+            } catch (error) {
+                showToast(`Не удалось удалить группу: ${error.message}`);
+            }
         }
     }
 
@@ -582,7 +506,7 @@ let allResults = [];
 
     function handleDispatcherGroupChange() {}
 
-    function launchGroupTest() {
+    async function launchGroupTest() {
         const groupId = document.getElementById('dispatch-group-select').value;
         const group = allGroups.find(g => g.id === groupId);
 
@@ -602,32 +526,8 @@ let allResults = [];
         const questionCount = parseInt(document.getElementById('dispatch-count-select').value, 10);
         const timeLimitMinutes = parseInt(document.getElementById('dispatch-time-select').value, 10);
 
-        const now = Date.now();
-        const durationMs = timeLimitMinutes * 60 * 1000;
-
-        activeSession = {
-            sessionId: `SES-SFEDU-${Math.floor(Date.now() / 1000)}`,
-            groupId: group.id,
-            groupName: group.name,
-            mapUrl: mapUrl,
-            regionName: regionName,
-            quizType: quizType,
-            quizTypeName: quizTypeName,
-            questionCount: questionCount,
-            timeLimitMinutes: timeLimitMinutes,
-            sessionStartedAt: now,
-            durationMs: durationMs,
-            endTime: now + durationMs,
-            status: "active",
-            students: group.students || [],
-            teacher_id: (currentTeacher && currentTeacher.teacher_id) ? currentTeacher.teacher_id : 'teacher-geo-01'
-        };
-
-        // Сохранение в localStorage для мгновенного прототипа
-        localStorage.setItem('activeExamSession', JSON.stringify(activeSession));
-
-        // Отправка на бэкенд
-        fetch('/api/exam/launch', {
+        try {
+            const response = await fetch('/api/exam/launch', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -639,33 +539,28 @@ let allResults = [];
                 quizTypeName: quizTypeName,
                 questionCount: questionCount,
                 timeLimitMinutes: timeLimitMinutes,
-                teacher_id: (currentTeacher && currentTeacher.teacher_id) ? currentTeacher.teacher_id : 'teacher-geo-01'
+                teacher_id: (currentTeacher && currentTeacher.teacher_id) ? currentTeacher.teacher_id : ''
             })
-        }).catch(() => {});
-
-        checkActiveSessionState();
-        showToast(`🚀 Синхронный тест запущен для группы «${group.name}»!`);
-
-        const banner = document.getElementById('active-session-card');
-        if (banner) banner.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            });
+            const data = await response.json();
+            if (!response.ok) throw new Error(data.detail || 'Сервер не запустил сессию');
+            activeSession = data.session;
+            checkActiveSessionState();
+            showToast(`Синхронная тренировка запущена для группы «${group.name}». Аттестационная оценка пока недоступна.`);
+            document.getElementById('active-session-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } catch (error) {
+            showToast(error.message || 'Не удалось запустить сессию');
+        }
     }
 
     // Live session monitor
     function checkActiveSessionLoop() {
-        if (!activeSession) {
-            // Проверяем, не появилась ли активная сессия на сервере
-            fetch('/api/exam/active-session')
+        fetch('/api/exam/active-session' + (activeSession?.session_id ? `?session_id=${encodeURIComponent(activeSession.session_id)}` : ''))
                 .then(r => r.json())
                 .then(data => {
-                    if (data && data.session && data.session.status === 'active') {
-                        activeSession = data.session;
-                        checkActiveSessionState();
-                    }
+                    activeSession = data?.session || null;
+                    checkActiveSessionState();
                 }).catch(() => {});
-            return;
-        }
-
-        checkActiveSessionState();
     }
 
     function checkActiveSessionState() {
@@ -775,13 +670,20 @@ let allResults = [];
         tbody.innerHTML = html;
     }
 
-    function stopCurrentSession() {
+    async function stopCurrentSession() {
         if (!activeSession) return;
         if (confirm(`Принудительно остановить экзаменационную сессию для группы «${activeSession.groupName}»?`)) {
-            activeSession.status = 'stopped';
-            localStorage.setItem('activeExamSession', JSON.stringify(activeSession));
-
-            fetch('/api/exam/stop', { method: 'POST' }).catch(() => {});
+            try {
+                const response = await fetch('/api/exam/stop', {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ session_id: activeSession.session_id })
+                });
+                if (!response.ok) throw new Error('Сервер не подтвердил остановку');
+            } catch (error) {
+                showToast(error.message);
+                return;
+            }
+            activeSession = null;
 
             if (sessionCountdownTimer) {
                 clearInterval(sessionCountdownTimer);
@@ -860,7 +762,7 @@ let allResults = [];
         filtered.forEach(r => {
             const isExam = !!r.is_exam;
             const violations = parseInt(r.violations) || 0;
-            const statusRaw = r.exam_status || (isExam ? 'Сдано' : 'Пройдено');
+            const statusRaw = resultStatusLabel(r);
 
             let statusBadge = '';
             if (statusRaw.includes('Подозрение') || statusRaw.includes('Аннулировано') || violations >= 2) {
@@ -872,7 +774,7 @@ let allResults = [];
             } else if (statusRaw.includes('замечанием') || violations === 1) {
                 statusBadge = `<span class="status-badge status-yellow" title="1 уход с вкладки">⚠️ Замечание (1)</span>`;
             } else {
-                statusBadge = `<span class="status-badge status-green">✓ ${escapeHtml(statusRaw)}</span>`;
+                statusBadge = `<span class="status-badge ${r.verification_status === 'verified_exam' ? 'status-green' : 'status-yellow'}">${escapeHtml(statusRaw)}</span>`;
             }
 
             let modeBadge = `<span class="mode-badge mode-quiz">🎓 Викторина</span>`;
@@ -1573,13 +1475,13 @@ let allResults = [];
             return;
         }
 
-        showToast('⏳ Формирование официального PDF-отчета...');
+        showToast('⏳ Формирование отчета о тренировочных попытках...');
 
         const dateStr = new Date().toLocaleDateString('ru-RU') + ' ' + new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
         const teacherName = currentTeacher ? currentTeacher.full_name : 'Преподаватель ЮФУ';
         const orgName = currentTeacher ? currentTeacher.organization : 'Институт наук о Земле ЮФУ';
         const deptName = currentTeacher ? (currentTeacher.department || 'Институт наук о Земле (ИНоЗ) ЮФУ') : 'Кафедра социально-экономической географии и природопользования';
-        const isDean = currentTeacher && (currentTeacher.role === 'dean' || currentTeacher.role === 'admin' || currentTeacher.username === 'dean_geo' || currentTeacher.username === 'admin');
+        const isDean = currentTeacher && (currentTeacher.role === 'dean' || currentTeacher.role === 'admin');
 
         // Подсчет ключевых метрик для отчета
         const totalTests = allResults.length;
@@ -1597,7 +1499,7 @@ let allResults = [];
                     <td style="padding: 6px 8px;"><strong>${escapeHtml(r.name || 'Анонимно')}</strong></td>
                     <td style="padding: 6px 8px;">${escapeHtml(r.group || '-')}</td>
                     <td style="padding: 6px 8px;">${escapeHtml(r.quiz_type || 'Общий')}</td>
-                    <td style="padding: 6px 8px; text-align: center; color: ${statusClass}; font-weight: bold;">${escapeHtml(r.exam_status || (r.is_exam ? 'Сдано' : 'Пройдено'))}</td>
+                    <td style="padding: 6px 8px; text-align: center; color: ${statusClass}; font-weight: bold;">${escapeHtml(resultStatusLabel(r))}</td>
                     <td style="padding: 6px 8px; text-align: center; font-weight: bold;">${escapeHtml(r.score)} / ${escapeHtml(r.max_score)}</td>
                     <td style="padding: 6px 8px; text-align: center; font-weight: bold; color: ${r.accuracy >= 70 ? '#059669' : '#DC2626'};">${r.accuracy}%</td>
                     <td style="padding: 6px 8px; text-align: center;">${r.violations || 0}</td>
@@ -1620,14 +1522,14 @@ let allResults = [];
                 <div style="display: flex; align-items: center; gap: 15px;">
                     <div style="font-size: 38px;">🎓</div>
                     <div>
-                        <div style="font-size: 14px; font-weight: bold; color: #1E3A8A; text-transform: uppercase; letter-spacing: 0.5px;">Министерство науки и высшего образования РФ</div>
-                        <div style="font-size: 18px; font-weight: 800; color: #0F172A;">ЮЖНЫЙ ФЕДЕРАЛЬНЫЙ УНИВЕРСИТЕТ</div>
+                        <div style="font-size: 14px; font-weight: bold; color: #1E3A8A; text-transform: uppercase; letter-spacing: 0.5px;">GeoAtlas</div>
+                        <div style="font-size: 18px; font-weight: 800; color: #0F172A;">Отчёт о тренировочных попытках</div>
                         <div style="font-size: 13px; color: #4B5563;">${escapeHtml(orgName)} • ${escapeHtml(deptName)}</div>
                     </div>
                 </div>
                 <div style="text-align: right;">
                     <div style="display: inline-block; background: #EEF2FF; color: #3730A3; font-weight: bold; font-size: 11px; padding: 4px 10px; border-radius: 6px; border: 1px solid #C7D2FE;">
-                        ${isDean ? 'EXECUTIVE SUMMARY (ДЕКАНАТ)' : 'АТТЕСТАЦИОННАЯ ВЕДОМОСТЬ'}
+                        ${isDean ? 'Сводка по доступным группам' : 'Тренировочная сводка'}
                     </div>
                     <div style="font-size: 11px; color: #6B7280; margin-top: 5px;">Дата: ${dateStr}</div>
                 </div>
@@ -1635,25 +1537,25 @@ let allResults = [];
 
             <div style="margin-bottom: 20px;">
                 <h2 style="font-size: 18px; font-weight: 800; margin: 0 0 5px 0; color: #0F172A; text-align: center; text-transform: uppercase;">
-                    Сводный отчет академической успеваемости в системе GeoAtlas
+                    Сводный отчёт о тренировочных попытках в GeoAtlas
                 </h2>
                 <div style="font-size: 12px; color: #6B7280; text-align: center;">
-                    Ответственное лицо: <strong>${escapeHtml(teacherName)}</strong> • Режим: <strong>${isDean ? 'Сводка по всем кафедрам' : 'Кафедральная ведомость'}</strong>
+                    Пользователь: <strong>${escapeHtml(teacherName)}</strong> • Баллы и статусы не являются аттестационными оценками
                 </div>
             </div>
 
             <!-- KPI Cards -->
             <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 25px;">
                 <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 12px; text-align: center;">
-                    <div style="font-size: 11px; color: #64748B;">Всего попыток сдачи</div>
+                    <div style="font-size: 11px; color: #64748B;">Всего попыток</div>
                     <div style="font-size: 20px; font-weight: 800; color: #0284C7; margin-top: 3px;">${totalTests}</div>
                 </div>
                 <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 12px; text-align: center;">
-                    <div style="font-size: 11px; color: #64748B;">Контрольных срезов</div>
+                    <div style="font-size: 11px; color: #64748B;">Попыток в синхронном режиме</div>
                     <div style="font-size: 20px; font-weight: 800; color: #7C3AED; margin-top: 3px;">${examTests}</div>
                 </div>
                 <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 12px; text-align: center;">
-                    <div style="font-size: 11px; color: #64748B;">Средняя успеваемость</div>
+                    <div style="font-size: 11px; color: #64748B;">Средняя точность ответов</div>
                     <div style="font-size: 20px; font-weight: 800; color: #059669; margin-top: 3px;">${avgAcc}%</div>
                 </div>
                 <div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 12px; text-align: center;">
@@ -1665,7 +1567,7 @@ let allResults = [];
             <!-- Table -->
             <div style="margin-bottom: 30px;">
                 <div style="font-size: 13px; font-weight: 700; color: #1E293B; margin-bottom: 8px; text-transform: uppercase;">
-                    Ведомость контрольных и проверочных работ
+                    Список тренировочных попыток
                 </div>
                 <table style="width: 100%; border-collapse: collapse; border: 1px solid #CBD5E1; background: #FFFFFF;">
                     <thead>
@@ -1690,18 +1592,8 @@ let allResults = [];
             <!-- Signatures Footer -->
             <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-top: 40px; padding-top: 20px; border-top: 2px dashed #E2E8F0;">
                 <div>
-                    <div style="font-size: 11px; color: #64748B;">Электронный идентификатор отчета: SFEDU-EXECUTIVE-${Date.now()}</div>
+                    <div style="font-size: 11px; color: #64748B;">Идентификатор выгрузки: GEOATLAS-${Date.now()}</div>
                     <div style="font-size: 10px; color: #94A3B8; margin-top: 2px;">Сформировано автоматически интерактивным геоатласом GeoAtlas SaaS</div>
-                </div>
-                <div style="display: flex; gap: 40px;">
-                    <div style="text-align: center;">
-                        <div style="width: 180px; border-bottom: 1px solid #000; height: 30px;"></div>
-                        <div style="font-size: 11px; color: #475569; margin-top: 4px;">Преподаватель (подпись)</div>
-                    </div>
-                    <div style="text-align: center;">
-                        <div style="width: 180px; border-bottom: 1px solid #000; height: 30px;"></div>
-                        <div style="font-size: 11px; color: #475569; margin-top: 4px;">Деканат / М.П.</div>
-                    </div>
                 </div>
             </div>
         `;

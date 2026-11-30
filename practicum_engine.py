@@ -237,12 +237,12 @@ def list_practicum_tasks(region: str = "rostov", task_type: str = "all", difficu
     tasks = _build_tasks_for_region(region, difficulty=difficulty)
     if task_type and task_type != "all":
         tasks = [t for t in tasks if t["task_type"] == task_type]
-    # Strip private answer fields? Keep prompt/hint/options/metadata cleanly; return public task view
-    public_tasks = []
-    for t in tasks:
-        item = {k: v for k, v in t.items() if k not in ("correct_oktmo", "correct_value", "correct_option")}
-        public_tasks.append(item)
-    return public_tasks
+    public_fields = (
+        "task_id", "task_type", "task_type_label", "interaction", "region", "region_title",
+        "difficulty", "prompt", "hint", "options", "indicator", "year", "unit",
+        "term_slug", "term_title", "source",
+    )
+    return [{key: task[key] for key in public_fields if key in task} for task in tasks]
 
 
 def evaluate_practicum_answer(task_id: str, user_answer: str) -> Optional[Dict[str, Any]]:

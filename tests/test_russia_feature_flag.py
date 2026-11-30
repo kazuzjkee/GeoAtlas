@@ -60,7 +60,7 @@ def test_russia_map_direct_urls_render_friendly_notice(client):
         assert "GeoJSON" not in res.text
 
 
-def test_russia_specific_apis_are_blocked_when_disabled(client, auth_headers):
+def test_russia_specific_apis_are_blocked_when_disabled(client, student_client, auth_headers):
     for api_url in (
         "/api/region/russia/data",
         "/api/region/rf/data",
@@ -73,7 +73,7 @@ def test_russia_specific_apis_are_blocked_when_disabled(client, auth_headers):
         assert res.status_code == 503, f"Expected 503 for {api_url}, got {res.status_code}"
         assert "временно находится в разработке" in res.text
 
-    duel_res = client.post(
+    duel_res = student_client.post(
         "/api/duel/create",
         json={"mode": "center", "region": "russia", "host_name": "Тест"},
     )
@@ -94,7 +94,7 @@ def test_russia_specific_apis_are_blocked_when_disabled(client, auth_headers):
     assert exam_res.status_code == 503
 
 
-def test_other_regional_maps_continue_working(client):
+def test_other_regional_maps_continue_working(client, student_client):
     for url in ("/rostov_quiz_map.html", "/map/rostov", "/map/krasnodar", "/?region=rostov"):
         res = client.get(url)
         assert res.status_code == 200, f"Expected 200 for {url}, got {res.status_code}"
@@ -104,7 +104,7 @@ def test_other_regional_maps_continue_working(client):
         res = client.get(api_url)
         assert res.status_code == 200, f"Expected 200 for {api_url}, got {res.status_code}"
 
-    duel_res = client.post(
+    duel_res = student_client.post(
         "/api/duel/create",
         json={"mode": "center", "region": "rostov", "host_name": "Ростов Игрок"},
     )

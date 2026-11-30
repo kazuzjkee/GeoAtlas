@@ -35,7 +35,6 @@ import auth_service
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 db.init_db()
-db.migrate_legacy_json(BASE_DIR)
 db.load_teachers_db()
 
 # Centralized feature flag: set RUSSIA_MAP_ENABLED = True (or env RUSSIA_MAP_ENABLED=true)
@@ -254,6 +253,8 @@ def render_index_page(request: Optional[Request] = None, increment_visits: bool 
 RATE_LIMIT_WINDOW = 60
 RATE_LIMIT_MAX = 3
 _rate_limit_store = collections.defaultdict(lambda: collections.deque(maxlen=RATE_LIMIT_MAX))
+_basic_failures = collections.defaultdict(collections.deque)
+_basic_failure_lock = threading.Lock()
 
 def check_rate_limit(key: str) -> bool:
     now = time.time()
@@ -429,6 +430,8 @@ async def csrf_guard(request: Request, call_next):
                 norm_referer = _normalize_origin(referer)
                 if not norm_referer or norm_referer not in allowed_origins:
                     return JSONResponse({"detail": "CSRF protection: referer mismatch"}, status_code=403)
+            elif request.cookies.get(SESSION_COOKIE_NAME) and request.headers.get("sec-fetch-site") != "same-origin":
+                return JSONResponse({"detail": "CSRF protection: origin required for cookie session"}, status_code=403)
     return await call_next(request)
 
 @app.middleware("http")
@@ -465,7 +468,10 @@ async def security_headers(request: Request, call_next):
     )
 
     path = request.url.path
-    if path in ("/", "/index.html", "/index", "/sw.js"):
+    private_prefixes = ("/api/auth/", "/api/student/", "/api/results/", "/api/admin/", "/api/exam/", "/api/duel/", "/public/maps/", "/map", "/region/")
+    if path.startswith(private_prefixes) or path in ("/admin", "/admin.html", "/api/practicum/submit"):
+        response.headers["Cache-Control"] = "private, no-store"
+    elif path in ("/", "/index.html", "/index", "/sw.js"):
         response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
     elif path.endswith(".html") or path in ("/quiz.js", "/public/map.css", "/public/admin.css", "/public/admin.js"):
         response.headers["Cache-Control"] = "no-cache, must-revalidate"
@@ -487,11 +493,7 @@ def save_auth_sessions(sessions: Dict[str, Any]) -> None:
 DEFAULT_TEACHERS = db.DEFAULT_TEACHERS
 
 def is_dean_or_admin(teacher: Dict[str, Any]) -> bool:
-    return (
-        teacher.get("role") in ["dean", "admin"]
-        or teacher.get("username") in ["dean_geo", "admin", "sfedu_admin"]
-        or teacher.get("teacher_id") in ["dean-geo", "teacher-admin", "sfedu-admin"]
-    )
+    return teacher.get("role") in ("dean", "admin")
 
 def load_sessions_history() -> List[Dict[str, Any]]:
     return db.load_sessions_history()
@@ -584,6 +586,7 @@ class ResultSubmit(BaseModel):
     teacher_id: str = "teacher-ivanov"
     submission_id: str = ""
     client_timestamp: Optional[int] = None
+    owner_id: Optional[int] = None
 
 class SyncBatchRequest(BaseModel):
     items: List[ResultSubmit]
@@ -629,6 +632,10 @@ class LaunchSessionRequest(BaseModel):
     questionCount: int = 15
     timeLimitMinutes: int = 10
     teacher_id: str = "teacher-ivanov"
+
+
+class StopExamRequest(BaseModel):
+    session_id: str
 
 def load_results() -> List[Dict[str, Any]]:
     return db.load_results()
@@ -705,7 +712,7 @@ def _issue_user_session(response: Response, user: Dict[str, Any], auth_method: s
     _set_session_cookie(response, raw_token)
 
 
-def _verify_basic_teacher_header(auth_header: str) -> Optional[Dict[str, Any]]:
+def _verify_basic_teacher_header(auth_header: str, client_ip: str = "unknown") -> Optional[Dict[str, Any]]:
     if not auth_header or not auth_header.lower().startswith("basic "):
         return None
     try:
@@ -714,6 +721,14 @@ def _verify_basic_teacher_header(auth_header: str) -> Optional[Dict[str, Any]]:
     except Exception:
         return None
 
+    failure_key = (client_ip, username.lower())
+    with _basic_failure_lock:
+        attempts = _basic_failures[failure_key]
+        while attempts and time.time() - attempts[0] >= RATE_LIMIT_WINDOW:
+            attempts.popleft()
+        if len(attempts) >= RATE_LIMIT_MAX:
+            return None
+
     for t in db.load_teachers_db():
         stored_hash = t.get("password_hash", "")
         if not secrets.compare_digest(username, t.get("username", "")):
@@ -721,7 +736,11 @@ def _verify_basic_teacher_header(auth_header: str) -> Optional[Dict[str, Any]]:
         if stored_hash and auth_service.verify_password(password, stored_hash):
             if auth_service.needs_password_upgrade(stored_hash) and t.get("teacher_id"):
                 db.update_teacher_password_hash(t["teacher_id"], auth_service.hash_password(password))
+            with _basic_failure_lock:
+                _basic_failures.pop(failure_key, None)
             return t
+    with _basic_failure_lock:
+        _basic_failures[failure_key].append(time.time())
     return None
 
 
@@ -732,11 +751,17 @@ def get_optional_current_user(request: Any) -> Optional[Dict[str, Any]]:
         token_hash = auth_service.hash_token(raw_cookie, "session")
         user = db.get_active_user_by_session_hash(token_hash)
         if user:
+            if user.get("role") in ("teacher", "dean", "admin"):
+                username = str(user.get("email", "")).split("@", 1)[0]
+                teacher = next((t for t in db.load_teachers_db() if t.get("username") == username), None)
+                if teacher and user.get("email", "").endswith("@geoatlas.local"):
+                    user["teacher_id"] = teacher["teacher_id"]
             return user
 
     headers = getattr(request, "headers", None) or {}
     auth_header = headers.get("authorization", "")
-    teacher = _verify_basic_teacher_header(auth_header)
+    client = getattr(request, "client", None)
+    teacher = _verify_basic_teacher_header(auth_header, client.host if client else "unknown")
     if teacher:
         return {
             "id": None,
@@ -777,12 +802,10 @@ def check_admin(
     credentials: Optional[HTTPBasicCredentials] = Depends(security_optional),
 ) -> Dict[str, Any]:
     if credentials:
-        for t in db.load_teachers_db():
-            stored_hash = t.get("password_hash", "")
-            if secrets.compare_digest(credentials.username, t.get("username", "")) and stored_hash and auth_service.verify_password(credentials.password, stored_hash):
-                if auth_service.needs_password_upgrade(stored_hash) and t.get("teacher_id"):
-                    db.update_teacher_password_hash(t["teacher_id"], auth_service.hash_password(credentials.password))
-                return t
+        teacher = _verify_basic_teacher_header(request.headers.get("authorization", ""),
+                                               request.client.host if request.client else "unknown")
+        if teacher:
+            return teacher
         raise HTTPException(
             status_code=401,
             detail="Неверный логин или пароль",
@@ -820,6 +843,51 @@ def check_strict_admin(
     if actor.get("role") not in ("admin", "dean"):
         raise HTTPException(status_code=403, detail="Доступ разрешён только администратору платформы")
     return actor
+
+
+def require_student_data_access(actor: Dict[str, Any], email: str) -> Optional[int]:
+    """Resolve the target account and enforce the same boundary for personal APIs."""
+    target = db.get_user_by_email(auth_service.normalize_email(email))
+    target_id = int(target["id"]) if target else None
+    if actor.get("role") == "student":
+        if not target_id or target_id != actor.get("id"):
+            raise HTTPException(status_code=403, detail="Доступ к чужому учебному прогрессу запрещён")
+    elif actor.get("role") == "teacher":
+        teacher_id = actor.get("teacher_id")
+        if not teacher_id or not target:
+            raise HTTPException(status_code=403, detail="Студент не назначен преподавателю")
+        target_email = auth_service.normalize_email(target["email"])
+        assigned = any(
+            group.get("teacher_id") == teacher_id and
+            any(auth_service.normalize_email(s.get("email", "")) == target_email for s in group.get("students", []))
+            for group in db.load_groups()
+        )
+        if not assigned:
+            raise HTTPException(status_code=403, detail="Студент не назначен преподавателю")
+    elif actor.get("role") not in ("dean", "admin"):
+        raise HTTPException(status_code=403, detail="Недостаточно прав")
+    return target_id
+
+
+def teacher_visible_groups(actor: Dict[str, Any]) -> List[Dict[str, Any]]:
+    groups = load_groups()
+    return groups if is_dean_or_admin(actor) else [
+        group for group in groups if actor.get("teacher_id") and group.get("teacher_id") == actor["teacher_id"]
+    ]
+
+
+def teacher_visible_results(actor: Dict[str, Any]) -> List[Dict[str, Any]]:
+    if is_dean_or_admin(actor):
+        return load_results()
+    groups = teacher_visible_groups(actor)
+    roster_emails = {auth_service.normalize_email(student.get("email", ""))
+                     for group in groups for student in group.get("students", [])}
+    visible = []
+    for result in load_results():
+        email = auth_service.normalize_email(result.get("email", ""))
+        if email in roster_emails:
+            visible.append(result)
+    return visible
 
 
 def _render_auth_page() -> HTMLResponse:
@@ -1054,12 +1122,16 @@ class TermProgressRequest(BaseModel):
     term_slug: str
     viewed: bool = False
     card_status: Optional[str] = None
+    event_id: Optional[str] = None
 
 
 class TermSyncItem(BaseModel):
     term_slug: str
     viewed: bool = False
     card_status: Optional[str] = None
+    owner_id: Optional[int] = None
+    repetitions: int = 0
+    last_reviewed_at: Optional[float] = None
 
 
 class TermSyncRequest(BaseModel):
@@ -1142,6 +1214,7 @@ def api_post_student_terms_progress(
         term_slug=req.term_slug,
         viewed=req.viewed,
         card_status=req.card_status,
+        event_id=req.event_id,
     )
     summary = db.get_student_terms_progress(int(user["id"]))
     return {"status": "ok", "item": item, "summary": {k: v for k, v in summary.items() if k != "items"}}
@@ -1709,15 +1782,8 @@ def login_account(req: LoginRequest, request: Request, response: Response) -> Di
                     finally:
                         conn.close()
                 existing_u = db.get_user_by_id(int(existing_u["id"]))
-            elif existing_u.get("role") == "student" and t.get("role") in ("teacher", "dean", "admin"):
-                with db._lock:
-                    conn = db._conn()
-                    try:
-                        conn.execute("UPDATE users SET role = ? WHERE id = ?", (t["role"], existing_u["id"]))
-                        conn.commit()
-                    finally:
-                        conn.close()
-                existing_u = db.get_user_by_id(int(existing_u["id"]))
+            elif existing_u.get("role") == "student":
+                raise HTTPException(status_code=409, detail="Учётная запись требует проверки администратором")
             _issue_user_session(response, existing_u, auth_method="password")
             return {"status": "ok", "user": _build_public_user_dict(existing_u)}
 
@@ -1901,56 +1967,54 @@ def admin_verify_university_user(
     )
     return {"status": "ok", "user": _build_public_user_dict(updated)}
 
-def process_quiz_result(res: ResultSubmit) -> Dict[str, Any]:
-    assigned_teacher_id = res.teacher_id or "teacher-geo-01"
+def process_quiz_result(res: ResultSubmit, user: Dict[str, Any]) -> Dict[str, Any]:
+    if user.get("role") != "student" or not isinstance(user.get("id"), int):
+        raise HTTPException(status_code=403, detail="Результаты учащегося принимает только его личная сессия")
+    if res.max_score <= 0 or res.score < 0 or res.score > res.max_score or not 0 <= res.accuracy <= 100:
+        raise HTTPException(status_code=400, detail="Некорректная сводка результата")
+    email = user.get("email", "")
+    name = user.get("full_name") or "Студент"
+    group_name = user.get("group") or ""
 
-    if res.session_id:
-        active_sess = db.load_active_session_db()
-        if active_sess and (active_sess.get("sessionId") == res.session_id or active_sess.get("session_id") == res.session_id):
-            assigned_teacher_id = active_sess.get("teacher_id", assigned_teacher_id)
-        else:
-            history = load_sessions_history()
-            for s in history:
-                if s.get("sessionId") == res.session_id or s.get("session_id") == res.session_id:
-                    assigned_teacher_id = s.get("teacher_id", assigned_teacher_id)
-                    break
-    
-    if assigned_teacher_id in ["teacher-ivanov", "teacher-geo-01"] and res.group:
-        all_groups = load_groups()
-        for g in all_groups:
-            if g.get("name") == res.group or g.get("id") == res.group:
-                assigned_teacher_id = g.get("teacher_id", assigned_teacher_id)
-                break
+    assigned_teacher_id = ""
+    for group in load_groups():
+        if group.get("id") == group_name or group.get("name") == group_name or any(
+            auth_service.normalize_email(s.get("email", "")) == auth_service.normalize_email(email)
+            for s in group.get("students", [])
+        ):
+            assigned_teacher_id = group.get("teacher_id", "")
+            break
 
     data = {
         "date": time.strftime("%d.%m.%Y %H:%M"),
-        "email": res.email,
-        "name": res.name,
-        "group": res.group,
-        "quiz_type": res.quiz_type,
+        "email": email,
+        "name": name,
+        "group": group_name,
+        "quiz_type": f"Тренировка (не аттестация): {res.quiz_type}" if res.is_exam else res.quiz_type,
         "score": res.score,
         "max_score": res.max_score,
         "accuracy": res.accuracy,
         "time_spent": res.time_spent,
-        "is_exam": res.is_exam,
+        "is_exam": False,
         "is_adaptive": bool(res.is_adaptive),
-        "exam_token": res.exam_token,
-        "violations": res.violations,
-        "exam_status": res.exam_status,
-        "session_id": res.session_id,
+        "exam_token": "",
+        "violations": 0,
+        "exam_status": "Непроверенный тренировочный результат",
+        "session_id": "",
         "mistakes_log": res.mistakes_log,
         "teacher_id": assigned_teacher_id,
         "submission_id": res.submission_id or f"sub_{int(time.time()*1000)}_{secrets.token_hex(4)}",
         "client_timestamp": res.client_timestamp or int(time.time()*1000)
     }
+    data["user_id"] = user.get("id")
+    data["verification_status"] = "practice_unverified"
     return save_result_to_file(data)
 
 @app.post("/api/results/save")
 def save_quiz_result(res: ResultSubmit, user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
-    if user.get("role") == "student" and user.get("email"):
-        res.email = user["email"]
-        res.name = user.get("full_name") or res.name
-    outcome = process_quiz_result(res)
+    outcome = process_quiz_result(res, user)
+    if outcome.get("status") == "conflict":
+        raise HTTPException(status_code=409, detail="Идентификатор результата принадлежит другой попытке")
     if not outcome.get("deduplicated", False):
         db.record_audit_event(
             "test_completed",
@@ -1958,16 +2022,32 @@ def save_quiz_result(res: ResultSubmit, user: Dict[str, Any] = Depends(require_a
             summary=f"Завершён тест ({res.quiz_type or 'map'})",
             meta={"quiz_type": res.quiz_type, "accuracy": res.accuracy},
         )
-    return {"status": "ok", "deduplicated": outcome.get("deduplicated", False)}
+    return {"status": "ok", "deduplicated": outcome.get("deduplicated", False),
+            "verification_status": outcome.get("verification_status"), "score": outcome.get("score")}
 
 @app.post("/api/results/sync-batch")
 def sync_batch_results(req: SyncBatchRequest, user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
+    if user.get("role") != "student" or not isinstance(user.get("id"), int):
+        raise HTTPException(status_code=403, detail="Синхронизация доступна только учащемуся")
     synced = 0
     duplicates = 0
+    accepted_ids = []
+    rejected_ids = []
     for item in req.items:
+        if user.get("id") is None or item.owner_id != user.get("id") or not item.submission_id:
+            rejected_ids.append(item.submission_id)
+            continue
         if user.get("role") == "student" and user.get("email"):
             item.email = user["email"]
-        outcome = process_quiz_result(item)
+        try:
+            outcome = process_quiz_result(item, user)
+        except Exception:
+            rejected_ids.append(item.submission_id)
+            continue
+        if outcome.get("status") != "ok":
+            rejected_ids.append(item.submission_id)
+            continue
+        accepted_ids.append(item.submission_id)
         if outcome.get("deduplicated"):
             duplicates += 1
         else:
@@ -1976,21 +2056,18 @@ def sync_batch_results(req: SyncBatchRequest, user: Dict[str, Any] = Depends(req
         "status": "ok",
         "synced_count": synced,
         "duplicates_count": duplicates,
-        "total": len(req.items)
+        "total": len(req.items),
+        "accepted_ids": accepted_ids,
+        "rejected_ids": rejected_ids,
     }
 
 @app.get("/api/results/leaderboard")
 def get_leaderboard(user: Dict[str, Any] = Depends(require_authenticated_user)) -> List[Dict[str, Any]]:
-    results = load_results()
-    sorted_res = sorted(results, key=lambda x: (x.get("accuracy", 0), x.get("score", 0)), reverse=True)
-    return sorted_res[:25]
+    return db.load_public_leaderboard()
 
 @app.get("/api/admin/groups")
 def get_admin_groups(teacher: Dict[str, Any] = Depends(check_admin)) -> List[Dict[str, Any]]:
-    groups = load_groups()
-    if is_dean_or_admin(teacher):
-        return groups
-    return [g for g in groups if g.get("teacher_id", "teacher-ivanov") == teacher.get("teacher_id")]
+    return teacher_visible_groups(teacher)
 
 @app.post("/api/admin/groups")
 def save_or_update_group(group: GroupModel, teacher: Dict[str, Any] = Depends(check_admin)) -> Dict[str, Any]:
@@ -2039,8 +2116,8 @@ def delete_group(group_id: str, teacher: Dict[str, Any] = Depends(check_admin)) 
 def get_all_students(teacher: Dict[str, Any] = Depends(check_admin)) -> List[Dict[str, Any]]:
     is_super = is_dean_or_admin(teacher)
     t_id = teacher.get("teacher_id")
-    groups = load_groups() if is_super else [g for g in load_groups() if g.get("teacher_id", "teacher-ivanov") == t_id]
-    results = load_results() if is_super else [r for r in load_results() if r.get("teacher_id", "teacher-ivanov") == t_id]
+    groups = teacher_visible_groups(teacher)
+    results = teacher_visible_results(teacher)
     students_map = {}
     for g in groups:
         for s in g.get("students", []):
@@ -2690,21 +2767,35 @@ def get_server_time() -> Dict[str, int]:
 def launch_exam_session(req: LaunchSessionRequest, teacher: Dict[str, Any] = Depends(check_admin)) -> Dict[str, Any]:
     if not RUSSIA_MAP_ENABLED and (is_russia_map_target(req.mapUrl) or is_russia_map_target(req.regionName)):
         raise HTTPException(status_code=503, detail=_RUSSIA_UNAVAILABLE_MSG)
+    region_for_map = {
+        "rostov_quiz_map.html": "Ростовская область", "/map/rostov": "Ростовская область",
+        "krasnodar_quiz_map.html": "Краснодарский край", "/map/krasnodar": "Краснодарский край",
+        "russia_quiz_map.html": "Российская Федерация", "/map/russia": "Российская Федерация",
+    }
+    if req.mapUrl not in region_for_map or req.quizType not in ("exam_mixed", "districts", "river", "puzzle", "center", "neighbor"):
+        raise HTTPException(status_code=400, detail="Недопустимая карта или режим")
+    group = next((g for g in load_groups() if g.get("id") == req.groupId), None)
+    if not group:
+        raise HTTPException(status_code=404, detail="Учебная группа не найдена")
+    teacher_id = teacher.get("teacher_id")
+    if not is_dean_or_admin(teacher) and (not teacher_id or group.get("teacher_id") != teacher_id):
+        raise HTTPException(status_code=403, detail="Группа не назначена преподавателю")
+    if req.questionCount < 1 or req.questionCount > 100 or req.timeLimitMinutes < 1 or req.timeLimitMinutes > 180:
+        raise HTTPException(status_code=400, detail="Недопустимое количество заданий или время")
     now_ms = int(time.time() * 1000)
     duration_ms = req.timeLimitMinutes * 60 * 1000
-    sess_id = f"SES-SFEDU-{int(time.time())}"
-    teacher_id = teacher.get("teacher_id", "teacher-ivanov")
+    sess_id = f"SES-SFEDU-{secrets.token_hex(12)}"
     session_data = {
         "sessionId": sess_id,
         "session_id": sess_id,
         "groupId": req.groupId,
         "group_id": req.groupId,
-        "groupName": req.groupName,
-        "group_name": req.groupName,
+        "groupName": group["name"],
+        "group_name": group["name"],
         "mapUrl": req.mapUrl,
         "map_url": req.mapUrl,
-        "regionName": req.regionName,
-        "region_name": req.regionName,
+        "regionName": region_for_map[req.mapUrl],
+        "region_name": region_for_map[req.mapUrl],
         "quizType": req.quizType,
         "quiz_type": req.quizType,
         "mode": req.quizType,
@@ -2726,36 +2817,41 @@ def launch_exam_session(req: LaunchSessionRequest, teacher: Dict[str, Any] = Dep
         "teacher_name": teacher.get("full_name", teacher.get("username", "Преподаватель")),
         "organization": teacher.get("organization", "")
     }
-    db.save_active_session_db(session_data)
-    record_session_history(session_data)
+    session_data["assessment_enabled"] = False
+    try:
+        db.create_exam_session(session_data)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return {"status": "ok", "session": session_data, "server_time": now_ms}
 
 @app.get("/api/exam/active-session")
 def get_active_exam_session(
     request: Request,
+    session_id: Optional[str] = None,
     user: Dict[str, Any] = Depends(require_authenticated_user),
     teacher: Optional[Dict[str, Any]] = Depends(check_admin_optional),
 ) -> Dict[str, Any]:
-    session = db.load_active_session_db()
     now_ms = int(time.time() * 1000)
-    if not session or session.get("status") in ["stopped", "completed"]:
-        return {"session": None, "current_server_time": now_ms, "remaining_seconds": 0}
-    if not RUSSIA_MAP_ENABLED and (is_russia_map_target(session.get("map_url")) or is_russia_map_target(session.get("region_name"))):
-        return {"session": None, "current_server_time": now_ms, "remaining_seconds": 0}
-    
-    # Преподавателю показываем только его сессию (декану / суперадмину — любую)
-    if teacher and not is_dean_or_admin(teacher) and session.get("teacher_id") != teacher.get("teacher_id"):
+    session = None
+    if teacher:
+        session = db.load_exam_session(session_id=session_id,
+            teacher_id=None if is_dean_or_admin(teacher) else teacher.get("teacher_id"))
+    else:
+        student_email = auth_service.normalize_email(user.get("email", ""))
+        for group in load_groups():
+            assigned = any(
+                auth_service.normalize_email(s.get("email", "")) == student_email for s in group.get("students", [])
+            )
+            if assigned:
+                session = db.load_exam_session(session_id=session_id, group_id=group["id"])
+                if session:
+                    break
+    if not session or (not RUSSIA_MAP_ENABLED and (is_russia_map_target(session.get("map_url")) or is_russia_map_target(session.get("region_name")))):
         return {"session": None, "current_server_time": now_ms, "remaining_seconds": 0}
 
     started = session.get("sessionStartedAt", 0) or session.get("started_at", 0)
     duration = session.get("durationMs", 0) or session.get("duration_ms", 0)
     remaining_sec = max(0, int((started + duration - now_ms) / 1000))
-
-    if remaining_sec <= 0 and session.get("status") == "active":
-        session["status"] = "completed"
-        db.save_active_session_db(session)
-        record_session_history(session)
-        return {"session": None, "current_server_time": now_ms, "remaining_seconds": 0}
 
     session_copy = dict(session)
     session_copy["server_time"] = now_ms
@@ -2763,13 +2859,9 @@ def get_active_exam_session(
     return {"session": session_copy, "current_server_time": now_ms, "remaining_seconds": remaining_sec}
 
 @app.post("/api/exam/stop")
-def stop_exam_session(teacher: Dict[str, Any] = Depends(check_admin)) -> Dict[str, str]:
-    session = db.load_active_session_db()
-    if session:
-        if is_dean_or_admin(teacher) or session.get("teacher_id") == teacher.get("teacher_id"):
-            session["status"] = "stopped"
-            db.save_active_session_db(session)
-            record_session_history(session)
+def stop_exam_session(req: StopExamRequest, teacher: Dict[str, Any] = Depends(check_admin)) -> Dict[str, str]:
+    if not db.stop_exam_session(req.session_id, None if is_dean_or_admin(teacher) else teacher.get("teacher_id")):
+        raise HTTPException(status_code=403, detail="Сессия не активна или не принадлежит преподавателю")
     return {"status": "ok"}
 
 @app.get("/admin", response_class=HTMLResponse, response_model=None)
@@ -2785,11 +2877,15 @@ def admin_panel(request: Request, credentials: Optional[HTTPBasicCredentials] = 
     is_super = is_dean_or_admin(teacher)
     all_results = load_results()
     all_groups = load_groups()
-    active_session = db.load_active_session_db()
-    all_teachers = db.load_teachers_db()
+    active_session = db.load_exam_session(teacher_id=None if is_super else t_id)
+    all_teachers = [
+        {key: value for key, value in record.items() if key != "password_hash"}
+        for record in db.load_teachers_db()
+        if is_super or record.get("teacher_id") == t_id
+    ]
 
-    results = all_results if is_super else [r for r in all_results if r.get("teacher_id", "teacher-ivanov") == t_id]
-    groups = all_groups if is_super else [g for g in all_groups if g.get("teacher_id", "teacher-ivanov") == t_id]
+    results = teacher_visible_results(teacher)
+    groups = teacher_visible_groups(teacher)
     
     teacher_session = None
     if active_session and (is_super or active_session.get("teacher_id") == t_id):
@@ -2802,7 +2898,7 @@ def admin_panel(request: Request, credentials: Optional[HTTPBasicCredentials] = 
         results_json = json.dumps(results, ensure_ascii=False)
         groups_json = json.dumps(groups, ensure_ascii=False)
         session_json = json.dumps(teacher_session, ensure_ascii=False)
-        teacher_json = json.dumps(teacher, ensure_ascii=False)
+        teacher_json = json.dumps({key: value for key, value in teacher.items() if key != "password_hash"}, ensure_ascii=False)
         all_teachers_json = json.dumps(all_teachers, ensure_ascii=False)
         branding_json = json.dumps(db.load_branding_db(), ensure_ascii=False)
 
@@ -2825,6 +2921,8 @@ def get_branding_endpoint() -> Dict[str, Any]:
 
 @app.post("/api/branding")
 def update_branding_endpoint(payload: Dict[str, Any], teacher: Dict[str, Any] = Depends(check_admin)) -> Dict[str, Any]:
+    if not is_dean_or_admin(teacher):
+        raise HTTPException(status_code=403, detail="Недостаточно прав для изменения настроек платформы")
     db.save_branding_db(payload)
     db.record_audit_event(
         "branding_updated",
@@ -2849,6 +2947,9 @@ def get_student_dashboard(
     elif not email and user.get("email"):
         email = user.get("email")
         name = user.get("full_name") or name
+
+    if email:
+        require_student_data_access(user, email)
 
     all_results = load_results()
     student_records = []
@@ -2991,9 +3092,10 @@ def get_student_heatmap(
     if "@" not in clean_email:
         raise HTTPException(status_code=400, detail="Некорректный email")
 
+    target_id = require_student_data_access(user, clean_email)
+
     try:
-        uid = int(user["id"]) if (user.get("role") == "student" and user.get("id")) else None
-        heatmap_data = db.get_student_mistakes_heatmap(clean_email, region, user_id=uid)
+        heatmap_data = db.get_student_mistakes_heatmap(clean_email, region, user_id=target_id)
 
         by_object = heatmap_data.get("by_object", {})
         sorted_objects = sorted(by_object.items(), key=lambda x: (-x[1]["errors"], x[0]))
@@ -3030,36 +3132,35 @@ def get_student_heatmap(
 
 @app.get("/api/admin/results")
 def get_admin_results(teacher: Dict[str, Any] = Depends(check_admin)) -> List[Dict[str, Any]]:
-    results = load_results()
-    if is_dean_or_admin(teacher):
-        return results
-    return [r for r in results if r.get("teacher_id", "teacher-ivanov") == teacher.get("teacher_id")]
+    return teacher_visible_results(teacher)
 
 @app.get("/admin/export-csv", response_class=PlainTextResponse, response_model=None)
 def export_csv(teacher: Dict[str, Any] = Depends(check_admin)):
     t_id = teacher.get("teacher_id")
     is_super = is_dean_or_admin(teacher)
-    results = load_results() if is_super else [r for r in load_results() if r.get("teacher_id", "teacher-ivanov") == t_id]
+    results = teacher_visible_results(teacher)
     output = io.StringIO()
     output.write('\ufeff')
     writer = csv.writer(output, delimiter=';')
     writer.writerow([
         'Дата', 'ФИО студента', 'Email', 'Группа', 'Категория/Тема', 'Режим',
-        'Статус сдачи', 'Нарушений фокуса', 'Цифровой токен сдачи',
+        'Статус сдачи', 'Статус проверки', 'Нарушений фокуса', 'Цифровой токен сдачи',
         'Баллы', 'Макс баллов', 'Успешность (%)', 'Затраченное время', 'ID Преподавателя'
     ])
     
     for r in results:
         is_exam = bool(r.get('is_exam', False))
-        status_text = r.get('exam_status', 'Сдано' if is_exam else 'Пройдено')
+        verification = r.get('verification_status') or 'legacy_unverified'
+        status_text = 'Проверено сервером' if verification == 'verified_exam' else 'Непроверенный результат'
         writer.writerow([
             r.get('date', ''),
             r.get('name', 'Анонимно'),
             r.get('email', '-'),
             r.get('group', '-'),
             r.get('quiz_type', 'Общий'),
-            'Контрольный срез' if is_exam else 'Практика',
+            'Исторический контрольный срез' if is_exam else 'Практика',
             status_text,
+            verification,
             r.get('violations', 0),
             r.get('exam_token', '-'),
             r.get('score', 0),
@@ -3079,7 +3180,9 @@ def export_moodle(
 ) -> Response:
     is_super = is_dean_or_admin(teacher)
     t_id = teacher.get("teacher_id")
-    results = load_results() if is_super else [r for r in load_results() if r.get("teacher_id", "teacher-ivanov") == t_id]
+    results = [r for r in teacher_visible_results(teacher) if r.get("verification_status") == "verified_exam"]
+    if not results:
+        raise HTTPException(status_code=409, detail="Нет результатов экзамена, проверенных сервером; экспорт оценок недоступен")
 
     if format.lower() == "json":
         lti_payload = {
@@ -3813,13 +3916,31 @@ def _score_center_distance(distance_km: float) -> int:
     return 0
 
 
+def require_duel_identity(user: Dict[str, Any]) -> int:
+    if not isinstance(user.get("id"), int):
+        raise HTTPException(status_code=403, detail="Для дуэли требуется вход через личную учётную запись")
+    return int(user["id"])
+
+
+def require_duel_player(room: "DuelRoom", user: Dict[str, Any], player_id: Optional[str] = None) -> "DuelPlayer":
+    owner_id = require_duel_identity(user)
+    player = room.players.get(player_id) if player_id else next(
+        (p for p in room.players.values() if p.owner_user_id == owner_id), None
+    )
+    if not player or player.owner_user_id != owner_id:
+        raise HTTPException(status_code=403, detail="Вы не участник этой дуэли")
+    return player
+
+
 class DuelPlayer:
-    def __init__(self, player_id: str, name: str, group: str = "", email: str = "", is_host: bool = False):
+    def __init__(self, player_id: str, name: str, group: str = "", email: str = "", is_host: bool = False,
+                 owner_user_id: Optional[int] = None):
         self.player_id = player_id
         self.name = name or "Игрок"
         self.group = group or "-"
         self.email = email or ""
         self.is_host = is_host
+        self.owner_user_id = owner_user_id
         self.ready = False
         self.score = 0
         self.progress = 0
@@ -3838,6 +3959,7 @@ class DuelPlayer:
             "name": self.name,
             "group": self.group,
             "email": self.email,
+            "owner_user_id": self.owner_user_id,
             "is_host": self.is_host,
             "ready": self.ready,
             "score": self.score,
@@ -3851,6 +3973,10 @@ class DuelPlayer:
             "online": (self.ws is not None) or (time.time() - self.last_ping < 15),
         }
 
+    def public_dict(self) -> Dict[str, Any]:
+        return {key: value for key, value in self.to_dict().items()
+                if key not in ("email", "group", "owner_user_id", "placed_ids", "finish_time")}
+
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "DuelPlayer":
         p = cls(
@@ -3859,6 +3985,7 @@ class DuelPlayer:
             group=data.get("group", "-"),
             email=data.get("email", ""),
             is_host=bool(data.get("is_host", False)),
+            owner_user_id=data.get("owner_user_id"),
         )
         p.ready = bool(data.get("ready", False))
         p.score = int(data.get("score", 0))
@@ -3889,6 +4016,7 @@ class DuelRoom:
         self.round_duration: int = 20
         self.round_started_at: Optional[float] = None
         self.round_answers: Dict[str, Dict[str, Dict[str, Any]]] = {}
+        self.processed_action_ids: Dict[str, List[str]] = {}
         self.winner: Optional[str] = None
         self.winner_reason: str = ""
         self.winner_name: str = ""
@@ -3977,6 +4105,7 @@ class DuelRoom:
             "round_duration": self.round_duration,
             "round_started_at": self.round_started_at,
             "round_answers": self.round_answers,
+            "processed_action_ids": self.processed_action_ids,
             "total_items": self.get_target_total(),
             "questions": self.questions if self.mode == "center" else [],
             "puzzle_anchor_id": self.puzzle_anchor_id if self.mode == "puzzle" else None,
@@ -3988,6 +4117,21 @@ class DuelRoom:
             "finish_reason": self.finish_reason,
             "countdown": self.countdown,
         }
+
+    def public_state(self) -> Dict[str, Any]:
+        state = self.to_dict()
+        state["players"] = [player.public_dict() for player in self.players.values()]
+        state["questions"] = [
+            {"index": question["index"], "name": question["name"], "status": question.get("status", "")}
+            for question in self.questions
+        ] if self.mode == "center" else []
+        state["round_answers"] = {
+            key: {pid: {"points": answer.get("points"), "distance": answer.get("distance"),
+                        "timed_out": answer.get("timed_out", False)} for pid, answer in answers.items()}
+            for key, answers in self.round_answers.items()
+        }
+        state.pop("processed_action_ids", None)
+        return state
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "DuelRoom":
@@ -4006,6 +4150,7 @@ class DuelRoom:
         room.round_duration = int(data.get("round_duration", 20))
         room.round_started_at = data.get("round_started_at")
         room.round_answers = data.get("round_answers", {}) if isinstance(data.get("round_answers"), dict) else {}
+        room.processed_action_ids = data.get("processed_action_ids", {}) if isinstance(data.get("processed_action_ids"), dict) else {}
         room.winner = data.get("winner")
         room.winner_reason = data.get("winner_reason", "")
         room.winner_name = data.get("winner_name", "")
@@ -4045,7 +4190,6 @@ class DuelRoom:
                 self.status = "finished"
                 self.finish_reason = self.finish_reason or "completed"
                 self.end_time = time.time()
-                db.record_audit_event("duel_finished", actor_role="system", summary="Дуэль завершена (режим Puzzle)", meta={"mode": "puzzle"})
                 db.record_audit_event("duel_finished", actor_role="system", summary="Дуэль завершена (режим Center)", meta={"mode": "center"})
                 self.cancel_timers()
                 if p1.score > p2.score:
@@ -4083,7 +4227,6 @@ class DuelRoom:
                 self.finish_reason = self.finish_reason or "completed"
                 self.end_time = time.time()
                 db.record_audit_event("duel_finished", actor_role="system", summary="Дуэль завершена (режим Puzzle)", meta={"mode": "puzzle"})
-                db.record_audit_event("duel_finished", actor_role="system", summary="Дуэль завершена (режим Center)", meta={"mode": "center"})
                 self.cancel_timers()
                 if p1.progress > p2.progress:
                     self.winner = p1.player_id
@@ -4116,20 +4259,27 @@ DUEL_DATA_DIR = os.environ.get("DUEL_DATA_DIR", tempfile.gettempdir())
 os.makedirs(DUEL_DATA_DIR, exist_ok=True)
 DUEL_ROOMS_FILE = os.path.join(DUEL_DATA_DIR, "duel_rooms.json")
 active_duel_rooms: Dict[str, DuelRoom] = {}
+_duel_file_lock = threading.RLock()
 
 
 def save_duel_rooms_to_disk() -> None:
-    try:
+    with _duel_file_lock:
         now = time.time()
         active_data = {
             rid: r.to_dict()
             for rid, r in active_duel_rooms.items()
             if (now - r.created_at) < 86400
         }
-        with open(DUEL_ROOMS_FILE, "w", encoding="utf-8") as f:
-            json.dump(active_data, f, ensure_ascii=False, indent=2)
-    except Exception as e:
-        logger.error("Ошибка сохранения duel_rooms.json: %s", e)
+        fd, temp_path = tempfile.mkstemp(prefix="duel_rooms-", suffix=".tmp", dir=os.path.dirname(DUEL_ROOMS_FILE))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(active_data, f, ensure_ascii=False)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temp_path, DUEL_ROOMS_FILE)
+        finally:
+            if os.path.exists(temp_path):
+                os.unlink(temp_path)
 
 
 def load_duel_rooms_from_disk() -> None:
@@ -4209,13 +4359,15 @@ def _record_center_answer(
     if player.player_id in answers_for_round:
         return False, 0, 0.0, False
 
-    if lat is not None and lon is not None:
-        q = room.questions[q_idx]
-        dist = _haversine_km(float(lat), float(lon), float(q["lat"]), float(q["lon"]))
-        pts = _score_center_distance(dist)
-    else:
-        dist = float(raw_distance if raw_distance is not None else 999.0)
-        pts = max(0, min(3, int(raw_points or 0)))
+    try:
+        latitude, longitude = float(lat), float(lon)
+    except (TypeError, ValueError):
+        return False, 0, 0.0, False
+    if not math.isfinite(latitude) or not math.isfinite(longitude) or not -90 <= latitude <= 90 or not -180 <= longitude <= 180:
+        return False, 0, 0.0, False
+    q = room.questions[q_idx]
+    dist = _haversine_km(latitude, longitude, float(q["lat"]), float(q["lon"]))
+    pts = _score_center_distance(dist)
 
     is_correct = pts > 0
     answers_for_round[player.player_id] = {
@@ -4250,25 +4402,33 @@ def _record_puzzle_piece(
         return False
 
     clean_did = str(district_id or "").strip()
-    if clean_did:
-        if clean_did in player.placed_ids:
-            return False
-        player.placed_ids.append(clean_did)
-        new_progress = min(player.total, max(player.progress + 1, int(placed_count or len(player.placed_ids))))
-    else:
-        new_progress = min(player.total, max(player.progress, int(placed_count or (player.progress + 1))))
+    if not clean_did or clean_did not in room.puzzle_piece_ids or clean_did in player.placed_ids:
+        return False
+    player.placed_ids.append(clean_did)
+    new_progress = min(player.total, len(player.placed_ids))
 
     delta = max(0, new_progress - player.progress)
     player.progress = new_progress
     player.correct_answers += delta
     player.score += delta * 10
-    if mistakes is not None:
-        player.mistakes = max(player.mistakes, int(mistakes))
 
     if player.progress >= player.total:
         player.finished = True
         player.finish_time = time.time()
     room.check_finished()
+    return True
+
+
+def _accept_duel_action_id(room: DuelRoom, player: DuelPlayer, raw_id: Any) -> bool:
+    action_id = str(raw_id or "").strip()
+    if not action_id or len(action_id) > 128:
+        return False
+    used = room.processed_action_ids.setdefault(player.player_id, [])
+    if action_id in used:
+        return False
+    used.append(action_id)
+    if len(used) > 512:
+        del used[:-512]
     return True
 
 
@@ -4324,7 +4484,7 @@ async def _schedule_round_timeout(room: DuelRoom, round_idx: int) -> None:
         finished = _advance_center_round_sync(room, timed_out=True)
         save_duel_rooms_to_disk()
         if finished:
-            await room.broadcast({"type": "game_over", "room": room.to_dict()})
+            await room.broadcast({"type": "game_over", "room": room.public_state()})
         else:
             room._round_timer_task = asyncio.create_task(_schedule_round_timeout(room, room.current_round))
             await room.broadcast({
@@ -4333,7 +4493,7 @@ async def _schedule_round_timeout(room: DuelRoom, round_idx: int) -> None:
                 "timed_out_round": round_idx,
                 "round_started_at": room.round_started_at,
                 "round_duration": room.round_duration,
-                "room": room.to_dict(),
+                "room": room.public_state(),
             })
     except asyncio.CancelledError:
         return
@@ -4347,7 +4507,7 @@ async def _delayed_advance_center_round(room: DuelRoom, round_idx: int) -> None:
         finished = _advance_center_round_sync(room, timed_out=False)
         save_duel_rooms_to_disk()
         if finished:
-            await room.broadcast({"type": "game_over", "room": room.to_dict()})
+            await room.broadcast({"type": "game_over", "room": room.public_state()})
         else:
             room._round_timer_task = asyncio.create_task(_schedule_round_timeout(room, room.current_round))
             await room.broadcast({
@@ -4355,7 +4515,7 @@ async def _delayed_advance_center_round(room: DuelRoom, round_idx: int) -> None:
                 "round": room.current_round,
                 "round_started_at": room.round_started_at,
                 "round_duration": room.round_duration,
-                "room": room.to_dict(),
+                "room": room.public_state(),
             })
     except asyncio.CancelledError:
         return
@@ -4363,6 +4523,7 @@ async def _delayed_advance_center_round(room: DuelRoom, round_idx: int) -> None:
 
 @app.post("/api/duel/create")
 def create_duel_room(req: DuelCreateRequest, user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
+    owner_id = require_duel_identity(user)
     clean_stale_duel_rooms()
     if not RUSSIA_MAP_ENABLED and is_russia_map_target(req.region):
         raise HTTPException(status_code=503, detail=_RUSSIA_UNAVAILABLE_MSG)
@@ -4376,10 +4537,11 @@ def create_duel_room(req: DuelCreateRequest, user: Dict[str, Any] = Depends(requ
     player_id = f"p_{secrets.token_hex(4)}"
     host = DuelPlayer(
         player_id=player_id,
-        name=req.host_name,
-        group=req.host_group,
-        email=req.host_email,
+        name=user.get("full_name") or req.host_name,
+        group=user.get("group", ""),
+        email=user.get("email", ""),
         is_host=True,
+        owner_user_id=owner_id,
     )
     room = DuelRoom(room_code, mode, region_id, host)
     active_duel_rooms[room_code] = room
@@ -4395,12 +4557,13 @@ def create_duel_room(req: DuelCreateRequest, user: Dict[str, Any] = Depends(requ
         "mode": room.mode,
         "region": room.region,
         "map_url": map_url,
-        "room": room.to_dict(),
+        "room": room.public_state(),
     }
 
 
 @app.post("/api/duel/join")
 def join_duel_room(req: DuelJoinRequest, user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
+    owner_id = require_duel_identity(user)
     clean_stale_duel_rooms()
     code = (req.room_id or "").strip().upper()
     if not code:
@@ -4410,14 +4573,18 @@ def join_duel_room(req: DuelJoinRequest, user: Dict[str, Any] = Depends(require_
     if not room:
         raise HTTPException(status_code=404, detail=f"Комната дуэли '{code}' не найдена. Проверьте код.")
 
-    if room.status == "cancelled":
-        raise HTTPException(status_code=400, detail="Создатель отменил эту комнату дуэли")
-    if room.status == "finished":
+    if room.status in ("cancelled", "finished") and not any(
+        p.owner_user_id == owner_id for p in room.players.values()
+    ):
         raise HTTPException(status_code=400, detail="Эта дуэль уже завершена")
 
     req_pid = (req.player_id or "").strip()
-    if req_pid and req_pid in room.players:
-        existing_player = room.players[req_pid]
+    if req_pid and (req_pid not in room.players or room.players[req_pid].owner_user_id != owner_id):
+        raise HTTPException(status_code=403, detail="Нельзя возобновить участие другого игрока")
+    existing_player = room.players.get(req_pid) if req_pid else next(
+        (p for p in room.players.values() if p.owner_user_id == owner_id), None
+    )
+    if existing_player:
         player_id = existing_player.player_id
         role = "host" if existing_player.is_host else "join"
     else:
@@ -4426,10 +4593,11 @@ def join_duel_room(req: DuelJoinRequest, user: Dict[str, Any] = Depends(require_
         player_id = f"p_{secrets.token_hex(4)}"
         join_player = DuelPlayer(
             player_id=player_id,
-            name=req.player_name or "Соперник",
-            group=req.player_group,
-            email=req.player_email,
+            name=user.get("full_name") or req.player_name or "Соперник",
+            group=user.get("group", ""),
+            email=user.get("email", ""),
             is_host=False,
+            owner_user_id=owner_id,
         )
         join_player.total = room.get_target_total()
         room.players[player_id] = join_player
@@ -4447,7 +4615,7 @@ def join_duel_room(req: DuelJoinRequest, user: Dict[str, Any] = Depends(require_
         "mode": room.mode,
         "region": room.region,
         "map_url": map_url,
-        "room": room.to_dict(),
+        "room": room.public_state(),
     }
 
 
@@ -4472,11 +4640,11 @@ def get_duel_room_state(room_id: str, player_id: Optional[str] = None, user: Dic
     if not room:
         raise HTTPException(status_code=404, detail=f"Комната '{code}' не найдена")
 
-    if player_id and player_id in room.players:
-        room.players[player_id].last_ping = time.time()
+    player = require_duel_player(room, user, player_id)
+    player.last_ping = time.time()
 
     _sync_center_round_timeout_if_elapsed(room)
-    return {"status": "ok", "room": room.to_dict()}
+    return {"status": "ok", "room": room.public_state()}
 
 
 @app.post("/api/duel/action/{room_id}")
@@ -4487,9 +4655,7 @@ def handle_duel_action(room_id: str, req: DuelActionRequest, user: Dict[str, Any
         raise HTTPException(status_code=404, detail=f"Комната '{code}' не найдена")
 
     _sync_center_round_timeout_if_elapsed(room)
-    player = room.players.get(req.player_id)
-    if not player:
-        raise HTTPException(status_code=404, detail="Игрок не найден в комнате")
+    player = require_duel_player(room, user, req.player_id)
 
     player.last_ping = time.time()
     action = req.action
@@ -4544,7 +4710,7 @@ def handle_duel_action(room_id: str, req: DuelActionRequest, user: Dict[str, Any
         )
 
     elif action == "puzzle_mistake":
-        if room.status == "playing" and room.mode == "puzzle":
+        if room.status == "playing" and room.mode == "puzzle" and _accept_duel_action_id(room, player, payload.get("action_id")):
             player.mistakes += 1
 
     elif action == "surrender":
@@ -4552,35 +4718,41 @@ def handle_duel_action(room_id: str, req: DuelActionRequest, user: Dict[str, Any
             _apply_surrender(room, player)
 
     elif action == "finish":
-        if room.status == "playing":
+        if room.status == "playing" and (
+            (room.mode == "puzzle" and player.progress >= player.total) or
+            (room.mode == "center" and player.progress >= len(room.questions))
+        ):
             player.finished = True
             player.finish_time = time.time()
             room.check_finished()
 
     save_duel_rooms_to_disk()
-    return {"status": "ok", "room": room.to_dict()}
+    return {"status": "ok", "room": room.public_state()}
 
 
 @app.websocket("/ws/duel/{room_id}/{player_id}")
 async def websocket_duel_endpoint(websocket: WebSocket, room_id: str, player_id: str):
-    if get_optional_current_user(websocket) is None:
+    user = get_optional_current_user(websocket)
+    if user is None:
         await websocket.close(code=4401)
         return
-    await websocket.accept()
     code = room_id.strip().upper()
     room = load_room_fresh(code)
 
-    if not room or player_id not in room.players:
-        await websocket.send_json({"type": "error", "message": "Комната или игрок не найдены"})
-        await websocket.close()
+    try:
+        if not room:
+            raise HTTPException(status_code=404)
+        player = require_duel_player(room, user, player_id)
+    except HTTPException:
+        await websocket.close(code=4403)
         return
+    await websocket.accept()
 
     if room.status == "cancelled":
-        await websocket.send_json({"type": "room_cancelled", "message": "Комната отменена создателем", "room": room.to_dict()})
+        await websocket.send_json({"type": "room_cancelled", "message": "Комната отменена создателем", "room": room.public_state()})
         await websocket.close()
         return
 
-    player = room.players[player_id]
     old_ws = player.ws
     player.ws = websocket
     player.last_ping = time.time()
@@ -4594,11 +4766,11 @@ async def websocket_duel_endpoint(websocket: WebSocket, room_id: str, player_id:
         "type": "player_connected",
         "player_id": player_id,
         "player_name": player.name,
-        "room": room.to_dict(),
+        "room": room.public_state(),
     })
 
     if room.status == "finished":
-        await websocket.send_json({"type": "game_over", "room": room.to_dict()})
+        await websocket.send_json({"type": "game_over", "room": room.public_state()})
 
     try:
         while True:
@@ -4625,7 +4797,7 @@ async def websocket_duel_endpoint(websocket: WebSocket, room_id: str, player_id:
                     "type": "player_ready_changed",
                     "player_id": player_id,
                     "ready": player.ready,
-                    "room": room.to_dict(),
+                    "room": room.public_state(),
                 })
 
                 if room.status in ("waiting", "ready") and len(room.players) == 2 and all(p.ready for p in room.players.values()):
@@ -4636,7 +4808,7 @@ async def websocket_duel_endpoint(websocket: WebSocket, room_id: str, player_id:
                             for sec in (3, 2, 1):
                                 if room.status != "countdown":
                                     return
-                                await room.broadcast({"type": "countdown", "seconds": sec, "room": room.to_dict()})
+                                await room.broadcast({"type": "countdown", "seconds": sec, "room": room.public_state()})
                                 await asyncio.sleep(1)
                             if room.status != "countdown":
                                 return
@@ -4647,7 +4819,7 @@ async def websocket_duel_endpoint(websocket: WebSocket, room_id: str, player_id:
                             save_duel_rooms_to_disk()
                             if room.mode == "center":
                                 room._round_timer_task = asyncio.create_task(_schedule_round_timeout(room, 0))
-                            await room.broadcast({"type": "game_start", "room": room.to_dict()})
+                            await room.broadcast({"type": "game_start", "room": room.public_state()})
                         except asyncio.CancelledError:
                             return
 
@@ -4680,7 +4852,7 @@ async def websocket_duel_endpoint(websocket: WebSocket, room_id: str, player_id:
                     "correct_answers": player.correct_answers,
                     "mistakes": player.mistakes,
                     "target_name": data.get("target_name", ""),
-                    "room": room.to_dict(),
+                    "room": room.public_state(),
                 })
 
                 if round_done:
@@ -4708,14 +4880,14 @@ async def websocket_duel_endpoint(websocket: WebSocket, room_id: str, player_id:
                     "placed_count": player.progress,
                     "score": player.score,
                     "mistakes": player.mistakes,
-                    "room": room.to_dict(),
+                    "room": room.public_state(),
                 })
 
                 if room.status == "finished":
-                    await room.broadcast({"type": "game_over", "room": room.to_dict()})
+                    await room.broadcast({"type": "game_over", "room": room.public_state()})
 
             elif msg_type == "puzzle_mistake":
-                if room.status == "playing" and room.mode == "puzzle":
+                if room.status == "playing" and room.mode == "puzzle" and _accept_duel_action_id(room, player, data.get("action_id")):
                     player.mistakes += 1
                     save_duel_rooms_to_disk()
                     await room.broadcast({
@@ -4726,18 +4898,21 @@ async def websocket_duel_endpoint(websocket: WebSocket, room_id: str, player_id:
                         "mistakes": player.mistakes,
                         "score": player.score,
                         "placed_count": player.progress,
-                        "room": room.to_dict(),
+                        "room": room.public_state(),
                     })
 
             elif msg_type == "finish":
-                if room.status == "playing":
+                if room.status == "playing" and (
+                    (room.mode == "puzzle" and player.progress >= player.total) or
+                    (room.mode == "center" and player.progress >= len(room.questions))
+                ):
                     player.finished = True
                     player.finish_time = time.time()
                     room.check_finished()
                     save_duel_rooms_to_disk()
-                    await room.broadcast({"type": "player_finished", "player_id": player_id, "room": room.to_dict()})
+                    await room.broadcast({"type": "player_finished", "player_id": player_id, "room": room.public_state()})
                     if room.status == "finished":
-                        await room.broadcast({"type": "game_over", "room": room.to_dict()})
+                        await room.broadcast({"type": "game_over", "room": room.public_state()})
 
             elif msg_type == "cancel":
                 if room.status in ("waiting", "ready") and player.is_host:
@@ -4746,13 +4921,13 @@ async def websocket_duel_endpoint(websocket: WebSocket, room_id: str, player_id:
                     room.finish_reason = "cancelled"
                     room.end_time = time.time()
                     save_duel_rooms_to_disk()
-                    await room.broadcast({"type": "room_cancelled", "room": room.to_dict()})
+                    await room.broadcast({"type": "room_cancelled", "room": room.public_state()})
 
             elif msg_type == "surrender":
                 if room.status != "finished":
                     _apply_surrender(room, player)
                     save_duel_rooms_to_disk()
-                await room.broadcast({"type": "game_over", "room": room.to_dict()})
+                await room.broadcast({"type": "game_over", "room": room.public_state()})
 
     except WebSocketDisconnect:
         if player.ws is websocket:
@@ -4762,7 +4937,7 @@ async def websocket_duel_endpoint(websocket: WebSocket, room_id: str, player_id:
                 "type": "player_disconnected",
                 "player_id": player_id,
                 "player_name": player.name,
-                "room": room.to_dict(),
+                "room": room.public_state(),
             })
     except Exception:
         if player.ws is websocket:

@@ -551,8 +551,8 @@ function getRegionName(key) {
 }
 
 function getResultsStorageKey() {
-    const reg = window.currentRegionKey || resolveRegionKey(window.location.pathname) || 'rostov';
-    return `${reg}_quiz_results`;
+    const account = getCurrentStudentInfo();
+    return `geoatlas_quiz_results_v2:${account?.id ? `user:${account.id}` : 'guest'}`;
 }
 
 function sendGeoTelemetry(eventType, target) {
@@ -3564,7 +3564,7 @@ function restartPuzzleMode() {
 function savePuzzleResult(total, accuracy, timeStr, token, mistakes) {
     const student = getCurrentStudentInfo();
     const storageKey = getResultsStorageKey();
-    const results = JSON.parse(localStorage.getItem(storageKey) || localStorage.getItem('rostovQuizResults') || '[]');
+    const results = JSON.parse(localStorage.getItem(storageKey) || '[]');
     results.push({
         date: new Date().toLocaleString(),
         student: student ? student.name : 'Анонимно',
@@ -3580,28 +3580,33 @@ function savePuzzleResult(total, accuracy, timeStr, token, mistakes) {
         exam_status: mistakes === 0 ? 'Идеально' : 'Собрано'
     });
     localStorage.setItem(storageKey, JSON.stringify(results));
-    localStorage.setItem('rostovQuizResults', JSON.stringify(results));
 
     if (student) {
+        const submissionId = 'puzzle_' + Date.now() + '_' + crypto.randomUUID();
+        const payload = {
+            email: student.email,
+            name: student.name,
+            group: student.group,
+            quiz_type: `Пазл: Собери регион (${total})`,
+            score: total,
+            max_score: total,
+            accuracy: accuracy,
+            time_spent: timeStr,
+            is_exam: false,
+            exam_token: token,
+            violations: mistakes,
+            exam_status: mistakes === 0 ? 'Идеально' : 'Собрано',
+            teacher_id: currentSyncTeacherId || (student && student.teacher_id) || 'teacher-geo-01',
+            submission_id: submissionId
+        };
+        enqueuePendingResult(payload);
         fetch('/api/results/save', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                email: student.email,
-                name: student.name,
-                group: student.group,
-                quiz_type: `Пазл: Собери регион (${total})`,
-                score: total,
-                max_score: total,
-                accuracy: accuracy,
-                time_spent: timeStr,
-                is_exam: false,
-                exam_token: token,
-                violations: mistakes,
-                exam_status: mistakes === 0 ? 'Идеально' : 'Собрано',
-                teacher_id: currentSyncTeacherId || (student && student.teacher_id) || 'teacher-geo-01'
-            })
-        }).catch(e => {});
+            body: JSON.stringify(payload)
+        }).then(response => {
+            if (response.ok) dequeuePendingResult(submissionId);
+        }).catch(() => {});
     }
 }
 
@@ -4211,6 +4216,18 @@ function setupMapClickListener(question) {
 
 function handleMapClick(lat, lon, question) {
     stopTimer();
+    if (typeof DuelManager !== 'undefined' && DuelManager.active && DuelManager.mode === 'center') {
+        const map = getMapObject();
+        if (window._clickBlocker && map) {
+            window._clickBlocker.off('click', window._clickHandler);
+            map.removeLayer(window._clickBlocker);
+            window._clickBlocker = null;
+            window._clickHandler = null;
+        }
+        DuelManager.submitCenterAnswer(currentQuestion, null, null, question.correctAnswer || question.name, lat, lon);
+        showFeedback('Ответ отправлен. Ожидайте расчёта сервера.', 'success');
+        return;
+    }
     const correctLat = question.correctLat;
     const correctLon = question.correctLon;
 
@@ -5030,11 +5047,13 @@ function showResults() {
                         <button onclick="copyExamToken('${escapeHtml(examToken)}')" class="token-copy-btn">📋 Скопировать код</button>
                     </div>
                     <div style="font-size: 11px; color: #94A3B8; margin-top: 6px;">
-                        Предъявите этот код преподавателю для подтверждения оценки
+                        Аттестационная оценка для этого режима недоступна
                     </div>
                 </div>
             </div>
         `;
+        examToken = '';
+        rc.innerHTML = `<div style="text-align:center"><h3>Синхронная тренировка завершена</h3><p>Результат рассчитан в браузере и не является аттестационной оценкой.</p><p>${score} из ${maxPossibleScore} баллов (${accuracy}%)</p></div>`;
     } else {
         let message = '', emoji = '';
         if (accuracy >= 85) { message = 'Превосходно!'; emoji = '🏆'; }
@@ -5072,7 +5091,7 @@ function saveResult(accuracy, wasExam = false, token = '', violations = 0, examS
     let timeSec = Math.round((Date.now() - (quizStartTime || Date.now())) / 1000);
     let timeStr = `${Math.floor(timeSec / 60)} мин. ${timeSec % 60} сек.`;
 
-    let displayStatus = wasExam ? 'Сдано' : 'Пройдено';
+    let displayStatus = wasExam ? 'Непроверенная тренировка' : 'Пройдено';
     if (wasExam) {
         if (examStatusText === 'cheating_detected' || violations >= 2) {
             displayStatus = 'Подозрение на списывание';
@@ -5087,13 +5106,14 @@ function saveResult(accuracy, wasExam = false, token = '', violations = 0, examS
         }
     }
 
+    if (wasExam) displayStatus = 'Непроверенная тренировка';
     const hasZeroMistakes = (!currentSessionMistakes || currentSessionMistakes.length === 0) && (maxPossibleScore || 0) > 0;
     if (accuracy === 100 || hasZeroMistakes) {
         unlockAchievement('cartographer');
     }
 
     const storageKey = getResultsStorageKey();
-    const results = JSON.parse(localStorage.getItem(storageKey) || localStorage.getItem('rostovQuizResults') || '[]');
+    const results = JSON.parse(localStorage.getItem(storageKey) || '[]');
     const submissionId = 'sub_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
     const clientTimestamp = Date.now();
 
@@ -5101,27 +5121,26 @@ function saveResult(accuracy, wasExam = false, token = '', violations = 0, examS
         date: new Date().toLocaleString(),
         student: student ? student.name : 'Анонимно',
         group: student ? student.group : '-',
-        type: wasExam ? `Контрольная (${examCategory})` : currentQuiz,
+        type: wasExam ? `Тренировка (${examCategory})` : currentQuiz,
         score: score,
         maxScore: maxPossibleScore,
         accuracy: accuracy,
         time_spent: timeStr,
-        is_exam: wasExam,
+        is_exam: false,
         is_adaptive: !!_isAdaptiveQuiz,
         exam_token: token,
         violations: violations,
         exam_status: displayStatus,
-        session_id: currentSyncSessionId || '',
+        session_id: '',
         mistakes_log: currentSessionMistakes || [],
         submission_id: submissionId,
         client_timestamp: clientTimestamp
     });
     localStorage.setItem(storageKey, JSON.stringify(results));
-    localStorage.setItem('rostovQuizResults', JSON.stringify(results));
 
     if (currentSyncSessionId) {
         try {
-            localStorage.setItem('sfedu_exam_submitted_' + currentSyncSessionId, 'true');
+            localStorage.setItem('sfedu_exam_submitted_' + (getCurrentStudentInfo()?.id || 'guest') + '_' + currentSyncSessionId, 'true');
         } catch(e) {}
     }
 
@@ -5129,17 +5148,17 @@ function saveResult(accuracy, wasExam = false, token = '', violations = 0, examS
         email: student ? student.email : 'student@sfedu.ru',
         name: student ? student.name : (currentSyncGroupName ? `Студент (${currentSyncGroupName})` : 'Анонимный студент'),
         group: student ? student.group : (currentSyncGroupName || '-'),
-        quiz_type: wasExam ? `Контрольная: ${examCategory}` : (currentQuiz || 'quiz'),
+        quiz_type: wasExam ? `Тренировка: ${examCategory}` : (currentQuiz || 'quiz'),
         score: score,
         max_score: maxPossibleScore,
         accuracy: accuracy,
         time_spent: timeStr,
-        is_exam: wasExam,
+        is_exam: false,
         is_adaptive: !!_isAdaptiveQuiz,
         exam_token: token,
         violations: violations,
         exam_status: displayStatus,
-        session_id: currentSyncSessionId || '',
+        session_id: '',
         mistakes_log: currentSessionMistakes || [],
         teacher_id: currentSyncTeacherId || (student && student.teacher_id) || 'teacher-geo-01',
         submission_id: submissionId,
@@ -5297,9 +5316,9 @@ function getLbContentHtml() {
             return filtersHtml + '<p style="color: #64748B; font-size: 13px; margin: 25px 0;">Пока нет результатов в этой категории.</p>';
         }
 
-        let tableHtml = filtersHtml + '<div class="lb-table-wrap"><table class="lb-styled-table"><tr><th>№</th><th>Студент</th><th>Группа</th><th>Тест</th><th>Баллы</th><th>%</th><th>Время</th></tr>';
+        let tableHtml = filtersHtml + '<div class="lb-table-wrap"><table class="lb-styled-table"><tr><th>№</th><th>Участник</th><th>Тест</th><th>Баллы</th><th>%</th></tr>';
         data.forEach((r, index) => {
-            tableHtml += `<tr><td>${index+1}</td><td>${escapeHtml(r.name)}</td><td>${escapeHtml(r.group)}</td><td>${escapeHtml(r.quiz_type)}</td><td><b>${escapeHtml(r.score)}/${escapeHtml(r.max_score)}</b></td><td>${escapeHtml(r.accuracy)}%</td><td>${escapeHtml(r.time_spent)}</td></tr>`;
+            tableHtml += `<tr><td>${escapeHtml(r.rank)}</td><td>${escapeHtml(r.name)}</td><td>${escapeHtml(r.quiz_type)}</td><td><b>${escapeHtml(r.score)}/${escapeHtml(r.max_score)}</b></td><td>${escapeHtml(r.accuracy)}%</td></tr>`;
         });
         tableHtml += '</table></div>';
         return tableHtml;
@@ -5313,7 +5332,7 @@ function getLbContentHtml() {
             </div>`;
         }
 
-        let allResults = JSON.parse(localStorage.getItem('rostovQuizResults') || '[]');
+        let allResults = JSON.parse(localStorage.getItem(getResultsStorageKey()) || '[]');
         let myResults = allResults.filter(r => student && r.student === student.name);
 
         if (currentLbFilter !== 'all') {
@@ -5419,6 +5438,14 @@ async function logoutStudent() {
         await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
     } catch (e) {}
     localStorage.removeItem('sfeduStudent');
+    localStorage.removeItem('activeExamSession');
+    localStorage.removeItem('rostovQuizResults');
+    localStorage.removeItem('geoatlas_achievements');
+    if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.filter(key => key.startsWith('geoatlas-')).map(key => caches.delete(key)));
+    }
+    navigator.serviceWorker?.controller?.postMessage({ type: 'GEOATLAS_LOGOUT' });
     updateStudentHeader();
     window.location.href = '/';
 }
@@ -6030,7 +6057,7 @@ function renderSubmittedBanner(session) {
         <div style="display: flex; align-items: center; gap: 10px;">
             <span style="font-size: 20px;">✅</span>
             <span style="font-size: 13.5px; font-weight: 600;">
-                Вы уже успешно сдали синхронный экзамен для группы «${session.group_name || 'ЮФУ'}»! Результат зафиксирован в ведомости преподавателя.
+                Вы завершили синхронную тренировку для группы «${session.group_name || 'ЮФУ'}». Аттестационная оценка не выставляется.
             </span>
         </div>
         <button onclick="window.location.href='index.html'" style="background: rgba(255,255,255,0.2); color: #FFF; border: 1px solid rgba(255,255,255,0.4); font-size: 12px; font-weight: 600; padding: 5px 14px; border-radius: 6px; cursor: pointer;">
@@ -6045,7 +6072,7 @@ function startSyncHeartbeat(sessionId) {
     if (syncSessionHeartbeatTimer) clearInterval(syncSessionHeartbeatTimer);
     syncSessionHeartbeatTimer = setInterval(async () => {
         try {
-            const res = await fetch('/api/exam/active-session');
+            const res = await fetch(`/api/exam/active-session?session_id=${encodeURIComponent(sessionId)}`);
             if (res.ok) {
                 const data = await res.json();
                 if (!data || !data.session || data.session.status !== 'active' || data.session.session_id !== sessionId) {
@@ -6056,19 +6083,7 @@ function startSyncHeartbeat(sessionId) {
                     }
                 }
             }
-        } catch (e) {
-            try {
-                const raw = localStorage.getItem('activeExamSession');
-                const s = raw ? JSON.parse(raw) : null;
-                if (!s || s.status !== 'active' || s.session_id !== sessionId) {
-                    clearInterval(syncSessionHeartbeatTimer);
-                    if (isExamMode) {
-                        alert('⏹️ Экзаменационная сессия была завершена преподавателем.');
-                        finishExamEarly(true);
-                    }
-                }
-            } catch (err) {}
-        }
+        } catch (e) { /* Keep the current state until the server is reachable. */ }
     }, 4000);
 }
 
@@ -6085,7 +6100,7 @@ async function checkAndApplySyncExamSession() {
     let serverNow = Date.now();
 
     try {
-        const res = await fetch('/api/exam/active-session');
+        const res = await fetch('/api/exam/active-session' + (qSessionId ? `?session_id=${encodeURIComponent(qSessionId)}` : ''));
         if (res.ok) {
             const data = await res.json();
             if (data && data.session && data.session.status === 'active') {
@@ -6093,41 +6108,13 @@ async function checkAndApplySyncExamSession() {
                 serverNow = data.current_server_time || Date.now();
             }
         }
-    } catch (e) {
-        try {
-            const raw = localStorage.getItem('activeExamSession');
-            if (raw) {
-                const s = JSON.parse(raw);
-                if (s && s.status === 'active') {
-                    session = s;
-                }
-            }
-        } catch (err) {}
-    }
-
-    if (qSessionId && qStart && qTime) {
-        session = {
-            session_id: qSessionId,
-            group_name: qGroup ? decodeURIComponent(qGroup) : '',
-            time_limit_minutes: qTime,
-            questions_count: qLimit || 15,
-            started_at: qStart,
-            mode: qMode,
-            status: 'active'
-        };
-    }
+    } catch (e) { return; }
 
     if (!session || session.status !== 'active') return;
 
     const student = getCurrentStudentInfo();
     const isUrlDriven = !!qSessionId;
-    const isStudentGroupMatched = student && (
-        student.group === session.group_name ||
-        student.group === session.group_id ||
-        (session.group_name && student.group && session.group_name.toLowerCase().includes(student.group.toLowerCase()))
-    );
-
-    if (!isUrlDriven && !isStudentGroupMatched) return;
+    if (!student?.id || (qSessionId && session.session_id !== qSessionId)) return;
 
     const sessionRegion = session.region_name || session.regionName || urlParams.get('region') || session.map_url || session.mapUrl || '';
     window.currentSyncRegion = sessionRegion;
@@ -6142,11 +6129,9 @@ async function checkAndApplySyncExamSession() {
         return;
     }
 
-    const alreadySubmittedLocal = localStorage.getItem('sfedu_exam_submitted_' + session.session_id);
+    const alreadySubmittedLocal = localStorage.getItem('sfedu_exam_submitted_' + student.id + '_' + session.session_id);
     const storageKey = getResultsStorageKey();
-    const results = JSON.parse(localStorage.getItem(storageKey) || localStorage.getItem('rostovQuizResults') || '[]');
-    const alreadyInResults = results.some(r => r.session_id === session.session_id);
-    if (alreadySubmittedLocal || alreadyInResults) {
+    if (alreadySubmittedLocal) {
         renderSubmittedBanner(session);
         return;
     }
@@ -7137,19 +7122,29 @@ function showNetworkNotificationToast(type, message) {
 
 function getPendingResultsQueue() {
     try {
-        const raw = localStorage.getItem('geoatlas_pending_results_queue');
+        const raw = localStorage.getItem(geoatlasScopedKey('pending_results_queue'));
         return raw ? JSON.parse(raw) : [];
     } catch(e) {
         return [];
     }
 }
 
+function geoatlasScopedKey(kind) {
+    const account = getCurrentStudentInfo();
+    const owner = account && Number.isInteger(Number(account.id)) && Number(account.id) > 0
+        ? `user:${Number(account.id)}` : 'guest';
+    return `geoatlas_${kind}_v2:${owner}`;
+}
+
 function enqueuePendingResult(payload) {
     try {
+        const account = getCurrentStudentInfo();
+        if (!account?.id) return;
+        const ownedPayload = { ...payload, owner_id: Number(account.id) };
         const q = getPendingResultsQueue();
         if (!q.some(item => item.submission_id === payload.submission_id)) {
-            q.push(payload);
-            localStorage.setItem('geoatlas_pending_results_queue', JSON.stringify(q));
+            q.push(ownedPayload);
+            localStorage.setItem(geoatlasScopedKey('pending_results_queue'), JSON.stringify(q));
         }
     } catch(e) {}
 }
@@ -7158,12 +7153,15 @@ function dequeuePendingResult(submissionId) {
     try {
         let q = getPendingResultsQueue();
         q = q.filter(item => item.submission_id !== submissionId);
-        localStorage.setItem('geoatlas_pending_results_queue', JSON.stringify(q));
+        localStorage.setItem(geoatlasScopedKey('pending_results_queue'), JSON.stringify(q));
     } catch(e) {}
 }
 
 async function syncPendingResultsQueue() {
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
+    const account = getCurrentStudentInfo();
+    if (!account?.id) return;
+    const queueKey = geoatlasScopedKey('pending_results_queue');
     const q = getPendingResultsQueue();
     if (!q || q.length === 0) return;
 
@@ -7174,8 +7172,11 @@ async function syncPendingResultsQueue() {
             body: JSON.stringify({ items: q })
         });
         if (res.ok) {
-            localStorage.setItem('geoatlas_pending_results_queue', JSON.stringify([]));
-            showNetworkNotificationToast('online', `✅ Синхронизировано результатов из офлайна: ${q.length}`);
+            const ack = await res.json();
+            const accepted = new Set(ack.accepted_ids || []);
+            const current = JSON.parse(localStorage.getItem(queueKey) || '[]');
+            localStorage.setItem(queueKey, JSON.stringify(current.filter(item => !accepted.has(item.submission_id))));
+            if (accepted.size) showNetworkNotificationToast('online', `✅ Синхронизировано результатов из офлайна: ${accepted.size}`);
         }
     } catch(e) {}
 }
@@ -7196,13 +7197,13 @@ function saveActiveQuizDraft() {
             sessionId: typeof currentSyncSessionId !== 'undefined' ? currentSyncSessionId : '',
             timestamp: Date.now()
         };
-        localStorage.setItem('geoatlas_active_quiz_draft', JSON.stringify(draft));
+        localStorage.setItem(geoatlasScopedKey('active_quiz_draft'), JSON.stringify(draft));
     } catch(e) {}
 }
 
 function clearActiveQuizDraft() {
     try {
-        localStorage.removeItem('geoatlas_active_quiz_draft');
+        localStorage.removeItem(geoatlasScopedKey('active_quiz_draft'));
         const promptEl = document.getElementById('geoatlas-restore-draft-prompt');
         if (promptEl) promptEl.remove();
     } catch(e) {}
@@ -7210,7 +7211,7 @@ function clearActiveQuizDraft() {
 
 function checkActiveQuizDraft() {
     try {
-        const raw = localStorage.getItem('geoatlas_active_quiz_draft');
+        const raw = localStorage.getItem(geoatlasScopedKey('active_quiz_draft'));
         if (!raw) return;
         const draft = JSON.parse(raw);
         // Draft valid for 2 hours and was in progress
@@ -8216,6 +8217,7 @@ var DuelManager = {
     },
 
     sendAction(actionData) {
+        if (!actionData.action_id) actionData.action_id = crypto.randomUUID();
         if (this.ws && this.ws.readyState === WebSocket.OPEN) {
             this.ws.send(JSON.stringify(actionData));
         } else {

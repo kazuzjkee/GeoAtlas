@@ -1,25 +1,25 @@
-def test_save_result_ok(client):
+def test_save_result_ok(student_client):
     payload = {
         "email": "s@sfedu.ru", "name": "Студент", "group": "G-01",
         "quiz_type": "districts", "score": 8, "max_score": 10,
         "accuracy": 80, "time_spent": "1 мин", "is_exam": False,
         "submission_id": "test_sub_1"
     }
-    res = client.post("/api/results/save", json=payload)
+    res = student_client.post("/api/results/save", json=payload)
     assert res.status_code == 200
     assert res.json()["status"] == "ok"
 
-def test_save_result_dedup(client):
+def test_save_result_dedup(student_client):
     payload = {
         "email": "s2@sfedu.ru", "name": "S2", "group": "G-01",
         "quiz_type": "districts", "score": 5, "max_score": 10,
         "accuracy": 50, "time_spent": "1 мин", "is_exam": False,
         "submission_id": "test_sub_dup"
     }
-    client.post("/api/results/save", json=payload)
+    student_client.post("/api/results/save", json=payload)
     payload["score"] = 9
     payload["accuracy"] = 90
-    res = client.post("/api/results/save", json=payload)
+    res = student_client.post("/api/results/save", json=payload)
     assert res.status_code == 200
 
 def test_leaderboard(client):
@@ -27,14 +27,14 @@ def test_leaderboard(client):
     assert res.status_code == 200
     assert isinstance(res.json(), list)
 
-def test_save_result_csrf_blocked(client):
+def test_save_result_csrf_blocked(student_client):
     payload = {
         "email": "s_csrf@sfedu.ru", "name": "Evil", "group": "G-01",
         "quiz_type": "districts", "score": 8, "max_score": 10,
         "accuracy": 80, "time_spent": "1 мин", "is_exam": False,
         "submission_id": "test_sub_csrf"
     }
-    res = client.post("/api/results/save", json=payload, headers={"Origin": "https://evil.com", "Host": "testserver"})
+    res = student_client.post("/api/results/save", json=payload, headers={"Origin": "https://evil.com", "Host": "testserver"})
     assert res.status_code == 403
 
 def test_student_dashboard_ok(client):
@@ -45,7 +45,7 @@ def test_student_dashboard_ok(client):
     assert "stats" in data
     assert "regions" in data
 
-def test_save_result_adaptive(client):
+def test_save_result_adaptive(student_client):
     payload = {
         "email": "adapt@sfedu.ru", "name": "Адаптивный", "group": "G-01",
         "quiz_type": "districts", "score": 9, "max_score": 10,
@@ -53,7 +53,7 @@ def test_save_result_adaptive(client):
         "is_adaptive": True,
         "submission_id": "test_sub_adaptive"
     }
-    res = client.post("/api/results/save", json=payload)
+    res = student_client.post("/api/results/save", json=payload)
     assert res.status_code == 200
     assert res.json()["status"] == "ok"
 

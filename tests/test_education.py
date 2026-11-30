@@ -85,6 +85,7 @@ def test_practicum_tasks_explanations_and_dedup(anon_client):
 
 def test_flashcards_sync_and_progress_isolation(anon_client):
     import secrets
+    import time
     import db, auth_service, server
 
     # Create two student users directly via db helpers & log in as student A
@@ -115,15 +116,22 @@ def test_flashcards_sync_and_progress_isolation(anon_client):
     assert d_body["stats"]["avg_accuracy"] is None
     assert d_body["regions"]["rostov"]["avg_accuracy"] is None
 
-    # Sync guest flashcards without duplicates
+    # Unowned legacy browser snapshots are quarantined, never assigned to this account.
+    unowned = anon_client.post("/api/student/terms/sync", headers=headers, json={
+        "items": [{"term_slug": "oktmo", "viewed": True, "card_status": "known"}]
+    })
+    assert unowned.json()["viewed_count"] == 0
+
+    # Scoped offline snapshots merge by review time; replay must not count twice.
+    reviewed_at = time.time() - 5
     sync_res = anon_client.post(
         "/api/student/terms/sync",
         headers=headers,
         json={
             "items": [
-                {"term_slug": "oktmo", "viewed": True, "card_status": "repeat"},
-                {"term_slug": "oktmo", "viewed": True, "card_status": "known"},
-                {"term_slug": "plotnost-naseleniya", "viewed": True, "card_status": "repeat"},
+                {"term_slug": "oktmo", "owner_id": u1_id, "viewed": True, "card_status": "repeat", "last_reviewed_at": reviewed_at - 1},
+                {"term_slug": "oktmo", "owner_id": u1_id, "viewed": True, "card_status": "known", "repetitions": 1, "last_reviewed_at": reviewed_at},
+                {"term_slug": "plotnost-naseleniya", "owner_id": u1_id, "viewed": True, "card_status": "repeat", "last_reviewed_at": reviewed_at},
             ]
         },
     )
@@ -134,6 +142,10 @@ def test_flashcards_sync_and_progress_isolation(anon_client):
     assert len(sb["items"]) == 2
     assert sb["items"]["oktmo"]["card_status"] == "known"
     assert sb["items"]["plotnost-naseleniya"]["card_status"] == "repeat"
+    replay = anon_client.post("/api/student/terms/sync", headers=headers, json={"items": [
+        {"term_slug": "oktmo", "owner_id": u1_id, "viewed": True, "card_status": "known", "repetitions": 1, "last_reviewed_at": reviewed_at}
+    ]})
+    assert replay.json()["items"]["oktmo"]["repetitions"] == 1
 
     # Re-running init_db is idempotent and preserves student_term_progress
     db.init_db()
@@ -141,12 +153,11 @@ def test_flashcards_sync_and_progress_isolation(anon_client):
     assert prog_after["viewed_count"] == 2
 
 
-def test_legacy_and_structured_mistakes_log_compatibility(client):
+def test_legacy_and_structured_mistakes_log_compatibility():
     import db
 
-    client.post(
-        "/api/results/save",
-        json={
+    db.save_result(
+        {
             "email": "compat@sfedu.ru",
             "name": "Compat Student",
             "group": "G-01",

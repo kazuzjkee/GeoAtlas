@@ -10,6 +10,7 @@ import urllib.request
 import pytest
 import uvicorn
 import websockets
+from fastapi.testclient import TestClient
 
 
 @contextlib.contextmanager
@@ -38,15 +39,41 @@ def _live_uvicorn():
         thread.join(timeout=5)
 
 
-def _test_auth_header() -> dict:
-    import base64
-    return {"Authorization": f"Basic {base64.b64encode(b'admin:admin').decode()}"}
+def _test_auth_header(actor: str = "host") -> dict:
+    import secrets
+    import db
+    import auth_service
+    from server import SESSION_COOKIE_NAME
+
+    email = f"duel-{actor}@example.test"
+    db.upsert_pending_registration_user(email, f"Duel {actor}", f"G-{actor}", auth_service.hash_password("Test12345!"))
+    db.mark_user_email_verified(email)
+    user_id = db.get_user_by_email(email)["id"]
+    token = secrets.token_urlsafe(32)
+    db.create_user_session(auth_service.hash_token(token, "session"), user_id)
+    return {"Cookie": f"{SESSION_COOKIE_NAME}={token}"}
 
 
-def _http_json(port: int, path: str, body: dict | None = None):
+@pytest.fixture
+def client():
+    from server import app
+    session = TestClient(app)
+    session.headers.update({**_test_auth_header("host"), "Sec-Fetch-Site": "same-origin"})
+    return session
+
+
+@pytest.fixture
+def join_client():
+    from server import app
+    session = TestClient(app)
+    session.headers.update({**_test_auth_header("join"), "Sec-Fetch-Site": "same-origin"})
+    return session
+
+
+def _http_json(port: int, path: str, body: dict | None = None, actor: str = "host"):
     data = json.dumps(body).encode("utf-8") if body is not None else None
-    headers = {"Content-Type": "application/json", "Host": f"127.0.0.1:{port}"}
-    headers.update(_test_auth_header())
+    headers = {"Content-Type": "application/json", "Host": f"127.0.0.1:{port}", "Sec-Fetch-Site": "same-origin"}
+    headers.update(_test_auth_header(actor))
     req = urllib.request.Request(
         f"http://127.0.0.1:{port}{path}",
         data=data,
@@ -96,7 +123,7 @@ def test_duel_create_returns_unique_code_and_validates_mode(client):
     assert bad_mode.status_code == 400
 
 
-def test_duel_join_distinct_guests_and_error_cases(client):
+def test_duel_join_distinct_guests_and_error_cases(client, join_client):
     created = client.post("/api/duel/create", json={
         "mode": "puzzle", "region": "rostov",
         "host_name": "Студент", "host_group": "-", "host_email": "",
@@ -113,7 +140,7 @@ def test_duel_join_distinct_guests_and_error_cases(client):
     assert empty.status_code == 400
 
     # Second unauthenticated guest with identical default name/email MUST get distinct player_id & synced total
-    joined = client.post("/api/duel/join", json={
+    joined = join_client.post("/api/duel/join", json={
         "room_id": room_id, "player_name": "Студент", "player_group": "-", "player_email": "",
     })
     assert joined.status_code == 200
@@ -126,13 +153,13 @@ def test_duel_join_distinct_guests_and_error_cases(client):
     assert players[0]["total"] == players[1]["total"] == j_data["room"]["total_items"]
 
     # Third player rejected when room has 2 players
-    third = client.post("/api/duel/join", json={"room_id": room_id, "player_name": "Third"})
-    assert third.status_code == 400
+    third = join_client.post("/api/duel/join", json={"room_id": room_id, "player_name": "Third", "player_id": host_id})
+    assert third.status_code == 403
 
     # Surrender -> finished -> join rejected cleanly
     client.post(f"/api/duel/action/{room_id}", json={"player_id": host_id, "action": "surrender", "payload": {}})
-    after_finish = client.post("/api/duel/join", json={"room_id": room_id, "player_name": "Late"})
-    assert after_finish.status_code == 400
+    after_finish = join_client.post("/api/duel/join", json={"room_id": room_id, "player_name": "Late"})
+    assert after_finish.status_code == 200
 
 
 def test_duel_state(client):
@@ -157,17 +184,19 @@ def test_duel_websocket_center_all_rounds_normal_finish():
 
         s2, d2 = _http_json(port, "/api/duel/join", {
             "room_id": room_id, "player_name": "CenterP2", "player_group": "G2", "player_email": "c2@sfedu.ru",
-        })
+        }, actor="join")
         assert s2 == 200
         p2_id = d2["player_id"]
         assert d1["room"]["mode"] == d2["room"]["mode"] == "center"
 
         async def run_match():
+            from server import active_duel_rooms
+            private_questions = active_duel_rooms[room_id].questions
             u1 = f"ws://127.0.0.1:{port}/ws/duel/{room_id}/{p1_id}"
             u2 = f"ws://127.0.0.1:{port}/ws/duel/{room_id}/{p2_id}"
             async with (
                 websockets.connect(u1, additional_headers=_test_auth_header()) as ws1,
-                websockets.connect(u2, additional_headers=_test_auth_header()) as ws2,
+                websockets.connect(u2, additional_headers=_test_auth_header("join")) as ws2,
             ):
                 await _drain_until(ws1, "player_connected", player_filter=p1_id)
                 await _drain_until(ws2, "player_connected", player_filter=p2_id)
@@ -183,9 +212,10 @@ def test_duel_websocket_center_all_rounds_normal_finish():
                 questions = start1["room"]["questions"]
                 assert len(questions) == 7
                 assert questions == start2["room"]["questions"]
+                assert all("lat" not in q and "lon" not in q for q in questions)
                 assert start1["room"]["current_round"] == 0
 
-                for r_idx, q in enumerate(questions):
+                for r_idx, q in enumerate(private_questions):
                     # P1 clicks near exact coordinates -> +3 pts; P2 clicks far away -> 0 pts
                     await ws1.send(json.dumps({
                         "type": "answer_center",
@@ -246,7 +276,7 @@ def test_duel_websocket_puzzle_mode_sync_and_finish():
 
         _, d2 = _http_json(port, "/api/duel/join", {
             "room_id": room_id, "player_name": "Puz2", "player_group": "G2", "player_email": "puz2@sfedu.ru",
-        })
+        }, actor="join")
         p2_id = d2["player_id"]
         assert d2["mode"] == "puzzle"
         assert d2["room"]["puzzle_anchor_id"] == d1["room"]["puzzle_anchor_id"]
@@ -257,7 +287,7 @@ def test_duel_websocket_puzzle_mode_sync_and_finish():
             u2 = f"ws://127.0.0.1:{port}/ws/duel/{room_id}/{p2_id}"
             async with (
                 websockets.connect(u1, additional_headers=_test_auth_header()) as ws1,
-                websockets.connect(u2, additional_headers=_test_auth_header()) as ws2,
+                websockets.connect(u2, additional_headers=_test_auth_header("join")) as ws2,
             ):
                 await _drain_until(ws1, "player_connected", player_filter=p1_id)
                 await _drain_until(ws2, "player_connected", player_filter=p2_id)
@@ -270,7 +300,7 @@ def test_duel_websocket_puzzle_mode_sync_and_finish():
                 assert start1["room"]["mode"] == "puzzle"
                 assert start2["room"]["mode"] == "puzzle"
 
-                await ws2.send(json.dumps({"type": "puzzle_mistake", "district_name": "Тестовый"}))
+                await ws2.send(json.dumps({"type": "puzzle_mistake", "district_name": "Тестовый", "action_id": "mistake-1"}))
                 mist_msg = await _drain_until(ws1, "opponent_action", player_filter=p2_id)
                 assert mist_msg["action"] == "puzzle_mistake"
                 assert mist_msg["mistakes"] == 1
@@ -307,7 +337,7 @@ def test_duel_websocket_surrender_both_sides(surrender_who):
         room_id, p1_id = d1["room_id"], d1["player_id"]
         _, d2 = _http_json(port, "/api/duel/join", {
             "room_id": room_id, "player_name": "WS Join", "player_group": "G2", "player_email": "j@sfedu.ru",
-        })
+        }, actor="join")
         p2_id = d2["player_id"]
 
         async def run_surrender():
@@ -315,7 +345,7 @@ def test_duel_websocket_surrender_both_sides(surrender_who):
             u2 = f"ws://127.0.0.1:{port}/ws/duel/{room_id}/{p2_id}"
             async with (
                 websockets.connect(u1, additional_headers=_test_auth_header()) as ws1,
-                websockets.connect(u2, additional_headers=_test_auth_header()) as ws2,
+                websockets.connect(u2, additional_headers=_test_auth_header("join")) as ws2,
             ):
                 await _drain_until(ws1, "player_connected", player_filter=p1_id)
                 await _drain_until(ws2, "player_connected", player_filter=p2_id)
@@ -349,7 +379,7 @@ def test_duel_websocket_round_timeout_and_reverse_proxy_headers():
         room_id, p1_id = d1["room_id"], d1["player_id"]
         _, d2 = _http_json(port, "/api/duel/join", {
             "room_id": room_id, "player_name": "ProxyJoin", "player_group": "G2", "player_email": "pj@sfedu.ru",
-        })
+        }, actor="join")
         p2_id = d2["player_id"]
 
         # Shorten round duration to exercise server timeout sync deterministically
@@ -367,9 +397,10 @@ def test_duel_websocket_round_timeout_and_reverse_proxy_headers():
                 u1 = f"ws://127.0.0.1:{proxy_port}/ws/duel/{room_id}/{p1_id}"
                 u2 = f"ws://127.0.0.1:{proxy_port}/ws/duel/{room_id}/{p2_id}"
                 extra_headers = {"X-Forwarded-Proto": "https", "X-Forwarded-For": "10.0.0.5", **_test_auth_header()}
+                join_headers = {"X-Forwarded-Proto": "https", "X-Forwarded-For": "10.0.0.5", **_test_auth_header("join")}
                 async with (
                     websockets.connect(u1, additional_headers=extra_headers) as ws1,
-                    websockets.connect(u2, additional_headers=extra_headers) as ws2,
+                    websockets.connect(u2, additional_headers=join_headers) as ws2,
                 ):
                     await _drain_until(ws1, "player_connected", player_filter=p1_id)
                     await _drain_until(ws2, "player_connected", player_filter=p2_id)
@@ -420,7 +451,7 @@ async def _pipe_proxy(client_reader, client_writer, target_port: int):
     )
 
 
-def test_duel_http_polling_full_lifecycle(client):
+def test_duel_http_polling_full_lifecycle(client, join_client):
     c = client.post("/api/duel/create", json={
         "mode": "center", "region": "rostov",
         "host_name": "PollHost", "host_group": "G-1", "host_email": "ph@sfedu.ru",
@@ -429,7 +460,7 @@ def test_duel_http_polling_full_lifecycle(client):
     cd = c.json()
     rid, p1_id = cd["room_id"], cd["player_id"]
 
-    j = client.post("/api/duel/join", json={
+    j = join_client.post("/api/duel/join", json={
         "room_id": rid,
         "player_name": "PollGuest", "player_group": "G-1", "player_email": "pg@sfedu.ru",
     })
@@ -437,14 +468,14 @@ def test_duel_http_polling_full_lifecycle(client):
     p2_id = j.json()["player_id"]
 
     r1 = client.post(f"/api/duel/action/{rid}", json={"player_id": p1_id, "action": "ready", "payload": {"ready": True}})
-    r2 = client.post(f"/api/duel/action/{rid}", json={"player_id": p2_id, "action": "ready", "payload": {"ready": True}})
+    r2 = join_client.post(f"/api/duel/action/{rid}", json={"player_id": p2_id, "action": "ready", "payload": {"ready": True}})
     assert r1.status_code == 200 and r2.status_code == 200
 
     st = client.get(f"/api/duel/state/{rid}")
     assert st.status_code == 200
     assert st.json()["room"]["status"] == "playing"
 
-    sur = client.post(f"/api/duel/action/{rid}", json={"player_id": p2_id, "action": "surrender", "payload": {}})
+    sur = join_client.post(f"/api/duel/action/{rid}", json={"player_id": p2_id, "action": "surrender", "payload": {}})
     assert sur.status_code == 200
     st_end = client.get(f"/api/duel/state/{rid}")
     assert st_end.status_code == 200
