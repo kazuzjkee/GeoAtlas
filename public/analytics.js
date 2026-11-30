@@ -6,6 +6,10 @@
     const DIFF_NEG = ['#fee2e2', '#fca5a5', '#ef4444', '#b91c1c'];
     const CARTO_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener noreferrer">CARTO</a>';
 
+    const WORLDCOVER_ATTR = '© ESA WorldCover (CC BY 4.0)';
+    const NO_DATA = { color: '#94a3b8', label: 'Нет данных' };
+    const GEOMETRY_ERROR = { color: '#dc2626', label: 'Ошибка сопоставления границ' };
+
     const INDICATOR_FALLBACK_NAMES = {
         population_avg: 'Среднегодовая численность населения',
         births: 'Число родившихся',
@@ -149,6 +153,42 @@
     function fmtNum(v, unit = '') {
         if (v === null || v === undefined || !Number.isFinite(Number(v))) return 'Нет данных';
         return `${Number(v).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}${unit ? ' ' + unit : ''}`;
+    }
+
+    function quantileLegend(breaks, unit) {
+        const items = breaks.flatMap((value, i) => {
+            if (i === 0) return [{ color: PALETTE[i], label: `≤ ${fmtNum(value, unit)}` }];
+            if (value === breaks[i - 1]) return [];
+            return [{
+                color: PALETTE[i], label: `> ${fmtNum(breaks[i - 1], unit)} и ≤ ${fmtNum(value, unit)}`,
+            }];
+        });
+        if (breaks.length) {
+            items.push({ color: PALETTE[PALETTE.length - 1], label: `> ${fmtNum(breaks[breaks.length - 1], unit)}` });
+        }
+        return items;
+    }
+
+    function historicalLegend(breaks, unit, isDiff) {
+        if (!isDiff) return quantileLegend(breaks, unit);
+        const [negative, positive] = breaks;
+        const items = [];
+        if (negative < 0) {
+            const label = fmtNum(negative, unit);
+            items.push(
+                { color: DIFF_NEG[3], label: `Убыль: < ${label}` },
+                { color: DIFF_NEG[1], label: `Убыль: ≥ ${label} и < 0` },
+            );
+        }
+        items.push({ color: '#e2e8f0', label: 'Без изменений' });
+        if (positive > 0) {
+            const label = fmtNum(positive, unit);
+            items.push(
+                { color: DIFF_POS[1], label: `Рост: > 0 и ≤ ${label}` },
+                { color: DIFF_POS[3], label: `Рост: > ${label}` },
+            );
+        }
+        return items;
     }
 
     // ==================== 1. HISTORICAL MAPS ====================
@@ -363,28 +403,9 @@
             selectHistoricalTerritory(histSelectedOktmo, '', indKey, yrA, yrB, mode, unit, indName);
         }
 
-        const leg = document.getElementById('hist-legend');
-        if (leg) {
-            if (mode === 'diff') {
-                leg.innerHTML = `
-                    <span class="legend-item"><span class="legend-swatch" style="background:${DIFF_NEG[3]}"></span>Снижение</span>
-                    <span class="legend-item"><span class="legend-swatch" style="background:#e2e8f0"></span>Без изменений</span>
-                    <span class="legend-item"><span class="legend-swatch" style="background:${DIFF_POS[3]}"></span>Рост</span>
-                    <span class="legend-item"><span class="legend-swatch" style="background:#94a3b8"></span>Нет данных (null)</span>
-                `;
-            } else {
-                const labels = breaks.length ? [
-                    `≤ ${fmtNum(breaks[0])}`,
-                    `≤ ${fmtNum(breaks[1])}`,
-                    `≤ ${fmtNum(breaks[2])}`,
-                    `≤ ${fmtNum(breaks[3])}`,
-                    `> ${fmtNum(breaks[3])}`,
-                ] : [];
-                leg.innerHTML = labels.map((l, i) =>
-                    `<span class="legend-item"><span class="legend-swatch" style="background:${PALETTE[i]}"></span>${escapeHtml(l)}</span>`
-                ).join('') + `<span class="legend-item"><span class="legend-swatch" style="background:#94a3b8"></span>Нет данных (null)</span>`;
-            }
-        }
+        const items = [...historicalLegend(breaks, unit, mode === 'diff'), NO_DATA];
+        if (gjFeatures.some(f => f.properties.geometryError || !f.properties.oktmo)) items.push(GEOMETRY_ERROR);
+        setGeoAtlasMapLegend(histMap, items);
     }
     window.renderHistoricalMap = renderHistoricalMap;
 
@@ -535,6 +556,7 @@
     function ensureLcMap() {
         if (!lcMap) {
             lcMap = L.map('lc-map', { attributionControl: true });
+            lcMap.attributionControl.addAttribution(WORLDCOVER_ATTR);
             lcTileLayer = L.tileLayer(`/tiles/carto/${currentTileStyle()}/{z}/{x}/{y}.png`, {
                 maxZoom: 15,
                 attribution: CARTO_ATTR,
@@ -564,7 +586,7 @@
                 maxNativeZoom: 11,
                 maxZoom: 15,
                 opacity: opacityPct / 100,
-                attribution: '© ESA WorldCover (CC BY 4.0)',
+                attribution: WORLDCOVER_ATTR,
             }).addTo(lcMap);
 
             // Subtle municipal boundaries overlay on top of raster for clicking & region context
@@ -601,13 +623,8 @@
                     <span class="badge-chip">Разрешение: 10 м · CC BY 4.0</span>
                 `;
             }
-            const leg = document.getElementById('lc-legend');
-            if (leg) {
-                const items = clsInfo ? [clsInfo] : ESA_OFFICIAL_CLASSES;
-                leg.innerHTML = items.map(c =>
-                    `<span class="legend-item"><span class="legend-swatch" style="background:${c.color}"></span>${c.code} — ${escapeHtml(c.name)}</span>`
-                ).join('');
-            }
+            const items = clsInfo ? [clsInfo] : ESA_OFFICIAL_CLASSES;
+            setGeoAtlasMapLegend(lcMap, items.map(c => ({ color: c.color, label: `${c.code} — ${c.name}` })));
         } else {
             const effCid = cid === 'all' ? '40' : cid;
             const clsInfo = ESA_OFFICIAL_CLASSES.find(c => c.code === effCid) || { code: effCid, name: effCid };
@@ -661,12 +678,9 @@
                     <span class="badge-chip">Albers Equal-Area · NoData учтён отдельно</span>
                 `;
             }
-            const leg = document.getElementById('lc-legend');
-            if (leg && breaks.length) {
-                const labels = [`≤ ${fmtNum(breaks[0])}%`, `≤ ${fmtNum(breaks[1])}%`, `≤ ${fmtNum(breaks[2])}%`, `≤ ${fmtNum(breaks[3])}%`, `> ${fmtNum(breaks[3])}%`];
-                leg.innerHTML = labels.map((l, i) => `<span class="legend-item"><span class="legend-swatch" style="background:${PALETTE[i]}"></span>${l}</span>`).join('')
-                    + `<span class="legend-item"><span class="legend-swatch" style="background:#94a3b8"></span>Нет данных</span>`;
-            }
+            const items = [...quantileLegend(breaks, '%'), NO_DATA];
+            if (gjFeatures.some(f => f.properties.geometryError || !f.properties.oktmo)) items.push(GEOMETRY_ERROR);
+            setGeoAtlasMapLegend(lcMap, items);
         }
 
         if (lcData.bounds) lcMap.fitBounds(lcData.bounds);

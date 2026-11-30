@@ -10,10 +10,12 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+    <link rel="stylesheet" href="/public/map-controls.css">
     <script src="/public/theme.js"></script>
     <link rel="stylesheet" href="/public/nav.css">
     <script src="/public/nav.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="/public/map-controls.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
     <style>
         :root {
@@ -149,9 +151,6 @@
         .badge-chip.warn { background: var(--warn-bg); border-color: var(--warn-border); }
         .badge-chip.err { background: var(--err-bg); border-color: var(--err-border); color: #DC2626; }
 
-        .legend-bar { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; font-size: 12px; }
-        .legend-item { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 6px; background: var(--bg-sunken); border: 1px solid var(--border); }
-        .legend-swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; flex-shrink: 0; }
 
         .territory-detail-grid {
             display: grid; grid-template-columns: minmax(250px, 1fr) minmax(0, 1.4fr); gap: 14px;
@@ -310,7 +309,6 @@
                 <div class="map-stage">
                     <div id="hist-status-badges" class="status-badges"></div>
                     <div id="hist-map" class="map-box"></div>
-                    <div id="hist-legend" class="legend-bar"></div>
 
                     <div class="territory-detail-grid">
                         <div>
@@ -377,7 +375,6 @@
                 <div class="map-stage">
                     <div id="lc-status-badges" class="status-badges"></div>
                     <div id="lc-map" class="map-box"></div>
-                    <div id="lc-legend" class="legend-bar"></div>
 
                     <div id="lc-point-box" class="territory-detail-grid" style="display:none;">
                         <div style="grid-column:1 / -1;">

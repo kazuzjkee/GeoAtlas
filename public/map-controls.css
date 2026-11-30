@@ -1,0 +1,112 @@
+.leaflet-control-attribution .leaflet-attribution-flag {
+    display: none !important;
+}
+
+.leaflet-container {
+    --map-control-bg: #fff;
+    --map-control-text: #1e293b;
+    --map-control-border: #cbd5e1;
+    --map-control-link: #1d4ed8;
+}
+
+[data-theme="dark"] .leaflet-container {
+    --map-control-bg: #0f172a;
+    --map-control-text: #e2e8f0;
+    --map-control-border: #475569;
+    --map-control-link: #93c5fd;
+}
+
+.leaflet-container .leaflet-control-attribution {
+    max-width: 100%;
+    box-sizing: border-box;
+    background: var(--map-control-bg);
+    color: var(--map-control-text);
+    overflow-wrap: anywhere;
+}
+
+.leaflet-container .leaflet-control-attribution a {
+    color: var(--map-control-link);
+}
+
+.leaflet-top.leaflet-left:has(> .geoatlas-map-legend) {
+    max-width: calc(100% - 20px);
+}
+
+.geoatlas-map-legend {
+    box-sizing: border-box;
+    max-width: min(240px, 100% - 10px);
+    background: var(--map-control-bg);
+    color: var(--map-control-text);
+    border: 1px solid var(--map-control-border);
+    border-radius: 10px;
+    box-shadow: 0 2px 8px rgb(0 0 0 / 14%);
+    font: 13px/1.4 system-ui, sans-serif;
+}
+
+.geoatlas-map-legend summary {
+    padding: 7px 10px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.geoatlas-map-legend summary:focus-visible,
+.geoatlas-map-legend button:focus-visible {
+    outline: 2px solid var(--map-control-link) !important;
+    outline-offset: -2px;
+}
+
+.geoatlas-map-legend-items {
+    max-height: var(--legend-max-height);
+    overflow: auto;
+    overscroll-behavior: contain;
+    margin: 0;
+    padding: 0 10px 8px;
+    list-style: none;
+}
+
+.geoatlas-map-legend-items li {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 3px 0;
+    overflow-wrap: anywhere;
+}
+
+.legend-swatch {
+    display: inline-block;
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    width: 13px;
+    height: 13px;
+    border: 1px solid rgb(0 0 0 / 22%);
+    border-radius: 3px;
+}
+
+.legend-swatch-line {
+    height: 4px;
+    border: 0;
+}
+
+.legend-swatch-star {
+    border: 0;
+    text-align: center;
+    line-height: 1;
+}
+
+.geoatlas-map-legend button {
+    margin: 0 10px 8px;
+    padding: 3px 8px;
+    background: var(--map-control-bg);
+    color: var(--map-control-text);
+    border: 1px solid var(--map-control-border);
+    border-radius: 5px;
+    font: inherit;
+    cursor: pointer;
+}
+
+@media (max-width: 1023.98px) {
+    .geoatlas-map-legend {
+        max-width: min(200px, 52vw);
+        font-size: 12px;
+    }
+}

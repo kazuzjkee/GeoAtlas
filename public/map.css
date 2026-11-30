@@ -1939,16 +1939,12 @@
                 font-weight: 800;
             }
 
-            /* ЧАСТЬ 4: Сдвигаем Layer Control при развернутой панели */
-            body:not(.ui-collapsed) .leaflet-bottom.leaflet-left {
-                bottom: calc(65vh + 8px) !important;
-                left: 8px !important;
-            }
-
-            /* А когда панель свернута — слои стоят внизу */
-            body.ui-collapsed .leaflet-bottom.leaflet-left {
-                bottom: 80px !important;
-                left: 8px !important;
+            /* Панель слоёв под мобильным меню, напротив легенды. */
+            .folium-map > .leaflet-control-container > .leaflet-bottom.leaflet-left {
+                top: 62px;
+                bottom: auto;
+                left: auto;
+                right: 10px;
             }
 
             .leaflet-bottom.leaflet-right {
@@ -1973,9 +1969,9 @@
                 border: 1px solid #CBD5E1 !important;
                 box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14) !important;
                 font-size: 13px !important;
-                max-width: min(240px, calc(100vw - 24px)) !important;
-                margin-bottom: 8px !important;
-                margin-left: 8px !important;
+                float: right;
+                max-width: min(240px, 42vw) !important;
+                margin: 0 !important;
                 transition: opacity 0.25s ease;
             }
             .leaflet-control-layers-toggle {
@@ -1987,39 +1983,17 @@
                 padding: 6px 10px !important;
             }
             .leaflet-control-layers.leaflet-control-layers-expanded .leaflet-control-layers-list {
-                max-height: min(90px, calc(35vh - 195px)) !important;
+                max-height: clamp(36px, calc(35vh - 181px), 140px) !important;
                 overflow-y: auto !important;
                 -webkit-overflow-scrolling: touch;
             }
             body.ui-collapsed .leaflet-control-layers.leaflet-control-layers-expanded .leaflet-control-layers-list {
                 max-height: 45vh !important;
             }
-
-            /* ЧАСТЬ 5: Копирайт (attribution) внизу */
-            /* Скрываем стандартный копирайт под свёрнутой панелью */
-            body.ui-collapsed .leaflet-control-attribution {
-                display: none !important;
+            .leaflet-control-layers label span {
+                white-space: normal;
             }
 
-            .my-attribution {
-                bottom: 60px !important; /* Над свёрнутой панелью */
-                font-size: 8px !important;
-                padding: 2px 6px !important;
-                background: rgba(255, 255, 255, 0.85) !important;
-                border-radius: 6px !important;
-                right: 8px !important;
-            }
-
-            body:not(.ui-collapsed) .my-attribution {
-                display: none !important; /* Прячем, когда панель развернута */
-            }
-
-            /* Если открыта панель режима теста, тоже прячем */
-            body.exam-mode .my-attribution {
-                display: none !important;
-            }
-
-            /* ЧАСТЬ 1: Уменьшаем маркеры-звёзды */
             .leaflet-marker-icon.leaflet-zoom-animated {
                 transform-origin: bottom center !important;
                 -webkit-transform: scale(0.55) !important;
@@ -2082,14 +2056,12 @@
             }
             .leaflet-control-attribution {
                 font-size: 9px !important;
-                max-width: 60vw;
             }
             .leaflet-tooltip {
                 font-size: 13px !important;
                 padding: 6px 10px !important;
             }
 
-            .map-legend-panel,
             div[style*="top: 14px; left: 60px;"],
             div[style*="top: 64px; left: 60px;"] {
                 display: none !important;
@@ -2574,35 +2546,30 @@ svg:focus,
     outline: none !important;
 }
 
-.leaflet-control-attribution {
-    display: none !important;
-    visibility: hidden !important;
-    opacity: 0 !important;
-    width: 0 !important;
-    height: 0 !important;
-    overflow: hidden !important;
+@media (min-width: 1024px) {
+    .folium-map .leaflet-bottom.leaflet-right {
+        right: 324px;
+        max-width: calc(100% - 324px);
+    }
 }
 
-.my-attribution {
-    position: fixed;
-    bottom: 0;
-    right: 0;
-    background: rgba(255, 255, 255, 0.95);
-    padding: 4px 10px;
-    font-size: 11px;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-    color: #64748B;
-    z-index: 10000;
-    border-top-left-radius: 6px;
-    box-shadow: 0 -1px 4px rgba(0,0,0,0.06);
-    pointer-events: auto;
-}
-.my-attribution a {
-    color: #2563EB;
-    text-decoration: none;
-}
-.my-attribution a:hover {
-    text-decoration: underline;
+@media (max-width: 1023.98px) {
+    .folium-map .leaflet-bottom.leaflet-right {
+        max-width: calc(100% - 16px);
+    }
+
+    .folium-map .leaflet-control-zoom {
+        display: flex;
+    }
+
+    .folium-map .leaflet-control-zoom a {
+        border-bottom: 0;
+        border-radius: 0;
+    }
+
+    .folium-map .leaflet-control-zoom a + a {
+        border-left: 1px solid #ccc;
+    }
 }
 
 .leaflet-control-layers {

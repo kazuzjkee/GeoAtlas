@@ -10,6 +10,8 @@
     let selectedAnswer = '';
     let selectedName = '';
     let currentSubmissionId = '';
+    const MUNICIPAL_COLOR = '#93C5FD';
+    const SELECTED_COLOR = '#2563EB';
 
     function escapeHtml(s) {
         return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -52,6 +54,10 @@
                 maxZoom: 14,
                 attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
             }).addTo(pracMap);
+            setGeoAtlasMapLegend(pracMap, [
+                { color: MUNICIPAL_COLOR, label: 'Муниципалитет' },
+                { color: SELECTED_COLOR, label: 'Выбранный муниципалитет' },
+            ]);
         }
         if (pracGeoLayer) pracMap.removeLayer(pracGeoLayer);
 
@@ -65,7 +71,7 @@
             style: (feat) => {
                 const isSel = selectedAnswer && feat.properties.oktmo === selectedAnswer;
                 return {
-                    fillColor: isSel ? '#2563EB' : '#93C5FD',
+                    fillColor: isSel ? SELECTED_COLOR : MUNICIPAL_COLOR,
                     weight: isSel ? 2.5 : 1.2,
                     color: isSel ? '#0F172A' : '#475569',
                     fillOpacity: isSel ? 0.65 : 0.28,
@@ -83,7 +89,7 @@
                     pracGeoLayer.setStyle((f2) => {
                         const isSel = f2.properties.oktmo === selectedAnswer;
                         return {
-                            fillColor: isSel ? '#2563EB' : '#93C5FD',
+                            fillColor: isSel ? SELECTED_COLOR : MUNICIPAL_COLOR,
                             weight: isSel ? 2.5 : 1.2,
                             color: isSel ? '#0F172A' : '#475569',
                             fillOpacity: isSel ? 0.65 : 0.28,
@@ -111,7 +117,7 @@
         if (expEl) expEl.innerHTML = '';
         if (hintEl) { hintEl.style.display = 'none'; hintEl.textContent = ''; }
         if (pracGeoLayer) {
-            pracGeoLayer.setStyle(() => ({ fillColor: '#93C5FD', weight: 1.2, color: '#475569', fillOpacity: 0.28 }));
+            pracGeoLayer.setStyle(() => ({ fillColor: MUNICIPAL_COLOR, weight: 1.2, color: '#475569', fillOpacity: 0.28 }));
         }
 
         if (!pracTasks.length) {

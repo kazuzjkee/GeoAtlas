@@ -7,6 +7,8 @@ import re
 import webbrowser
 from shapely.geometry import Polygon, MultiPolygon, LineString, MultiLineString
 
+CARTO_MAP_ATTRIBUTION = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, © <a href="https://carto.com/attributions">CARTO</a>'
+
 BASE_SHP_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'Py_Geo', 'shape', 'russia_unified')
 
 REGION_TRANSLATIONS = {
@@ -354,7 +356,7 @@ class InteractiveAtlas:
         folium.TileLayer(
             tiles='/tiles/carto/voyager/{z}/{x}/{y}.png',
             name='Carto Voyager',
-            attr='© OpenStreetMap contributors, © CARTO',
+            attr=CARTO_MAP_ATTRIBUTION,
             control=True,
             show=True
         ).add_to(self.map)
@@ -378,7 +380,7 @@ class InteractiveAtlas:
         folium.TileLayer(
             tiles='/tiles/carto/dark_all/{z}/{x}/{y}.png',
             name='Темная тема (Carto)',
-            attr='© OpenStreetMap contributors, © CARTO',
+            attr=CARTO_MAP_ATTRIBUTION,
             control=True,
             show=False
         ).add_to(self.map)
@@ -1081,6 +1083,9 @@ window.serverMapZoom = {self.zoom};
         self.map.get_root().header.add_child(folium.Element(
             '<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">\n'
             '<meta name="theme-color" content="#2563EB">\n'
+            '<link rel="stylesheet" href="/public/map-controls.css">\n'
+            '<script src="/public/theme.js"></script>\n'
+            '<script src="/public/map-controls.js"></script>\n'
             '<meta name="mobile-web-app-capable" content="yes">\n'
             '<meta name="apple-mobile-web-app-capable" content="yes">\n'
             '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">\n'
@@ -1644,51 +1649,22 @@ window.serverMapZoom = {self.zoom};
         self.map.get_root().html.add_child(folium.Element(quiz_html))
 
     def add_legend(self):
-        legend_html = f'''
-        <div class="map-legend-panel" style="
-            position: fixed;
-            top: 64px; left: 60px;
-            width: 220px;
-            background: #FFFFFF;
-            border: 1px solid #CBD5E1;
-            z-index: 990;
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            font-size: 13px;
-            padding: 12px;
-            border-radius: 8px;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
-            color: #334155;
-        ">
-            <h4 style="margin: 0 0 10px 0; color: #1E293B; font-size: 13.5px; font-weight: 700;">Легенда карты</h4>
-            <div style="display: flex; align-items: center; margin-bottom: 6px;">
-                <i class="fa fa-star" style="color: #FF9800; font-size: 12px; margin-right: 8px;"></i>
-                <span>Центры</span>
-            </div>
-            <div style="display: flex; align-items: center; margin-bottom: 6px;">
-                <div style="width: 18px; height: 3px; background: #2E8B57; margin-right: 8px; border-radius: 2px;"></div>
-                <span>Границы</span>
-            </div>
-            <div style="display: flex; align-items: center; margin-bottom: 6px;">
-                <div style="width: 18px; height: 3px; background: #0284C7; margin-right: 8px; border-radius: 2px;"></div>
-                <span>Реки</span>
-            </div>
-            <div style="display: flex; align-items: center; margin-bottom: 8px;">
-                <div style="width: 18px; height: 14px; background: #38BDF8; border: 1px solid #0284C7; margin-right: 8px; opacity: 0.8; border-radius: 2px;"></div>
-                <span>Водоемы</span>
-            </div>
-            <div style="border-top: 1px solid #E2E8F0; padding-top: 8px; font-size: 11px; color: #94A3B8; text-align: center;">
-                {self.title}
-            </div>
-        </div>
-        '''
-        self.map.get_root().html.add_child(folium.Element(legend_html))
+        items = [
+            {"color": "#FF9800", "label": "Центры", "symbol": "star"},
+            {"color": "#2E8B57", "label": "Границы", "symbol": "line"},
+            {"color": "#0284C7", "label": "Реки", "symbol": "line"},
+            {"color": "#38BDF8", "label": "Водоёмы"},
+        ]
+        self.map.get_root().html.add_child(folium.Element(
+            f'<script type="application/json" id="map-legend-items">{json.dumps(items, ensure_ascii=False)}</script>'
+        ))
 
     def add_minimap(self):
         minimap = plugins.MiniMap(toggle_display=True)
         self.map.add_child(minimap)
 
     def add_fullscreen(self):
-        plugins.Fullscreen().add_to(self.map)
+        plugins.Fullscreen(title="На весь экран", title_cancel="Выйти из полноэкранного режима").add_to(self.map)
 
     def save(self, filename=None, open_browser=False):
         os.makedirs(MAPS_DIR, exist_ok=True)
@@ -1721,12 +1697,6 @@ window.serverMapZoom = {self.zoom};
 
         custom_css_js = ""
 
-        my_attribution_html = """
-        <div class="my-attribution">
-            © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors, © <a href="https://carto.com/attributions" target="_blank">CARTO</a>
-        </div>
-        """
-
         chart_js_cdn = '<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>'
         if '</head>' in html:
             html = html.replace('</head>', chart_js_cdn + '\n' + custom_css_js + '</head>', 1)
@@ -1753,11 +1723,6 @@ window.serverMapZoom = {self.zoom};
                 html = re.sub(r'data-map-url="[^"]*"', f'data-map-url="{rel_map_url}"', html, count=1)
             else:
                 html = re.sub(r'<body([^>]*)>', rf'<body\1 {body_attrs}>', html, count=1)
-
-        if '</body>' in html:
-            html = html.replace('</body>', my_attribution_html + '</body>', 1)
-        else:
-            html += my_attribution_html
 
         CHUNK_SIZE = 1024 * 1024
         for attempt in range(3):

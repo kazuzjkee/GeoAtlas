@@ -1,7 +1,7 @@
 // ========================================================
 // GeoAtlas Service Worker (Offline Support & PWA Cache)
 // ========================================================
-const CACHE_NAME = 'geoatlas-offline-v3';
+const CACHE_NAME = 'geoatlas-offline-v4';
 
 const STATIC_PRECACHE_URLS = [
     '/',
@@ -9,6 +9,8 @@ const STATIC_PRECACHE_URLS = [
     '/quiz.js',
     '/public/theme.js',
     '/public/map.css',
+    '/public/map-controls.css',
+    '/public/map-controls.js',
     '/public/admin.css',
     '/public/admin.js'
 ];

@@ -1,6 +1,9 @@
 <!DOCTYPE html>
 <html>
 <head>
+    <link rel="stylesheet" href="/public/map-controls.css">
+    <script src="/public/theme.js"></script>
+    <script src="/public/map-controls.js"></script>
     
     <meta http-equiv="content-type" content="text/html; charset=UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
@@ -124,14 +127,14 @@ window.currentRegionTitle = "\u041a\u0440\u0430\u0441\u043d\u043e\u0434\u0430\u0
 window.serverMapCenter = [45.2, 39.0];
 window.serverMapZoom = 8;
 </script>
-<script src="/quiz.js?v=1795993741"></script>
+<script src="/quiz.js?v=1796006443"></script>
     
         <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
         <meta name="theme-color" content="#2563EB">
         <meta name="mobile-web-app-capable" content="yes">
         <meta name="apple-mobile-web-app-capable" content="yes">
         <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-        <link rel="stylesheet" href="/public/map.css?v=1795834286">
+        <link rel="stylesheet" href="/public/map.css?v=1796006443">
         <!-- OVERLAY LOADER ПЕРВИЧНОЙ ЗАГРУЗКИ КАРТЫ -->
         <div id="map-loader" class="map-loader-overlay">
             <div class="map-loader-content">
@@ -674,50 +677,13 @@ window.serverMapZoom = 8;
 
         
     
-        <div class="map-legend-panel" style="
-            position: fixed;
-            top: 64px; left: 60px;
-            width: 220px;
-            background: #FFFFFF;
-            border: 1px solid #CBD5E1;
-            z-index: 990;
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-            font-size: 13px;
-            padding: 12px;
-            border-radius: 8px;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
-            color: #334155;
-        ">
-            <h4 style="margin: 0 0 10px 0; color: #1E293B; font-size: 13.5px; font-weight: 700;">Легенда карты</h4>
-            <div style="display: flex; align-items: center; margin-bottom: 6px;">
-                <i class="fa fa-star" style="color: #FF9800; font-size: 12px; margin-right: 8px;"></i>
-                <span>Центры</span>
-            </div>
-            <div style="display: flex; align-items: center; margin-bottom: 6px;">
-                <div style="width: 18px; height: 3px; background: #2E8B57; margin-right: 8px; border-radius: 2px;"></div>
-                <span>Границы</span>
-            </div>
-            <div style="display: flex; align-items: center; margin-bottom: 6px;">
-                <div style="width: 18px; height: 3px; background: #0284C7; margin-right: 8px; border-radius: 2px;"></div>
-                <span>Реки</span>
-            </div>
-            <div style="display: flex; align-items: center; margin-bottom: 8px;">
-                <div style="width: 18px; height: 14px; background: #38BDF8; border: 1px solid #0284C7; margin-right: 8px; opacity: 0.8; border-radius: 2px;"></div>
-                <span>Водоемы</span>
-            </div>
-            <div style="border-top: 1px solid #E2E8F0; padding-top: 8px; font-size: 11px; color: #94A3B8; text-align: center;">
-                Интерактивный атлас: Краснодарский край
-            </div>
-        </div>
+        <script type="application/json" id="map-legend-items">[{"color": "#FF9800", "label": "Центры", "symbol": "star"}, {"color": "#2E8B57", "label": "Границы", "symbol": "line"}, {"color": "#0284C7", "label": "Реки", "symbol": "line"}, {"color": "#38BDF8", "label": "Водоёмы"}]</script>
         
     
             <div class="folium-map" id="map_712136d5c71ce86ec73fc1c15049da83" ></div>
         
 
-        <div class="my-attribution">
-            © <a href="https://www.openstreetmap.org/copyright" target="_blank">OpenStreetMap</a> contributors, © <a href="https://carto.com/attributions" target="_blank">CARTO</a>
-        </div>
-        </body>
+</body>
 <script>
     
     
@@ -747,7 +713,7 @@ window.serverMapZoom = 8;
   "maxZoom": 18,
   "maxNativeZoom": 18,
   "noWrap": false,
-  "attribution": "\u00a9 OpenStreetMap contributors, \u00a9 CARTO",
+  "attribution": "\u00a9 \u003ca href=\"https://www.openstreetmap.org/copyright\"\u003eOpenStreetMap\u003c/a\u003e contributors, \u00a9 \u003ca href=\"https://carto.com/attributions\"\u003eCARTO\u003c/a\u003e",
   "subdomains": "abc",
   "detectRetina": false,
   "tms": false,
@@ -801,7 +767,7 @@ window.serverMapZoom = 8;
   "maxZoom": 18,
   "maxNativeZoom": 18,
   "noWrap": false,
-  "attribution": "\u00a9 OpenStreetMap contributors, \u00a9 CARTO",
+  "attribution": "\u00a9 \u003ca href=\"https://www.openstreetmap.org/copyright\"\u003eOpenStreetMap\u003c/a\u003e contributors, \u00a9 \u003ca href=\"https://carto.com/attributions\"\u003eCARTO\u003c/a\u003e",
   "subdomains": "abc",
   "detectRetina": false,
   "tms": false,
@@ -5706,8 +5672,8 @@ window.serverMapZoom = 8;
             L.control.fullscreen(
                 {
   "position": "topleft",
-  "title": "Full Screen",
-  "titleCancel": "Exit Full Screen",
+  "title": "На весь экран",
+  "titleCancel": "Выйти из полноэкранного режима",
   "forceSeparateButton": false,
 }
             ).addTo(map_712136d5c71ce86ec73fc1c15049da83);

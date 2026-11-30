@@ -113,7 +113,9 @@ function escapeHtml(str) {
 
     if (L.Map && L.Map.addInitHook) {
         L.Map.addInitHook(function() {
+            if (!this.getContainer().classList.contains('folium-map')) return;
             window._leaflet_map = this;
+            restoreAtlasLegend(this);
             this.on('baselayerchange', function(ev) {
                 if (window._geoatlasActiveFallbackLayer && ev && ev.layer !== window._geoatlasActiveFallbackLayer) {
                     try {
@@ -5869,6 +5871,11 @@ window.addEventListener('load', function() {
                         ctrl.options.collapsed = true;
                         if (ctrl._map && !ctrl._geoatlasMobileClickBound) {
                             ctrl._geoatlasMobileClickBound = true;
+                            // Синтетический mouseenter перед нажатием может открыть список под пальцем.
+                            L.DomEvent.off(ctrl.getContainer(), {
+                                mouseenter: ctrl._expandSafely,
+                                mouseleave: ctrl.collapse,
+                            }, ctrl);
                             ctrl._map.on('click', function() {
                                 if (window.innerWidth < 1024) {
                                     ctrl.collapse();
@@ -6953,7 +6960,7 @@ function startHeatmapMode(byObjectJson) {
         } catch(e) {}
     });
 
-    renderHeatmapLegend(byObject);
+    renderHeatmapLegend(map);
     showHeatmapToast();
 }
 
@@ -6973,54 +6980,28 @@ function exitHeatmapMode() {
     });
     _heatmapOriginalStyles = [];
     
-    const legend = document.getElementById('heatmap-legend');
-    if (legend) legend.remove();
+    restoreAtlasLegend(getMapObject());
     const toast = document.getElementById('heatmap-toast');
     if (toast) toast.remove();
 }
 
-function renderHeatmapLegend(byObject) {
-    const oldLegend = document.getElementById('heatmap-legend');
-    if (oldLegend) oldLegend.remove();
+function restoreAtlasLegend(map) {
+    const items = document.getElementById('map-legend-items');
+    if (map && items && window.setGeoAtlasMapLegend) {
+        window.setGeoAtlasMapLegend(map, JSON.parse(items.textContent));
+    }
+}
 
-    const legend = document.createElement('div');
-    legend.id = 'heatmap-legend';
-    legend.style.cssText = 'position:fixed;bottom:24px;left:24px;z-index:10000;background:rgba(11,17,32,0.96);backdrop-filter:blur(12px);border:1.5px solid rgba(255,255,255,0.15);border-radius:16px;padding:16px 20px;color:#F8FAFC;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;box-shadow:0 12px 35px rgba(0,0,0,0.6);min-width:260px;';
-    
-    legend.innerHTML = `
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-            <div style="font-size:13px;font-weight:800;color:#F8FAFC;display:flex;align-items:center;gap:6px;">
-                🔥 Карта слабых мест
-            </div>
-            <button onclick="exitHeatmapMode()" 
-                    style="background:rgba(239,68,68,0.15);border:1px solid rgba(239,68,68,0.5);color:#FCA5A5;font-size:11px;font-weight:700;padding:4px 10px;border-radius:6px;cursor:pointer;">
-                Выйти
-            </button>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:8px;font-size:12px;color:#CBD5E1;">
-            <div style="display:flex;align-items:center;gap:10px;">
-                <div style="width:20px;height:14px;background:#6EE7B7;border:2px solid #10B981;border-radius:3px;"></div>
-                <span>Освоено (≥85% точности)</span>
-            </div>
-            <div style="display:flex;align-items:center;gap:10px;">
-                <div style="width:20px;height:14px;background:#FCD34D;border:2px solid #F59E0B;border-radius:3px;"></div>
-                <span>В процессе (50–84%)</span>
-            </div>
-            <div style="display:flex;align-items:center;gap:10px;">
-                <div style="width:20px;height:14px;background:#FCA5A5;border:2px solid #EF4444;border-radius:3px;"></div>
-                <span>Слабое место (&lt;50%)</span>
-            </div>
-            <div style="display:flex;align-items:center;gap:10px;">
-                <div style="width:20px;height:14px;background:#E2E8F0;border:2px solid #94A3B8;border-radius:3px;opacity:0.6;"></div>
-                <span>Не встречался в тестах</span>
-            </div>
-        </div>
-        <div style="margin-top:12px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.1);font-size:11px;color:#64748B;line-height:1.4;">
-            Нажмите на район для подробностей. Кнопка «Выйти» вернёт обычный вид.
-        </div>
-    `;
-    
-    document.body.appendChild(legend);
+function renderHeatmapLegend(map) {
+    window.setGeoAtlasMapLegend(map, [
+        { color: '#6EE7B7', label: 'Освоено (≥85% точности)' },
+        { color: '#FCD34D', label: 'В процессе (50–84%)' },
+        { color: '#FCA5A5', label: 'Слабое место (<50%)' },
+        { color: '#E2E8F0', label: 'Не встречался в тестах' },
+    ], {
+        title: 'Карта слабых мест',
+        action: { label: 'Выйти', onClick: exitHeatmapMode },
+    });
 }
 
 function showHeatmapToast() {
