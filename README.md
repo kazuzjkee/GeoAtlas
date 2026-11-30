@@ -252,6 +252,9 @@ pytest tests/ -v
 # Сборка образа
 docker build -t geoatlas .
 
+# Проверка реального старта с временным Docker volume, /api/health и тайлом WorldCover
+python scripts/docker_smoke.py geoatlas
+
 # Запуск контейнера
 docker run -p 8000:8000 geoatlas
 ```
@@ -260,7 +263,7 @@ docker run -p 8000:8000 geoatlas
 
 ## 🔑 Аутентификация и разграничение доступа (Authentication 2.0)
 
-* **Гости** имеют доступ только к главной странице `/`, страницам входа/регистрации (`/login`, `/register`, `/forgot-password`, `/reset-password`) и публичным метаданным (`/api/stats/visits`, `/api/branding`, `/api/server-time`).
+* **Гости** имеют доступ только к главной странице `/`, страницам входа/регистрации (`/login`, `/register`, `/forgot-password`, `/reset-password`) и публичным метаданным (`/api/stats/visits`, `/api/branding`, `/api/server-time`, `/api/health`).
 * **Пользователи** регистрируются с любым корректным email, подтверждают почту одноразовым 6-значным кодом (через SMTP) и получают серверную `HttpOnly` сессию.
 * **Сообщество ЮФУ:** при подтверждении адреса на доверенном домене (`TRUSTED_UNIVERSITY_DOMAINS`, по умолчанию `sfedu.ru`) присваивается статус «Почта ЮФУ подтверждена». Полный статус «Сообщество ЮФУ» выдаётся при входе через корпоративный OIDC (при настройке `AUTH_OIDC_*`) или подтверждении администратором.
 * **Преподаватели и администраторы** в production настраиваются в таблице `teachers` или при первичной инициализации пустой БД через переменные `ADMIN_BOOTSTRAP_USERNAME` и `ADMIN_BOOTSTRAP_PASSWORD`.

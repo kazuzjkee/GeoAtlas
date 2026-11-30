@@ -23,3 +23,7 @@ jobs:
         run: pytest -v
       - name: Build check
         run: python -c "import server; print('server imports OK')"
+      - name: Build production Docker image
+        run: docker build -t geoatlas:ci-smoke .
+      - name: Smoke test production Docker image
+        run: python scripts/docker_smoke.py geoatlas:ci-smoke

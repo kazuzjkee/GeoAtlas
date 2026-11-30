@@ -41,6 +41,11 @@ jobs:
             type=raw,value=main
             type=sha
 
+      - name: Build and smoke test production image
+        run: |
+          docker build -t geoatlas:publish-smoke .
+          python3 scripts/docker_smoke.py geoatlas:publish-smoke
+
       - name: Build and push Docker image
         uses: docker/build-push-action@v6
         with:

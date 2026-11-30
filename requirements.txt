@@ -1,6 +1,6 @@
 fastapi
 uvicorn[standard]
-numpy>=1.26.4,<2.5
+numpy>=1.26.4,<2.4
 geopandas>=1.0,<2.0
 shapely>=2.0,<3.0
 folium>=0.16,<2.0

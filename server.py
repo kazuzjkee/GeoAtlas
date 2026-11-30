@@ -288,6 +288,12 @@ MAPS_DIR = os.path.join(BASE_DIR, "public", "maps")
 os.makedirs(MAPS_DIR, exist_ok=True)
 app.mount("/public", StaticFiles(directory=os.path.join(BASE_DIR, "public")), name="public")
 
+
+@app.get("/api/health")
+def health() -> Dict[str, str]:
+    """Lightweight liveness check for container startup probes."""
+    return {"status": "ok"}
+
 ALLOWED_ORIGINS = [orig.strip() for orig in os.environ.get("ALLOWED_ORIGINS", "*").split(",") if orig.strip()]
 app.add_middleware(
     CORSMiddleware,
