@@ -691,7 +691,7 @@ class InteractiveAtlas:
             style_function=lambda x: STYLES['water_bodies'],
             tooltip=tooltip,
             interactive=True,
-            show=False
+            show=self.slug in {'rostov', 'krasnodar'}
         ).add_to(self.map)
         DeferredGeoJsonLoader(layer, layer_url, LAYER_NAMES['water_bodies']).add_to(self.map)
         return gdf
@@ -759,7 +759,7 @@ class InteractiveAtlas:
             style_function=lambda x: STYLES['rivers'],
             tooltip=tooltip,
             interactive=True,
-            show=False
+            show=self.slug in {'rostov', 'krasnodar'}
         ).add_to(self.map)
         DeferredGeoJsonLoader(layer, layer_url, LAYER_NAMES['rivers']).add_to(self.map)
 

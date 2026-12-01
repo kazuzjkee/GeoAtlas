@@ -39,6 +39,10 @@ def test_generated_map_defers_full_secondary_layers_and_puzzle(region):
     assert "const REGION_OUTLINE_GEOJSON" not in html
     names = re.findall(r'"/public/maps/([^"/]+\.geojson)"', html)
     assert len(names) == 2
+    layers = re.findall(r'GeoAtlasResources\.deferLayer\(\s*[^,]+,\s*(geo_json_[a-f0-9]+),', html)
+    assert len(layers) == 2
+    for layer in layers:
+        assert bool(re.search(rf'\b{layer}\.addTo\(map_[a-f0-9]+\)', html)) == (region != "russia")
     for name in names:
         path = MAPS / f"{name}.gz"
         content = gzip.decompress(path.read_bytes())

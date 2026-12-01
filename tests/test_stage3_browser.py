@@ -1,6 +1,8 @@
 """Opt-in regression against an isolated local server and synthetic account."""
 
 import os
+import re
+from pathlib import Path
 
 import pytest
 
@@ -9,7 +11,8 @@ BASE = os.environ.get("GEOATLAS_BROWSER_URL")
 pytestmark = pytest.mark.skipif(not BASE, reason="Isolated browser server required")
 
 
-def test_folium_secondary_layer_and_puzzle_are_lazy():
+@pytest.fixture(scope="module")
+def hydro_auth_state():
     playwright = pytest.importorskip("playwright.sync_api")
     username = os.environ.get("GEOATLAS_BROWSER_USER")
     password = os.environ.get("GEOATLAS_BROWSER_PASSWORD")
@@ -17,29 +20,52 @@ def test_folium_secondary_layer_and_puzzle_are_lazy():
         pytest.skip("Synthetic browser account required")
     with playwright.sync_playwright() as driver:
         browser = driver.chromium.launch(channel=os.environ.get("GEOATLAS_BROWSER_CHANNEL", "chrome"), headless=True)
-        context = browser.new_context(viewport={"width": 390, "height": 850}, service_workers="block")
+        context = browser.new_context(service_workers="block")
         page = context.new_page()
         page.goto(BASE + "/", wait_until="domcontentloaded")
         assert page.evaluate("""async ({username,password}) => (await fetch('/api/auth/login', {
             method:'POST', headers:{'Content-Type':'application/json'},
             body:JSON.stringify({email:username,password})})).status""",
             {"username": username, "password": password}) == 200
+        state = context.storage_state()
+        browser.close()
+        return state
+
+
+@pytest.mark.parametrize("region,width", [("rostov", 390), ("rostov", 1366),
+                                          ("krasnodar", 390), ("krasnodar", 1366)])
+def test_folium_hydrography_loads_immediately_and_puzzle_stays_lazy(region, width, hydro_auth_state):
+    playwright = pytest.importorskip("playwright.sync_api")
+    with playwright.sync_playwright() as driver:
+        browser = driver.chromium.launch(channel=os.environ.get("GEOATLAS_BROWSER_CHANNEL", "chrome"), headless=True)
+        context = browser.new_context(viewport={"width": width, "height": 850}, service_workers="block",
+                                      storage_state=hydro_auth_state)
+        page = context.new_page()
         requests = []
         page.on("request", lambda request: requests.append(request.url))
-        page.goto(BASE + "/map/rostov", wait_until="domcontentloaded")
+        page.goto(BASE + f"/map/{region}", wait_until="domcontentloaded")
         page.locator(".leaflet-container").first.wait_for(timeout=20000)
         page.wait_for_function("getComputedStyle(document.querySelector('#map-loader')).display === 'none'", timeout=20000)
         page.evaluate("closeWelcomeModal()")
-        assert not any(".geojson" in url or "/api/region/rostov/puzzle" in url for url in requests)
-        overlay = page.locator(".leaflet-control-layers-overlays label", has_text="Водоемы").locator("input")
-        overlay.evaluate("element => element.click()")
-        page.locator(".geoatlas-layer-status").wait_for(state="hidden", timeout=45000)
-        assert len([url for url in requests if "rostov_water_bodies_" in url]) == 1
-        overlay.evaluate("element => element.click()")
-        overlay.evaluate("element => element.click()")
-        assert len([url for url in requests if "rostov_water_bodies_" in url]) == 1
+        assert not any(f"/api/region/{region}/puzzle" in url for url in requests)
+        html = (Path(__file__).resolve().parents[1] / "public" / "maps" /
+                f"{region}_quiz_map.html").read_text(encoding="utf-8")
+        layers = re.findall(r'GeoAtlasResources\.deferLayer\(\s*[^,]+,\s*(geo_json_[a-f0-9]+),', html)
+        assert len(layers) == 2
+        page.wait_for_function("names => names.every(name => window[name]?.getLayers().length > 0)", arg=layers, timeout=45000)
+        for kind in ("water_bodies", "rivers"):
+            assert len([url for url in requests if f"{region}_{kind}_" in url]) == 1
+        for label in ("Водоемы", "Реки"):
+            overlay = page.locator(".leaflet-control-layers-overlays label", has_text=label).locator("input")
+            assert overlay.is_checked()
+            overlay.evaluate("element => element.click()")
+            assert not overlay.is_checked()
+            overlay.evaluate("element => element.click()")
+            assert overlay.is_checked()
+        for kind in ("water_bodies", "rivers"):
+            assert len([url for url in requests if f"{region}_{kind}_" in url]) == 1
         page.evaluate("async () => await startPuzzleMode()")
-        assert len([url for url in requests if "/api/region/rostov/puzzle" in url]) == 1
+        assert len([url for url in requests if f"/api/region/{region}/puzzle" in url]) == 1
         browser.close()
 
 
