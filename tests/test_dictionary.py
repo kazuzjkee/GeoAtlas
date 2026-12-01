@@ -59,6 +59,7 @@ def test_dictionary_routes_public_access(anon_client):
 
     r_term = anon_client.get("/dictionary/estestvennyy-prirost")
     assert r_term.status_code == 200
+    assert anon_client.get("/dictionary/nesushchestvuyushchiy-termin").status_code == 404
 
     r_api = anon_client.get("/api/dictionary")
     assert r_api.status_code == 200

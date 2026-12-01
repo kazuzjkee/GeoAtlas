@@ -22,12 +22,15 @@ def backup_directory(db_path: str) -> Path:
     return directory
 
 
-def _read_only(path: Path) -> sqlite3.Connection:
-    return sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True, timeout=30)
+def _read_only(path: Path, *, immutable: bool = False) -> sqlite3.Connection:
+    # Live WAL databases must see committed WAL pages. Completed standalone copies
+    # can be opened immutable, including on read-only mounts without a -shm file.
+    options = "mode=ro&immutable=1" if immutable else "mode=ro"
+    return sqlite3.connect(f"{path.resolve().as_uri()}?{options}", uri=True, timeout=30)
 
 
 def verify_integrity(path: Path) -> bool:
-    with closing(_read_only(path)) as connection:
+    with closing(_read_only(path, immutable=True)) as connection:
         return connection.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
 
 
@@ -35,7 +38,7 @@ def verify_restore(path: Path) -> bool:
     """Restore into a disposable database; never open the live database for writing."""
     with tempfile.TemporaryDirectory(prefix="geoatlas-restore-") as temp_dir:
         restored = Path(temp_dir) / "restored.db"
-        with closing(_read_only(path)) as source, closing(sqlite3.connect(restored)) as target:
+        with closing(_read_only(path, immutable=True)) as source, closing(sqlite3.connect(restored)) as target:
             source.backup(target)
         return verify_integrity(restored)
 

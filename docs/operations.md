@@ -1,5 +1,84 @@
 # Эксплуатация GeoAtlas
 
+## Команды перед обновлением в Portainer
+
+Команды ниже выполняет оператор на Docker-хосте с доступом к Portainer. Подставьте **проверенный digest** образа из успешного Docker smoke того же коммита. Скрипт резервирования есть в новом образе и может запускаться как одноразовый helper против работающей SQLite без запуска FastAPI или миграций. Фактическое имя volume берётся из контейнера, а не угадывается по имени Stack:
+
+```bash
+IMAGE='ghcr.io/kazuzjkee/geoatlas@sha256:<проверенный-digest>'
+DATA_VOLUME=$(docker inspect geoatlas_app --format '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Name}}{{end}}{{end}}')
+test -n "$DATA_VOLUME" || { echo 'Не найден volume /app/data'; exit 1; }
+docker run --rm --mount "type=volume,source=$DATA_VOLUME,target=/app/data" "$IMAGE" \
+  python /app/scripts/backup_sqlite.py --retention-days 30
+```
+
+Успешное завершение означает, что SQLite Backup API создал согласованную копию с учётом WAL, `integrity_check` прошёл, а восстановление в отдельную временную БД было проверено. Из защищённого каталога на хосте (не из web root) выгрузите последнюю копию и её подтверждение:
+
+```bash
+umask 077
+mkdir -p /secure/geoatlas-backups
+cd /secure/geoatlas-backups
+BACKUP_FILE=$(docker run --rm --mount "type=volume,source=$DATA_VOLUME,target=/app/data" "$IMAGE" \
+  python -c "from pathlib import Path; p=Path('/app/data/backups'); print(max(p.glob('geoatlas-backup-*.db'), key=lambda f:f.stat().st_mtime).name)")
+docker cp "geoatlas_app:/app/data/backups/$BACKUP_FILE" "./$BACKUP_FILE"
+docker cp "geoatlas_app:/app/data/backups/${BACKUP_FILE%.db}.json" "./${BACKUP_FILE%.db}.json"
+sha256sum "$BACKUP_FILE" > "${BACKUP_FILE}.sha256"
+```
+
+Перед запуском миграций проверьте восстановление **только на новом временном volume**. Следующий блок использует экспортированный файл из текущего каталога, не подключает рабочий volume и не публикует порт:
+
+```bash
+RESTORE_VOLUME="geoatlas_restore_$(date +%Y%m%d%H%M%S)"
+docker volume create "$RESTORE_VOLUME"
+docker run --rm -i \
+  --mount "type=volume,source=$RESTORE_VOLUME,target=/app/data" \
+  --mount "type=bind,source=$PWD/$BACKUP_FILE,target=/restore/source.db,readonly" \
+  "$IMAGE" python - <<'PY'
+import asyncio
+from pathlib import Path
+import sqlite3
+import backup_service
+
+source = Path('/restore/source.db')
+assert backup_service.verify_integrity(source)
+assert backup_service.verify_restore(source)
+original = sqlite3.connect(f'{source.resolve().as_uri()}?mode=ro&immutable=1', uri=True)
+restored = sqlite3.connect('/app/data/geoatlas.db')
+original_count = original.execute('SELECT COUNT(*) FROM results').fetchone()[0]
+original.backup(restored)
+restored.close()
+original.close()
+
+import server
+async def start_once():
+    async with server.lifespan(server.app):
+        pass
+asyncio.run(start_once())
+asyncio.run(start_once())  # повтор миграций должен быть безопасен
+
+check = sqlite3.connect('/app/data/geoatlas.db')
+assert check.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
+assert check.execute('SELECT COUNT(*) FROM results').fetchone()[0] >= original_count
+check.close()
+print('Восстановление и повторные миграции: OK')
+PY
+```
+
+После проверки сохраните временный volume до завершения релиза для разбора, затем удалите его отдельно по согласованному регламенту. Рабочий `geoatlas_data` не удаляйте. Проверка не подменяет репетицию legacy-импорта, если на действующем хосте есть отдельные legacy JSON: их наличие и перенос в тестовый набор нужно согласовать до обновления.
+
+## Проверка сетевого доступа и proxy headers
+
+`docker-compose.yml` публикует `8067:8000` без привязки к loopback, а Docker CMD запускает Uvicorn с `--forwarded-allow-ips='*'`. До обновления оператор должен подтвердить фактическую изоляцию порта правилами хоста/сети ЮФУ и список доверенных IP reverse proxy. Не подставляйте вымышленные адреса.
+
+```bash
+docker inspect geoatlas_app --format '{{json .NetworkSettings.Ports}}'
+ss -ltn '( sport = :8067 )'
+# С отдельного разрешённого тестового узла вне сети reverse proxy:
+curl -sS --connect-timeout 5 -o /dev/null -w '%{http_code}\n' http://<публичный-IP-хоста>:8067/api/health
+```
+
+`200` на прямом адресе означает, что порт открыт в обход proxy и выпуск нужно остановить. Таймаут/отказ соединения подтверждает только результат с данного тестового узла; проверьте также правила firewall/NAT. На согласованном staging-стеке отправьте запрос напрямую с тестовым `X-Forwarded-For: 198.51.100.42` и сравните адрес в журнале Uvicorn с реальным источником. При текущем `*` подменённый адрес может быть принят от любого доступного клиента. Ограничение `--forwarded-allow-ips` конкретными IP выполняйте только после получения списка у инфраструктуры ЮФУ; сам выпуск не меняет сетевую конфигурацию.
+
 ## Резервирование SQLite
 
 Рабочая БД находится в Docker volume `geoatlas_data` по пути `/app/data/geoatlas.db`. При работающем контейнере запустите:

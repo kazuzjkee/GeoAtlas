@@ -63,10 +63,23 @@ def main(image: str) -> None:
         binding = docker("port", container, "8000/tcp").splitlines()[0]
         url = "http://127.0.0.1:" + binding.rsplit(":", 1)[1]
         wait_for_health(container, url)
+        docker("exec", container, "python", "-c",
+               "from pathlib import Path; assert not list(Path('/app/public/maps').glob('russia*'))")
+        for path in ("russia_quiz_map.html", "russia_meta.json", "russia_rivers_395c138127c28cfa.geojson.gz"):
+            try:
+                urllib.request.urlopen(url + "/public/maps/" + path, timeout=5)
+                raise RuntimeError(f"Disabled Russia resource was served: {path}")
+            except urllib.error.HTTPError as error:
+                if error.code != 503:
+                    raise
         docker("exec", container, "python", "/app/scripts/backup_sqlite.py", "--retention-days", "7")
         docker("exec", container, "python", "-c",
                "import backup_service, db; s=backup_service.backup_status(db.DB_FILE, run_check=True); "
                "assert s['verified'] and s['integrity']=='pass' and s['restore_at']")
+        docker("run", "--rm", "--mount", f"type=volume,src={volume},dst=/source,readonly", image,
+               "python", "-c", "from pathlib import Path; import backup_service; "
+               "p=max(Path('/source/backups').glob('geoatlas-backup-*.db')); "
+               "assert backup_service.verify_integrity(p) and backup_service.verify_restore(p)")
 
         with urllib.request.urlopen(url + "/", timeout=10) as response:
             if response.status != 200 or b"GeoAtlas" not in response.read():

@@ -69,6 +69,8 @@ def is_russia_map_target(value: Optional[str]) -> bool:
     decoded = urllib.parse.unquote(str(value)).strip().lower()
     path_only = decoded.split("?", 1)[0].replace("\\", "/").rstrip("/")
     basename = os.path.basename(path_only)
+    if basename.startswith("russia_") and basename.endswith((".html", ".json", ".geojson", ".geojson.gz")):
+        return True
     if basename in ("russia_quiz_map.html", "russia_meta.json"):
         return True
     stem = basename
@@ -956,11 +958,28 @@ def auth_pages():
 @app.get("/dictionary", response_class=HTMLResponse, response_model=None)
 @app.get("/dictionary/{slug}", response_class=HTMLResponse, response_model=None)
 def dictionary_pages(slug: Optional[str] = None):
+    if slug is not None:
+        dict_path = os.path.join(BASE_DIR, "public", "dictionary.json")
+        if not os.path.isfile(dict_path):
+            raise HTTPException(status_code=503, detail="База географического словаря недоступна")
+        known_slugs = _dictionary_slugs()
+        if slug not in known_slugs:
+            status_code = 404
+        else:
+            status_code = 200
+    else:
+        status_code = 200
     dict_html = os.path.join(BASE_DIR, "dictionary.html")
     if os.path.exists(dict_html):
         with open(dict_html, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read(), headers={"Cache-Control": "no-cache, must-revalidate"})
-    return HTMLResponse("<h1>Географический словарь</h1>", status_code=200)
+            return HTMLResponse(content=f.read(), status_code=status_code, headers={"Cache-Control": "no-cache, must-revalidate"})
+    return HTMLResponse("<h1>Географический словарь</h1>", status_code=status_code)
+
+
+@lru_cache(maxsize=1)
+def _dictionary_slugs() -> frozenset[str]:
+    with open(os.path.join(BASE_DIR, "public", "dictionary.json"), "r", encoding="utf-8") as source:
+        return frozenset(term["slug"] for term in json.load(source).get("terms", []) if term.get("slug"))
 
 
 @app.get("/api/dictionary")
@@ -3466,11 +3485,7 @@ def resolve_region_info(region_query: Optional[str] = None) -> Dict[str, Any]:
             "aliases": [clean]
         }
 
-    for key, info in REGIONS_INFO.items():
-        if key in clean or any(a in clean for a in info.get("aliases", [])):
-            return info
-
-    return REGIONS_INFO["rostov"]
+    raise HTTPException(status_code=404, detail=f"Регион '{region_query}' не найден")
 
 def render_dynamic_map_response(region_query: Optional[str] = None) -> HTMLResponse:
     if not RUSSIA_MAP_ENABLED and is_russia_map_target(region_query):
@@ -3478,7 +3493,7 @@ def render_dynamic_map_response(region_query: Optional[str] = None) -> HTMLRespo
     info = resolve_region_info(region_query)
     if not RUSSIA_MAP_ENABLED and (info.get("is_rf") or info.get("id") == "russia"):
         return render_russia_unavailable_page(status_code=503)
-    map_file = find_map_file(info.get("map_file", "")) or find_map_file("rostov_quiz_map.html")
+    map_file = find_map_file(info.get("map_file", ""))
     if not map_file or not os.path.exists(map_file):
         return HTMLResponse(
             "<h2>Карта еще не сгенерирована. Запустите 'python main.py' локально.</h2>",
@@ -3827,23 +3842,6 @@ def delete_map(
         "filename": safe_name
     }
 
-@app.get("/public/maps/{file_name}", response_model=None)
-def get_public_map_file(file_name: str, request: Request):
-    if not RUSSIA_MAP_ENABLED and is_russia_map_target(file_name):
-        if file_name.lower().endswith(".json"):
-            raise HTTPException(status_code=503, detail=_RUSSIA_UNAVAILABLE_MSG)
-        return render_russia_unavailable_page(status_code=503)
-    if get_optional_current_user(request) is None:
-        if file_name.lower().endswith(".json") or file_name.lower().endswith(".geojson"):
-            raise HTTPException(status_code=401, detail="Требуется авторизация")
-        return _redirect_to_login(request)
-    target = os.path.join("public", "maps", file_name)
-    if os.path.exists(target) and os.path.isfile(target):
-        return FileResponse(target)
-    if os.path.exists(file_name) and os.path.isfile(file_name):
-        return FileResponse(file_name)
-    raise HTTPException(status_code=404, detail=f"Карта '{file_name}' не найдена в public/maps/")
-
 @app.get("/", response_model=None)
 def get_index(request: Request, region: Optional[str] = None):
     if region:
@@ -3890,11 +3888,6 @@ def get_map_query(request: Request, region: Optional[str] = "rostov"):
     return render_dynamic_map_response(region)
 
 @app.get("/map/{region}", response_model=None)
-def get_map_path(region: str, request: Request):
-    if get_optional_current_user(request) is None:
-        return _redirect_to_login(request)
-    return render_dynamic_map_response(region)
-
 @app.get("/region/{region}", response_model=None)
 def get_region_path(region: str, request: Request):
     if get_optional_current_user(request) is None:
@@ -3912,12 +3905,7 @@ def api_get_region_context(region: Optional[str] = "rostov", user: Dict[str, Any
 
 @app.get("/api/region/{region_id}/context", response_model=None)
 def api_get_region_context_by_id(region_id: str, user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
-    if not RUSSIA_MAP_ENABLED and is_russia_map_target(region_id):
-        raise HTTPException(status_code=503, detail=_RUSSIA_UNAVAILABLE_MSG)
-    info = resolve_region_info(region_id)
-    if not RUSSIA_MAP_ENABLED and (info.get("is_rf") or info.get("id") == "russia"):
-        raise HTTPException(status_code=503, detail=_RUSSIA_UNAVAILABLE_MSG)
-    return {"status": "ok", "context": info}
+    return api_get_region_context(region_id, user)
 
 @app.get("/quiz.js", response_model=None)
 def get_quiz_js():

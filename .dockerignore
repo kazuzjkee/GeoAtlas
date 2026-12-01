@@ -14,6 +14,7 @@ geoatlas_data/
 **/backups/
 data/
 .vscode/
+public/maps/russia*
 *.db
 *.db-wal
 *.db-shm

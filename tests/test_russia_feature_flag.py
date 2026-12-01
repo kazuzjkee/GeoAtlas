@@ -9,6 +9,21 @@ def test_russia_map_disabled_by_default_and_preserved_on_disk():
     assert os.path.exists(os.path.join(server.MAPS_DIR, "russia_meta.json"))
 
 
+def test_disabled_russia_resources_and_unknown_regions(client):
+    assert client.get("/public/maps/russia_quiz_map.html").status_code == 503
+    assert client.get("/public/maps/russia_meta.json").status_code == 503
+    assert client.get("/public/maps/russia_rivers_395c138127c28cfa.geojson.gz").status_code == 503
+    assert client.get("/public/maps/russia_water_bodies_ed39a957e43426a1.geojson.gz").status_code == 503
+    assert client.get("/map/notrostov").status_code == 404
+    assert client.get("/?region=notrostov").status_code == 404
+    assert client.get("/api/region/context?region=notrostov").status_code == 404
+    assert client.get("/api/region/notrostov/context").status_code == 404
+    assert client.get("/region/rostov").status_code == 200
+    assert client.get("/map/rnd").status_code == 200
+    assert client.get("/public/maps/rostov_meta.json").status_code == 200
+    assert not any(route.path == "/public/maps/{file_name}" for route in server.app.routes)
+
+
 def test_russia_map_hidden_in_ui_and_listings(client, auth_headers):
     home_res = client.get("/")
     assert home_res.status_code == 200
