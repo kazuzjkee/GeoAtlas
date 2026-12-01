@@ -10,6 +10,7 @@ import webbrowser
 from shapely.geometry import Polygon, MultiPolygon, LineString, MultiLineString
 from branca.element import MacroElement
 from jinja2 import Template
+from scripts.krasnodar_admin_centers import CENTERS_BY_LEGACY_OKTMO
 
 CARTO_MAP_ATTRIBUTION = '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors, © <a href="https://carto.com/attributions">CARTO</a>'
 
@@ -771,6 +772,25 @@ class InteractiveAtlas:
             return None
         
         gdf = gdf.copy()
+        if self.slug == 'krasnodar':
+            if self.districts_gdf is None or 'oktmo' not in self.districts_gdf:
+                raise ValueError('Krasnodar municipality boundaries must be loaded before centers')
+            district_codes = set(self.districts_gdf['oktmo'].astype(str))
+            if district_codes != set(CENTERS_BY_LEGACY_OKTMO):
+                raise ValueError('Krasnodar center register does not match municipality OKTMO codes')
+            if not {'NAME_EN', 'oktmo'}.issubset(gdf.columns):
+                raise ValueError('Krasnodar center points require NAME_EN and oktmo')
+            selected = []
+            for code, name in CENTERS_BY_LEGACY_OKTMO.items():
+                matches = gdf[(gdf['NAME_EN'] == name) &
+                              (gdf['oktmo'].astype(str).str.startswith(code[:5]))]
+                if len(matches) != 1:
+                    raise ValueError(f'Expected one Krasnodar center for {code}: {name}, found {len(matches)}')
+                selected.append(matches.index[0])
+            if len(set(selected)) != len(selected):
+                raise ValueError('Duplicate Krasnodar center point')
+            gdf = gdf.loc[selected].copy()
+            gdf['municipality_oktmo'] = list(CENTERS_BY_LEGACY_OKTMO)
         
         # Фильтр региональных столиц
         if 'CAPITAL' in gdf.columns:
@@ -877,7 +897,11 @@ class InteractiveAtlas:
 
             center_name = "Административный центр"
             if centers_wgs is not None and not centers_wgs.empty:
-                matched_c = centers_wgs[centers_wgs.geometry.within(current_geom)]
+                if self.slug == 'krasnodar':
+                    code = str(valid_gdf.loc[idx, 'oktmo'])
+                    matched_c = centers_wgs[centers_wgs['municipality_oktmo'] == code]
+                else:
+                    matched_c = centers_wgs[centers_wgs.geometry.within(current_geom)]
                 if not matched_c.empty:
                     c_val = matched_c.iloc[0].get('clean_name') or matched_c.iloc[0].get('NAME_RWIN') or matched_c.iloc[0].get('NAME_RU') or matched_c.iloc[0].get('NAME') or ''
                     status = matched_c.iloc[0].get('STATUS', matched_c.iloc[0].get('OFFICIAL_S', ''))
@@ -964,7 +988,9 @@ class InteractiveAtlas:
                     "name": str(name),
                     "status": st,
                     "lat": lat,
-                    "lon": lon
+                    "lon": lon,
+                    **({"municipality_oktmo": row['municipality_oktmo']}
+                       if self.slug == 'krasnodar' else {})
                 })
 
         if self.districts_gdf is not None and not self.districts_gdf.empty:
