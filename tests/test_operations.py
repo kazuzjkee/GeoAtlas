@@ -5,6 +5,7 @@ from contextlib import closing
 import os
 from pathlib import Path
 import sqlite3
+import time
 import pytest
 
 import backup_service
@@ -56,20 +57,32 @@ def test_backup_rejects_bad_source_and_public_destination(tmp_path, monkeypatch)
 
 def test_admin_health_reports_verified_copy_without_exposing_to_student(tmp_path, monkeypatch, client, anon_client, auth_headers):
     import db
+    import server
     monkeypatch.setattr(db, "DB_FILE", str(tmp_path / "live.db"))
     monkeypatch.setenv("GEOATLAS_BACKUP_DIR", str(tmp_path / "private" / "backups"))
-    monkeypatch.setenv("GEOATLAS_APP_VERSION", "test-sha")
+    monkeypatch.setenv("GEOATLAS_APP_VERSION", "2.0.0")
+    monkeypatch.setenv("GEOATLAS_GIT_COMMIT", "a" * 40)
+    monkeypatch.setenv("GEOATLAS_BUILD_DATE", "2026-12-02T00:00:00Z")
+    monkeypatch.setitem(server._http_metrics, "started_at", time.time() - 120)
     db.init_db()
     backup_service.create_backup(db.DB_FILE)
     response = client.get("/api/admin/system-health?run_quick_check=true", headers=auth_headers)
     assert response.status_code == 200
     status = response.json()
-    assert status["app_version"] == "test-sha"
+    assert status["app_version"] == "2.0.0"
+    assert status["git_commit"] == "a" * 40
+    assert status["image_build_date"] == "2026-12-02T00:00:00Z"
+    assert status["app_started_at_msk"] == datetime.fromtimestamp(
+        server._http_metrics["started_at"], db._moscow_tz()
+    ).strftime("%Y-%m-%d %H:%M:%S")
+    assert 120 <= status["uptime_seconds"] < 125
     assert status["backup_status"] == "verified_copy"
     assert status["backup_integrity_status"] == "pass"
     assert status["last_restore_verified_at"]
     assert status["backups_configured"] is False
     assert anon_client.get("/api/admin/system-health").status_code == 401
+    monkeypatch.setenv("GEOATLAS_GIT_COMMIT", "unknown")
+    assert client.get("/api/admin/system-health", headers=auth_headers).json()["git_commit"] is None
 
 
 def test_public_readiness_checks_database(tmp_path, monkeypatch, anon_client):

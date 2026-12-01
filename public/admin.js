@@ -2299,7 +2299,7 @@ let allResults = [];
                 : 'Метрики хоста недоступны в текущей конфигурации';
 
             _renderMiniCardGrid('mon-kpi-grid', [
-                { label: 'ПРИЛОЖЕНИЕ', value: h.app_status === 'ok' ? 'Доступно (OK)' : 'Деградация', sub: `Версия: ${escapeHtml(h.app_version || 'неизвестна')} • Время работы: ${h.uptime_seconds ?? 0} с • ${memSub}`, color: h.app_status === 'ok' ? '#059669' : '#DC2626' },
+                { label: 'ПРИЛОЖЕНИЕ', value: h.app_status === 'ok' ? 'Доступно (OK)' : 'Деградация', sub: `Релиз: ${h.app_version || 'неизвестен'} • Commit: ${h.git_commit || 'неизвестен'} • Сборка: ${h.image_build_date || 'неизвестна'} • Запуск: ${h.app_started_at_msk || 'неизвестен'} МСК • Uptime: ${h.uptime_seconds ?? 0} с • ${memSub}`, color: h.app_status === 'ok' ? '#059669' : '#DC2626' },
                 { label: 'СРЕДНЕЕ ВРЕМЯ API', value: `${h.avg_api_response_ms ?? 0} мс`, sub: `API-запросов: ${h.api_requests_count ?? 0}`, color: '#2563EB' },
                 { label: 'HTTP 4XX / 5XX', value: `${h.http_4xx ?? 0} / ${h.http_5xx ?? 0}`, sub: `Ошибок 24ч в БД: ${errs.total_errors ?? 0}`, color: (h.http_5xx || 0) > 0 ? '#DC2626' : '#D97706' },
                 { label: 'БАЗА SQLITE', value: h.sqlite_ok ? `${sizeMb} МБ` : 'Ошибка', sub: `WAL: ${walKb} КБ • Таблиц: ${h.sqlite_tables_count ?? 0} • Индексов: ${h.sqlite_indexes_count ?? 0} • Целостность: ${h.sqlite_integrity || '—'}`, color: h.sqlite_ok ? '#059669' : '#DC2626' },

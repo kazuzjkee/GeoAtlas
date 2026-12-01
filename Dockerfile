@@ -7,7 +7,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 ARG VCS_REF=unknown
-ENV GEOATLAS_APP_VERSION=${VCS_REF}
+ARG BUILD_DATE=
+ARG APP_VERSION=2.0.0
+ENV GEOATLAS_APP_VERSION=${APP_VERSION}
+ENV GEOATLAS_GIT_COMMIT=${VCS_REF}
+ENV GEOATLAS_BUILD_DATE=${BUILD_DATE}
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt

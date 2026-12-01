@@ -41,9 +41,13 @@ jobs:
             type=raw,value=main
             type=sha
 
+      - name: Set image build date
+        id: build_date
+        run: echo "date=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
+
       - name: Build and smoke test production image
         run: |
-          docker build --build-arg VCS_REF=${{ github.sha }} -t geoatlas:publish-smoke .
+          docker build --build-arg VCS_REF=${{ github.sha }} --build-arg BUILD_DATE=${{ steps.build_date.outputs.date }} -t geoatlas:publish-smoke .
           python3 scripts/docker_smoke.py geoatlas:publish-smoke
 
       - name: Build and push Docker image
@@ -52,7 +56,9 @@ jobs:
           context: .
           file: ./Dockerfile
           push: true
-          build-args: VCS_REF=${{ github.sha }}
+          build-args: |
+            VCS_REF=${{ github.sha }}
+            BUILD_DATE=${{ steps.build_date.outputs.date }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
