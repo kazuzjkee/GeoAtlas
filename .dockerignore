@@ -11,6 +11,9 @@ venv/
 .env
 .env.*
 geoatlas_data/
+**/backups/
+data/
+.vscode/
 *.db
 *.db-wal
 *.db-shm

@@ -15,6 +15,7 @@ env/
 *.sqlite
 *.sqlite3
 geoatlas_data/
+**/backups/
 
 # База данных результатов тестов и временные файлы
 quiz_results.json

@@ -43,7 +43,7 @@ jobs:
 
       - name: Build and smoke test production image
         run: |
-          docker build -t geoatlas:publish-smoke .
+          docker build --build-arg VCS_REF=${{ github.sha }} -t geoatlas:publish-smoke .
           python3 scripts/docker_smoke.py geoatlas:publish-smoke
 
       - name: Build and push Docker image
@@ -52,6 +52,7 @@ jobs:
           context: .
           file: ./Dockerfile
           push: true
+          build-args: VCS_REF=${{ github.sha }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha

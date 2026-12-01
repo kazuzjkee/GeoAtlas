@@ -37,6 +37,7 @@ import urllib.parse
 import db
 import auth_service
 import worldcover
+import backup_service
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 db.init_db()
@@ -319,7 +320,13 @@ async def serve_versioned_map_geometry(request: Request, call_next):
 
 @app.get("/api/health")
 def health() -> Dict[str, str]:
-    """Lightweight liveness check for container startup probes."""
+    """Public readiness without exposing database details."""
+    try:
+        with closing(sqlite3.connect(f"{Path(db.DB_FILE).resolve().as_uri()}?mode=ro", uri=True, timeout=2)) as connection:
+            if connection.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='results'").fetchone() is None:
+                raise sqlite3.DatabaseError("Required schema is unavailable")
+    except sqlite3.Error:
+        raise HTTPException(status_code=503, detail="Application not ready")
     return {"status": "ok"}
 
 ALLOWED_ORIGINS = [orig.strip() for orig in os.environ.get("ALLOWED_ORIGINS", "*").split(",") if orig.strip()]
@@ -2375,33 +2382,8 @@ def get_admin_system_health(
     db_ok = sqlite_info["sqlite_ok"]
     geo_info = _collect_geodata_health_summary()
 
-    backup_dir = os.path.join(os.path.dirname(db.DB_FILE), "backups")
-    backups: List[Dict[str, Any]] = []
-    if os.path.isdir(backup_dir):
-        for fname in sorted(os.listdir(backup_dir)):
-            if fname.startswith("."):
-                continue
-            if not fname.lower().endswith((".db", ".sqlite", ".bak", ".gz", ".zip")):
-                continue
-            fpath = os.path.join(backup_dir, fname)
-            if os.path.isfile(fpath) and os.path.getsize(fpath) > 0:
-                backups.append({
-                    "name": fname,
-                    "size_kb": round(os.path.getsize(fpath) / 1024.0, 1),
-                    "modified_msk": datetime.fromtimestamp(os.path.getmtime(fpath), tz=msk).strftime("%Y-%m-%d %H:%M:%S"),
-                })
-    backups = backups[-5:]
-    backups_configured = False  # A discovered file is not evidence of an operating scheduler.
-    latest_backup = backups[-1] if backups else None
-    backup_integrity = "not_checked"
-    if run_quick_check and latest_backup:
-        candidate = os.path.join(backup_dir, latest_backup["name"])
-        if candidate.lower().endswith((".db", ".sqlite")):
-            try:
-                with closing(sqlite3.connect(f"{Path(candidate).as_uri()}?mode=ro", uri=True)) as backup_conn:
-                    backup_integrity = "pass" if backup_conn.execute("PRAGMA quick_check").fetchone()[0] == "ok" else "fail"
-            except sqlite3.DatabaseError:
-                backup_integrity = "fail"
+    backup = backup_service.backup_status(db.DB_FILE, run_check=run_quick_check)
+    backups_configured = False  # A scheduler is managed outside this application.
 
     api_reqs = _http_metrics["api_requests"]
     avg_latency = round(_http_metrics["api_latency_sum_ms"] / api_reqs, 2) if api_reqs > 0 else 0.0
@@ -2425,6 +2407,7 @@ def get_admin_system_health(
     return {
         "checked_at_msk": checked_at_msk,
         "app_status": "ok" if db_ok else "degraded",
+        "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "unknown",
         "uptime_seconds": int(time.time() - _http_metrics["started_at"]),
         "avg_api_response_ms": avg_latency,
         "api_requests_count": api_reqs,
@@ -2441,21 +2424,22 @@ def get_admin_system_health(
         "geodata_available": geo_info["geodata_available"],
         "geodata": geo_info,
         "backups_configured": backups_configured,
-        "backup_mechanism_status": "not_verified",
-        "backups_detected": len(backups),
-        "latest_backup_at": latest_backup["modified_msk"] if latest_backup else None,
-        "backup_integrity_status": backup_integrity,
-        "last_restore_verified_at": None,
-        "backup_files": [b["name"] for b in backups],
-        "backup_items": backups,
-        "backup_status": "found_unverified" if backups else "not_found",
+        "backup_mechanism_status": "verified_copy" if backup["verified"] else "not_verified",
+        "backups_detected": backup["count"],
+        "latest_backup_at": backup["latest_at"],
+        "backup_integrity_status": backup["integrity"],
+        "last_restore_verified_at": backup["restore_at"],
+        "backup_files": [b["name"] for b in backup["items"]],
+        "backup_items": backup["items"],
+        "backup_status": "verified_copy" if backup["verified"] else ("found_unverified" if backup["count"] else "not_found"),
         "backup_note": (
-            f"Обнаружены локальные файлы ({len(backups)}), но расписание и восстановление не подтверждены."
-            if backups else "Резервное копирование не настроено или копии недоступны (файлы в каталоге backups не обнаружены)."
+            f"Проверена локальная копия ({backup['latest_at']}); расписание на хосте не подтверждено."
+            if backup["verified"] else ("Копия обнаружена, но целостность или восстановление не подтверждены."
+            if backup["count"] else "Резервное копирование не настроено или копии недоступны (файлы в каталоге backups не обнаружены).")
         ),
         "backup_plan": [
-            "Настроить cron/systemd timer на хосте с командой sqlite3 /data/geoatlas.db \".backup /backups/geoatlas_$(date +%F).db\"",
-            "Хранить минимум 7 ежедневных копий на отдельном разделе/хранилище с проверкой целостности (PRAGMA quick_check)",
+            "Настроить ежедневный запуск scripts/backup_sqlite.py через планировщик хоста; подробности в docs/operations.md.",
+            "Хранить копии вне публичных ресурсов, вывозить их на отдельное хранилище и проверять восстановление.",
         ],
         "host_metrics_status": sys_res["host_metrics_status"],
         "host_metrics_note": sys_res["host_metrics_note"],

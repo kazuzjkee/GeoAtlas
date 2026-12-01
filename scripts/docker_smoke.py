@@ -63,6 +63,10 @@ def main(image: str) -> None:
         binding = docker("port", container, "8000/tcp").splitlines()[0]
         url = "http://127.0.0.1:" + binding.rsplit(":", 1)[1]
         wait_for_health(container, url)
+        docker("exec", container, "python", "/app/scripts/backup_sqlite.py", "--retention-days", "7")
+        docker("exec", container, "python", "-c",
+               "import backup_service, db; s=backup_service.backup_status(db.DB_FILE, run_check=True); "
+               "assert s['verified'] and s['integrity']=='pass' and s['restore_at']")
 
         with urllib.request.urlopen(url + "/", timeout=10) as response:
             if response.status != 200 or b"GeoAtlas" not in response.read():

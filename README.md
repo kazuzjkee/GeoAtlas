@@ -278,14 +278,13 @@ docker run -p 8000:8000 geoatlas
 2. **Миграции SQLite:** база данных (`GEOATLAS_DATA_DIR/geoatlas.db`, в Docker — volume `geoatlas_data` -> `/app/data`) работает в режиме WAL и автоматически применяет совместимые миграции при старте в `db.init_db()`.
 3. **Резервное копирование и восстановление SQLite:**
    ```bash
-   # Резервная копия из работающего контейнера (безопасно для WAL)
-   docker exec geoatlas_app python -c "import sqlite3; s=sqlite3.connect('/app/data/geoatlas.db'); d=sqlite3.connect('/app/data/geoatlas_backup.db'); s.backup(d); d.close(); s.close()"
-   docker cp geoatlas_app:/app/data/geoatlas_backup.db ./geoatlas_backup_$(date +%F).db
+   docker exec geoatlas_app python /app/scripts/backup_sqlite.py --retention-days 30
    ```
-   Для восстановления остановите контейнер, скопируйте резервную копию в `/app/data/geoatlas.db` (удалив старые `-wal`/`-shm` при замене файла) и запустите контейнер.
+   Утилита использует SQLite Backup API, проверяет целостность и восстановление во временную БД. Ежедневный запуск и вывоз копий из Docker volume на отдельное хранилище настраивает оператор. Порядок восстановления — в [инструкции администратора](docs/operations.md).
 4. **Обновление production через Portainer:**
    - Дождитесь зелёного CI и публикации образа `ghcr.io/kazuzjkee/geoatlas:main`.
    - В Portainer откройте Stack `geoatlas`, проверьте Environment variables, нажмите **Pull and redeploy** (не удаляя volume `geoatlas_data`).
+   - Сначала сделайте проверенную резервную копию и сверьте digest выпуска по [инструкции администратора](docs/operations.md).
 
 ### Production Smoke-Test Checklist
 

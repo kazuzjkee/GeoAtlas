@@ -2299,12 +2299,12 @@ let allResults = [];
                 : 'Метрики хоста недоступны в текущей конфигурации';
 
             _renderMiniCardGrid('mon-kpi-grid', [
-                { label: 'ПРИЛОЖЕНИЕ', value: h.app_status === 'ok' ? 'Доступно (OK)' : 'Деградация', sub: `Uptime: ${h.uptime_seconds ?? 0} с • ${memSub}`, color: h.app_status === 'ok' ? '#059669' : '#DC2626' },
+                { label: 'ПРИЛОЖЕНИЕ', value: h.app_status === 'ok' ? 'Доступно (OK)' : 'Деградация', sub: `Версия: ${escapeHtml(h.app_version || 'неизвестна')} • Время работы: ${h.uptime_seconds ?? 0} с • ${memSub}`, color: h.app_status === 'ok' ? '#059669' : '#DC2626' },
                 { label: 'СРЕДНЕЕ ВРЕМЯ API', value: `${h.avg_api_response_ms ?? 0} мс`, sub: `API-запросов: ${h.api_requests_count ?? 0}`, color: '#2563EB' },
                 { label: 'HTTP 4XX / 5XX', value: `${h.http_4xx ?? 0} / ${h.http_5xx ?? 0}`, sub: `Ошибок 24ч в БД: ${errs.total_errors ?? 0}`, color: (h.http_5xx || 0) > 0 ? '#DC2626' : '#D97706' },
                 { label: 'БАЗА SQLITE', value: h.sqlite_ok ? `${sizeMb} МБ` : 'Ошибка', sub: `WAL: ${walKb} КБ • Таблиц: ${h.sqlite_tables_count ?? 0} • Индексов: ${h.sqlite_indexes_count ?? 0} • Целостность: ${h.sqlite_integrity || '—'}`, color: h.sqlite_ok ? '#059669' : '#DC2626' },
                 { label: 'ГЕОДАННЫЕ И WORLDCOVER', value: h.geodata_available ? 'Доступны' : 'Ошибка', sub: `MBTiles: ${geo.worldcover_mbtiles_ok ? `${geo.worldcover_mbtiles_size_mb} МБ` : 'нет'} • Качество: ${geo.quality_status || 'unknown'}`, color: h.geodata_available ? '#059669' : '#DC2626' },
-                { label: 'РЕЗЕРВНЫЕ КОПИИ', value: h.backups_configured ? `${h.backups_detected} шт.` : 'Не настроено', sub: h.backup_note || '', color: h.backups_configured ? '#059669' : '#D97706' },
+                { label: 'РЕЗЕРВНЫЕ КОПИИ', value: h.backup_status === 'verified_copy' ? 'Копия проверена' : 'Не подтверждены', sub: `Последняя: ${escapeHtml(h.latest_backup_at || 'нет')} • Целостность: ${escapeHtml(h.backup_integrity_status || 'не проверена')} • Восстановление: ${escapeHtml(h.last_restore_verified_at || 'не проверено')} • Расписание: ${h.backups_configured ? 'подтверждено' : 'не подтверждено'}`, color: h.backup_status === 'verified_copy' ? '#059669' : '#D97706' },
             ]);
 
             const monDetails = document.getElementById('mon-details-grid');
@@ -2326,7 +2326,7 @@ let allResults = [];
 
             const backupsBox = document.getElementById('backups-status-box');
             if (backupsBox) {
-                if (h.backups_configured && (h.backup_items || []).length > 0) {
+                if (h.backup_status === 'verified_copy' && (h.backup_items || []).length > 0) {
                     backupsBox.innerHTML = `
                         <div style="padding:12px 14px;border-radius:10px;border:1px solid #059669;background:rgba(5,150,105,0.08);margin-bottom:14px;">
                             <strong>✅ ${escapeHtml(h.backup_note)}</strong>
@@ -2340,7 +2340,7 @@ let allResults = [];
                     backupsBox.innerHTML = `
                         <div style="padding:14px 16px;border-radius:10px;border:1px dashed #D97706;background:rgba(217,119,6,0.08);margin-bottom:14px;">
                             <div style="font-weight:700;margin-bottom:4px;">⚠️ ${escapeHtml(h.backup_note)}</div>
-                            <div style="color:var(--text-light);">Автоматическое восстановление и удаление копий отключены в целях безопасности данных.</div>
+                            <div style="color:var(--text-light);">Автоматическое восстановление не выполняется; проверка использует временную БД.</div>
                         </div>
                         <div style="padding:14px;border:1px solid var(--border);border-radius:10px;background:var(--bg-sunken);">
                             <div style="font-weight:700;margin-bottom:8px;">Рекомендуемый план настройки резервного копирования:</div>
