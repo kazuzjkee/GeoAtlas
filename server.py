@@ -536,6 +536,7 @@ async def security_headers(request: Request, call_next):
     response.headers["Content-Security-Policy"] = (
         "default-src 'self'; "
         "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.jsdelivr.net https://unpkg.com https://cdnjs.cloudflare.com https://code.jquery.com https://maxcdn.bootstrapcdn.com https://netdna.bootstrapcdn.com; "
+        "worker-src 'self' blob:; "
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://maxcdn.bootstrapcdn.com https://netdna.bootstrapcdn.com; "
         "font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://maxcdn.bootstrapcdn.com https://netdna.bootstrapcdn.com; "
         "img-src 'self' data: https://basemaps.cartocdn.com https://*.basemaps.cartocdn.com https://*.arcgisonline.com https://*.openstreetmap.org https://*.openstreetmap.fr https://*.opentopomap.org https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://maxcdn.bootstrapcdn.com https://netdna.bootstrapcdn.com; "
@@ -1207,6 +1208,15 @@ def analytics_page():
         with open(html_path, "r", encoding="utf-8") as f:
             return HTMLResponse(content=f.read(), headers={"Cache-Control": "no-cache, must-revalidate"})
     return HTMLResponse("<h1>Аналитика территорий GeoAtlas</h1>", status_code=200)
+
+
+@app.get("/maps3d", response_class=HTMLResponse, response_model=None)
+def maps3d_page():
+    html_path = os.path.join(BASE_DIR, "maps3d.html")
+    if os.path.exists(html_path):
+        with open(html_path, "r", encoding="utf-8") as f:
+            return HTMLResponse(content=f.read(), headers={"Cache-Control": "no-cache, must-revalidate"})
+    return HTMLResponse("<h1>3D-карты муниципальной статистики GeoAtlas</h1>", status_code=200)
 
 
 @app.get("/practicum", response_class=HTMLResponse, response_model=None)

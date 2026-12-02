@@ -6012,12 +6012,22 @@ window.addEventListener('load', function() {
     const urlParams = new URLSearchParams(window.location.search);
     const hasDuel = !!urlParams.get('duel');
     const hideWelcomeKey = `geoatlas_hide_welcome_${resolveRegionKey(window.location.pathname)}`;
-    if (!hasDuel && !localStorage.getItem(hideWelcomeKey) && !localStorage.getItem('rostovMapHideWelcome')) {
+    if (!hasDuel && !urlParams.get('passport') && !localStorage.getItem(hideWelcomeKey) && !localStorage.getItem('rostovMapHideWelcome')) {
         setTimeout(openWelcomeModal, 400);
     }
 
     const hasExam = urlParams.get('exam') === '1' || urlParams.get('session_id') || urlParams.get('mode') === 'exam_mixed';
     const regionParam = urlParams.get('region');
+
+    const passportParam = (urlParams.get('passport') || '').replace(/\D/g, '').slice(0, 8);
+    if (passportParam && !hasDuel && !hasExam) {
+        const passportCenter = urlParams.get('center') || '';
+        setTimeout(() => {
+            if (typeof openTerritoryPassport === 'function') {
+                openTerritoryPassport(passportParam, passportCenter);
+            }
+        }, 900);
+    }
 
     if (hasExam) {
         initExamMode();

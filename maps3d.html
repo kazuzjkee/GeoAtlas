@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#2563EB">
+    <title>Интерактивные 3D-карты муниципальной статистики — GeoAtlas</title>
+    <link rel="icon" type="image/png" href="/public/images/logo-sfedu-on-dark.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+    <script src="/public/theme.js"></script>
+    <link rel="stylesheet" href="/public/nav.css">
+    <script src="/public/nav.js" defer></script>
+    <link rel="stylesheet" href="/public/maps3d.css">
+    <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+    <script src="/public/maps3d.js" defer></script>
+</head>
+<body class="m3d-body">
+    <header class="top-navbar">
+        <div class="nav-inner">
+            <div class="brand-block">
+                <a href="https://sfedu.ru/" target="_blank" rel="noopener noreferrer" class="brand-logo-wrap" aria-label="Официальный сайт ЮФУ">
+                    <img src="/public/images/logo-sfedu-on-dark.png" alt="Логотип ЮФУ" class="logo-light-theme">
+                    <img src="/public/images/logo-sfedu-on-light.png" alt="Логотип ЮФУ" class="logo-dark-theme">
+                </a>
+                <a href="/" class="brand-text-link">
+                    <div class="brand-title">GeoAtlas <span class="brand-tag">SFEDU GIS</span></div>
+                    <div class="brand-subtitle">ИНоЗ ЮФУ</div>
+                </a>
+            </div>
+            <nav class="nav-center-block" aria-label="Основная навигация">
+                <a href="/" class="nav-flat-link">🏠 Главная</a>
+                <a href="/#regions-section" class="nav-flat-link">🗺️ Карты</a>
+                <a href="/dictionary" class="nav-flat-link">📖 Словарь</a>
+                <a href="/analytics" class="nav-flat-link">📊 Аналитика</a>
+                <a href="/maps3d" class="nav-flat-link active" aria-current="page">🧊 3D-карты</a>
+                <div class="nav-more-wrap">
+                    <button type="button" id="ga-more-btn" class="nav-flat-link" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Ещё ▾</button>
+                    <div id="ga-more-menu" class="nav-more-menu" role="menu">
+                        <a href="/practicum" class="nav-more-item" role="menuitem">🎯 Практикум на карте</a>
+                        <a href="/#hero-section" class="nav-more-item" role="menuitem">🏢 О комплексе</a>
+                        <a href="/#sandbox-section" class="nav-more-item" role="menuitem">🎮 Песочница</a>
+                        <a href="/#features-bento" class="nav-more-item" role="menuitem">⚡ Возможности</a>
+                        <a href="/#architecture-section" class="nav-more-item" role="menuitem">🛡️ Стек ГИС</a>
+                    </div>
+                </div>
+            </nav>
+            <div class="nav-actions">
+                <button type="button" id="theme-toggle" onclick="toggleTheme()" class="btn nav-btn" title="Переключить тему">
+                    <span id="theme-toggle-icon">🌙</span>
+                </button>
+                <a href="/admin" class="btn nav-btn nav-desktop-secondary" title="Кабинет преподавателя">👨‍🏫 Кабинет</a>
+                <button type="button" id="ga-mobile-toggle" class="nav-mobile-toggle" aria-expanded="false" aria-controls="ga-mobile-drawer" aria-label="Открыть меню навигации" onclick="toggleMobileNav(event)">☰</button>
+            </div>
+        </div>
+        <div id="ga-mobile-drawer" class="nav-mobile-drawer" aria-label="Мобильное меню">
+            <div class="nav-drawer-section-title">Основные разделы</div>
+            <div class="nav-drawer-grid">
+                <a href="/" class="nav-drawer-link">🏠 Главная</a>
+                <a href="/#regions-section" class="nav-drawer-link">🗺️ Карты</a>
+                <a href="/dictionary" class="nav-drawer-link">📖 Словарь</a>
+                <a href="/analytics" class="nav-drawer-link">📊 Аналитика</a>
+                <a href="/maps3d" class="nav-drawer-link active">🧊 3D-карты</a>
+            </div>
+            <div class="nav-drawer-section-title">Ещё о комплексе</div>
+            <div class="nav-drawer-grid">
+                <a href="/practicum" class="nav-drawer-link">🎯 Практикум на карте</a>
+                <a href="/#hero-section" class="nav-drawer-link">🏢 О комплексе</a>
+                <a href="/#features-bento" class="nav-drawer-link">⚡ Возможности</a>
+            </div>
+            <div class="nav-drawer-section-title">Кабинет</div>
+            <div class="nav-drawer-grid">
+                <a href="/admin" class="nav-drawer-link">👨‍🏫 Кабинет преподавателя</a>
+            </div>
+        </div>
+    </header>
+
+    <main id="m3d-shell" class="m3d-shell">
+        <div id="m3d-map" class="m3d-map" role="application" aria-label="Трёхмерная статистическая карта муниципалитетов"></div>
+
+        <div class="m3d-toolbar" aria-live="polite">
+            <span class="m3d-eyebrow">GeoAtlas · статистическая картография</span>
+            <h1 class="m3d-title">3D-карты муниципальной статистики</h1>
+            <div class="m3d-toolbar-meta">
+                <strong id="m3d-toolbar-region">Ростовская область</strong>
+                <span id="m3d-toolbar-indicator">Численность населения</span>
+                <span id="m3d-toolbar-year">2024</span>
+            </div>
+            <p class="m3d-disclaimer">Высота столбцов — выбранный статистический показатель, а не высота рельефа.</p>
+        </div>
+
+        <button type="button" id="m3d-panel-toggle" class="m3d-panel-toggle" aria-expanded="false" aria-controls="m3d-panel">⚙️ Настройки</button>
+
+        <aside id="m3d-panel" class="m3d-panel" aria-label="Настройки трёхмерной карты">
+            <div class="m3d-panel-head">
+                <div>
+                    <h2>Настройки карты</h2>
+                    <p>Регион, показатель и оформление</p>
+                </div>
+                <button type="button" id="m3d-panel-close" class="m3d-icon-btn" aria-label="Свернуть панель">✕</button>
+            </div>
+
+            <div class="m3d-group">
+                <label for="m3d-region">Регион</label>
+                <select id="m3d-region">
+                    <option value="rostov">Ростовская область</option>
+                    <option value="krasnodar">Краснодарский край</option>
+                </select>
+
+                <label for="m3d-indicator">Показатель</label>
+                <select id="m3d-indicator"></select>
+
+                <label for="m3d-year">Год</label>
+                <select id="m3d-year"></select>
+            </div>
+
+            <div class="m3d-group">
+                <label for="m3d-palette">Цветовая палитра</label>
+                <select id="m3d-palette">
+                    <option value="geo">Гео: синий → оранжевый</option>
+                    <option value="teal">Природа: бирюзовый → жёлтый</option>
+                    <option value="sunset">Закат: фиолетовый → оранжевый</option>
+                </select>
+
+                <div class="m3d-range-row">
+                    <label for="m3d-scale">Вертикальный масштаб <output id="m3d-scale-value">1.0×</output></label>
+                    <input id="m3d-scale" type="range" min="0.2" max="3" step="0.1" value="1">
+                </div>
+                <div class="m3d-range-row">
+                    <label for="m3d-pitch">Наклон камеры <output id="m3d-pitch-value">48°</output></label>
+                    <input id="m3d-pitch" type="range" min="0" max="75" step="1" value="48">
+                </div>
+                <div class="m3d-range-row">
+                    <label for="m3d-bearing">Поворот камеры <output id="m3d-bearing-value">0°</output></label>
+                    <input id="m3d-bearing" type="range" min="-180" max="180" step="1" value="0">
+                </div>
+            </div>
+
+            <div class="m3d-group">
+                <div class="m3d-camera-grid">
+                    <button type="button" id="m3d-zoom-in" class="m3d-btn" title="Приблизить">＋</button>
+                    <button type="button" id="m3d-zoom-out" class="m3d-btn" title="Отдалить">−</button>
+                    <button type="button" id="m3d-rotate-left" class="m3d-btn" title="Повернуть влево">⟲</button>
+                    <button type="button" id="m3d-rotate-right" class="m3d-btn" title="Повернуть вправо">⟳</button>
+                    <button type="button" id="m3d-tilt-up" class="m3d-btn" title="Увеличить наклон">⤒</button>
+                    <button type="button" id="m3d-tilt-down" class="m3d-btn" title="Уменьшить наклон">⤓</button>
+                </div>
+                <div class="m3d-actions-row">
+                    <button type="button" id="m3d-mode" class="m3d-btn m3d-btn-wide" aria-pressed="false">2D / 3D</button>
+                    <button type="button" id="m3d-reset" class="m3d-btn m3d-btn-wide">Сбросить камеру</button>
+                    <button type="button" id="m3d-fullscreen" class="m3d-btn m3d-btn-wide">Полный экран</button>
+                </div>
+            </div>
+
+            <section id="m3d-card" class="m3d-card" aria-live="polite" hidden>
+                <div class="m3d-card-head">
+                    <div>
+                        <span class="m3d-card-eyebrow">Выбранная территория</span>
+                        <h3 id="m3d-card-name">—</h3>
+                        <p id="m3d-card-type">—</p>
+                    </div>
+                    <button type="button" id="m3d-card-close" class="m3d-icon-btn" aria-label="Закрыть карточку">✕</button>
+                </div>
+                <div class="m3d-card-value">
+                    <strong id="m3d-card-value">—</strong>
+                    <span id="m3d-card-unit"></span>
+                </div>
+                <div id="m3d-card-detail" class="m3d-card-detail"></div>
+                <div class="m3d-card-actions">
+                    <a id="m3d-card-open" class="m3d-btn m3d-btn-primary" href="#">📋 Географический паспорт</a>
+                    <a id="m3d-card-analytics" class="m3d-btn" href="/analytics">📊 Аналитика района</a>
+                </div>
+            </section>
+
+            <p id="m3d-source" class="m3d-source">Источник: Росстат / «Если быть точным», CC BY 4.0.</p>
+        </aside>
+
+        <section id="m3d-legend" class="m3d-legend" aria-label="Легенда карты">
+            <div class="m3d-legend-head">
+                <strong id="m3d-legend-title">Численность населения</strong>
+                <span id="m3d-legend-year">2024</span>
+            </div>
+            <div id="m3d-legend-bar" class="m3d-legend-bar" aria-hidden="true"></div>
+            <div class="m3d-legend-scale">
+                <span id="m3d-legend-min">0</span>
+                <span id="m3d-legend-max">—</span>
+            </div>
+            <div id="m3d-legend-unit" class="m3d-legend-unit">Человек</div>
+            <div id="m3d-legend-note" class="m3d-legend-note"></div>
+            <div id="m3d-legend-missing" class="m3d-legend-missing"></div>
+        </section>
+
+        <div id="m3d-loading" class="m3d-overlay">
+            <div class="m3d-overlay-card">
+                <span class="m3d-spinner" aria-hidden="true"></span>
+                <strong>Загружаем муниципальную статистику…</strong>
+                <span>Геометрия и показатели паспортов территорий</span>
+            </div>
+        </div>
+
+        <div id="m3d-error" class="m3d-overlay" hidden>
+            <div class="m3d-overlay-card">
+                <strong>Не удалось построить 3D-карту</strong>
+                <span id="m3d-error-text">Проверьте подключение и попробуйте ещё раз.</span>
+                <button type="button" id="m3d-retry" class="m3d-btn m3d-btn-primary">Повторить</button>
+            </div>
+        </div>
+
+        <div id="m3d-fallback" class="m3d-overlay" hidden>
+            <div class="m3d-overlay-card">
+                <strong>WebGL недоступен</strong>
+                <span id="m3d-fallback-text">Браузер не поддерживает аппаратное ускорение, необходимое для объёмных полигонов. Откройте обычную аналитическую карту — там те же показатели доступны в 2D.</span>
+                <a id="m3d-fallback-link" class="m3d-btn m3d-btn-primary" href="/analytics?region=rostov">Перейти к аналитической карте</a>
+            </div>
+        </div>
+    </main>
+</body>
+</html>
