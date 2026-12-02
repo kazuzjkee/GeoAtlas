@@ -15,6 +15,11 @@ geoatlas_data/
 data/
 .vscode/
 public/maps/russia*
+public/maps/adygey*
+public/maps/volgograd*
+public/maps/astrakhan*
+public/maps/stavropol*
+scripts/regions/
 *.db
 *.db-wal
 *.db-shm

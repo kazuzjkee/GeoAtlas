@@ -48,7 +48,9 @@ db.load_teachers_db()
 RUSSIA_MAP_ENABLED = False
 if os.environ.get("RUSSIA_MAP_ENABLED", "").strip().lower() in ("1", "true", "yes", "on"):
     RUSSIA_MAP_ENABLED = True
-ADYGEY_MAP_ENABLED = os.environ.get("ADYGEY_MAP_ENABLED", "").strip().lower() in ("1", "true", "yes", "on")
+# Regional OSM pilots remain unavailable until their cartography is approved.
+OSM_PILOT_TITLES = {"adygey": "Республика Адыгея", "volgograd": "Волгоградская область",
+                    "astrakhan": "Астраханская область", "stavropol": "Ставропольский край"}
 
 _RUSSIA_UNAVAILABLE_MSG = "Карта России временно находится в разработке. Скоро она станет доступна."
 _RUSSIA_EXACT_TOKENS = {
@@ -82,18 +84,28 @@ def is_russia_map_target(value: Optional[str]) -> bool:
     return stem in _RUSSIA_EXACT_TOKENS or path_only.strip("/") in _RUSSIA_EXACT_TOKENS
 
 
-def is_adygey_map_target(value: Optional[str]) -> bool:
+def osm_pilot_slug(value: Optional[str]) -> Optional[str]:
     if not value:
-        return False
+        return None
     path = urllib.parse.unquote(str(value)).split("?", 1)[0].replace("\\", "/").rstrip("/").lower()
     basename = os.path.basename(path)
-    return (basename in {"adygey", "адыгея", "республика адыгея", "adygey_quiz_map.html"}
-            or basename.startswith("adygey_") and basename.endswith((".html", ".json", ".geojson", ".geojson.gz")))
+    for slug, title in OSM_PILOT_TITLES.items():
+        if (basename in {slug, title.lower(), f"{slug}_quiz_map.html"}
+                or basename.startswith(f"{slug}_") and basename.endswith((".html", ".json", ".geojson", ".geojson.gz"))):
+            return slug
+    if basename == "адыгея":
+        return "adygey"
+    return None
 
 
-def require_adygey_enabled(value: Optional[str]) -> None:
-    if not ADYGEY_MAP_ENABLED and is_adygey_map_target(value):
-        raise HTTPException(status_code=503, detail="Карта Адыгеи ожидает подтверждения качества данных и лицензии")
+def disabled_osm_pilot(value: Optional[str]) -> Optional[str]:
+    return osm_pilot_slug(value)
+
+
+def require_osm_pilot_enabled(value: Optional[str]) -> None:
+    slug = disabled_osm_pilot(value)
+    if slug:
+        raise HTTPException(status_code=503, detail=f"Карта «{OSM_PILOT_TITLES[slug]}» ожидает подтверждения качества данных и лицензии")
 
 
 def render_russia_unavailable_page(status_code: int = 503) -> HTMLResponse:
@@ -232,8 +244,7 @@ def apply_feature_flags_to_html(html: str, russia_enabled: bool) -> str:
             '',
             html,
         )
-    flags_json = json.dumps({"russia_map_enabled": bool(russia_enabled),
-                             "adygey_map_enabled": bool(ADYGEY_MAP_ENABLED)})
+    flags_json = json.dumps({"russia_map_enabled": bool(russia_enabled)})
     flags_tag = f'<script id="geoatlas-feature-flags">window.GEOATLAS_FEATURES = {flags_json};</script>'
     html = re.sub(r'<script id="geoatlas-feature-flags">[\s\S]*?</script>', '', html)
     if "</head>" in html:
@@ -314,7 +325,7 @@ app.mount("/public", StaticFiles(directory=os.path.join(BASE_DIR, "public")), na
 @app.middleware("http")
 async def serve_versioned_map_geometry(request: Request, call_next):
     match = re.fullmatch(
-        r"/public/maps/(rostov|krasnodar|russia|adygey)_(rivers|water_bodies)_([a-f0-9]{16})\.geojson",
+        r"/public/maps/(rostov|krasnodar|russia)_(rivers|water_bodies)_([a-f0-9]{16})\.geojson",
         request.url.path,
     )
     if not match:
@@ -501,8 +512,8 @@ async def csrf_guard(request: Request, call_next):
 async def auth_and_feature_static_guard(request: Request, call_next):
     path = urllib.parse.unquote(request.url.path).lower()
     if path.startswith("/public/maps/"):
-        if not ADYGEY_MAP_ENABLED and is_adygey_map_target(path):
-            return JSONResponse({"detail": "Карта Адыгеи недоступна"}, status_code=503)
+        if disabled_osm_pilot(path):
+            return JSONResponse({"detail": "Пилотная карта недоступна"}, status_code=503)
         if not RUSSIA_MAP_ENABLED and is_russia_map_target(path):
             if path.endswith(".json"):
                 return JSONResponse({"detail": _RUSSIA_UNAVAILABLE_MSG}, status_code=503)
@@ -535,7 +546,7 @@ async def security_headers(request: Request, call_next):
     path = request.url.path
     private_prefixes = ("/api/auth/", "/api/student/", "/api/results/", "/api/admin/", "/api/exam/", "/api/duel/", "/public/maps/", "/map", "/region/")
     if (response.status_code in (200, 304) and re.fullmatch(
-        r"/public/maps/(rostov|krasnodar|russia|adygey)_(rivers|water_bodies)_[a-f0-9]{16}\.geojson", path
+        r"/public/maps/(rostov|krasnodar|russia)_(rivers|water_bodies)_[a-f0-9]{16}\.geojson", path
     )):
         response.headers["Cache-Control"] = "private, max-age=31536000, immutable"
     elif path.startswith(private_prefixes) or path in ("/admin", "/admin.html", "/api/practicum/submit"):
@@ -2837,8 +2848,8 @@ def get_server_time() -> Dict[str, int]:
 
 @app.post("/api/exam/launch")
 def launch_exam_session(req: LaunchSessionRequest, teacher: Dict[str, Any] = Depends(check_admin)) -> Dict[str, Any]:
-    require_adygey_enabled(req.mapUrl)
-    require_adygey_enabled(req.regionName)
+    require_osm_pilot_enabled(req.mapUrl)
+    require_osm_pilot_enabled(req.regionName)
     if not RUSSIA_MAP_ENABLED and (is_russia_map_target(req.mapUrl) or is_russia_map_target(req.regionName)):
         raise HTTPException(status_code=503, detail=_RUSSIA_UNAVAILABLE_MSG)
     region_for_map = {
@@ -2920,7 +2931,7 @@ def get_active_exam_session(
                 session = db.load_exam_session(session_id=session_id, group_id=group["id"])
                 if session:
                     break
-    if not session or (not RUSSIA_MAP_ENABLED and (is_russia_map_target(session.get("map_url")) or is_russia_map_target(session.get("region_name")))) or (not ADYGEY_MAP_ENABLED and (is_adygey_map_target(session.get("map_url")) or is_adygey_map_target(session.get("region_name")))):
+    if not session or (not RUSSIA_MAP_ENABLED and (is_russia_map_target(session.get("map_url")) or is_russia_map_target(session.get("region_name")))) or disabled_osm_pilot(session.get("map_url")) or disabled_osm_pilot(session.get("region_name")):
         return {"session": None, "current_server_time": now_ms, "remaining_seconds": 0}
 
     started = session.get("sessionStartedAt", 0) or session.get("started_at", 0)
@@ -3432,7 +3443,7 @@ def get_region_data(region_key: str) -> Optional[Dict[str, Any]]:
 
 @app.get("/api/region/{region_id}/data")
 def api_region_data(region_id: str, user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
-    require_adygey_enabled(region_id)
+    require_osm_pilot_enabled(region_id)
     if not RUSSIA_MAP_ENABLED and is_russia_map_target(region_id):
         raise HTTPException(status_code=503, detail=_RUSSIA_UNAVAILABLE_MSG)
     data = get_region_data(region_id)
@@ -3444,7 +3455,7 @@ def api_region_data(region_id: str, user: Dict[str, Any] = Depends(require_authe
 @app.get("/api/region/{region_id}/puzzle")
 def api_region_puzzle(region_id: str, user: Dict[str, Any] = Depends(require_authenticated_user)) -> Response:
     """Return puzzle geometry only when a learner enters the puzzle mode."""
-    require_adygey_enabled(region_id)
+    require_osm_pilot_enabled(region_id)
     if not RUSSIA_MAP_ENABLED and is_russia_map_target(region_id):
         raise HTTPException(status_code=503, detail=_RUSSIA_UNAVAILABLE_MSG)
     data = get_region_data(region_id)
@@ -3477,12 +3488,6 @@ REGIONS_INFO: Dict[str, Dict[str, Any]] = {
         "is_rf": False,
         "aliases": ["krasnodar", "краснодар", "краснодарский", "краснодарский край", "кубань", "kuban"]
     },
-    "adygey": {
-        "id": "adygey", "title": "Республика Адыгея", "center": [44.49, 40.0], "zoom": 9,
-        "map_file": os.path.join("public", "maps", "adygey_quiz_map.html"),
-        "geojson_file": "municipalities.gpkg", "is_rf": False,
-        "aliases": ["adygey", "адыгея", "республика адыгея"]
-    },
     "russia": {
         "id": "russia",
         "title": "Российская Федерация",
@@ -3498,7 +3503,7 @@ REGIONS_INFO: Dict[str, Dict[str, Any]] = {
 def resolve_region_info(region_query: Optional[str] = None) -> Dict[str, Any]:
     if not region_query:
         return REGIONS_INFO["rostov"]
-    require_adygey_enabled(region_query)
+    require_osm_pilot_enabled(region_query)
     
     clean = str(region_query).lower().strip()
     clean = clean.replace("_quiz_map.html", "").replace(".html", "").replace("/", "").replace("\\", "").strip()
@@ -3524,7 +3529,7 @@ def resolve_region_info(region_query: Optional[str] = None) -> Dict[str, Any]:
     raise HTTPException(status_code=404, detail=f"Регион '{region_query}' не найден")
 
 def render_dynamic_map_response(region_query: Optional[str] = None) -> HTMLResponse:
-    require_adygey_enabled(region_query)
+    require_osm_pilot_enabled(region_query)
     if not RUSSIA_MAP_ENABLED and is_russia_map_target(region_query):
         return render_russia_unavailable_page(status_code=503)
     info = resolve_region_info(region_query)
@@ -3807,7 +3812,7 @@ def get_maps_list(user: Dict[str, Any] = Depends(require_authenticated_user)) ->
             continue
         if not RUSSIA_MAP_ENABLED and is_russia_map_target(fname):
             continue
-        if not ADYGEY_MAP_ENABLED and is_adygey_map_target(fname):
+        if disabled_osm_pilot(fname):
             continue
         filepath = os.path.join(MAPS_DIR, fname)
         if not os.path.isfile(filepath):
@@ -3935,7 +3940,7 @@ def get_region_path(region: str, request: Request):
 
 @app.get("/api/region/context", response_model=None)
 def api_get_region_context(region: Optional[str] = "rostov", user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
-    require_adygey_enabled(region)
+    require_osm_pilot_enabled(region)
     if not RUSSIA_MAP_ENABLED and is_russia_map_target(region):
         raise HTTPException(status_code=503, detail=_RUSSIA_UNAVAILABLE_MSG)
     info = resolve_region_info(region)
@@ -4616,7 +4621,7 @@ async def _delayed_advance_center_round(room: DuelRoom, round_idx: int) -> None:
 def create_duel_room(req: DuelCreateRequest, user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
     owner_id = require_duel_identity(user)
     clean_stale_duel_rooms()
-    require_adygey_enabled(req.region)
+    require_osm_pilot_enabled(req.region)
     if not RUSSIA_MAP_ENABLED and is_russia_map_target(req.region):
         raise HTTPException(status_code=503, detail=_RUSSIA_UNAVAILABLE_MSG)
     mode = normalize_duel_mode(req.mode)
@@ -5115,7 +5120,7 @@ def proxy_carto_tile(style: str, z: int, x: int, y: int):
 @app.get("/{slug}", response_model=None)
 def get_slug_route(slug: str, request: Request):
     clean = slug.lower().strip()
-    require_adygey_enabled(clean)
+    require_osm_pilot_enabled(clean)
 
     if not RUSSIA_MAP_ENABLED and is_russia_map_target(clean):
         if clean.endswith(".json"):

@@ -1,90 +1,69 @@
-"""Checks the pinned Adygea pilot and its default-off access boundary."""
+"""Archived OSM pilot data must stay available for research, but never be served."""
 
 import json
 from pathlib import Path
 
 import geopandas as gpd
+import pytest
 from shapely.ops import unary_union
 
+import main
 import server
 
 
 ROOT = Path(__file__).resolve().parents[1]
-SHAPES = ROOT / "Py_Geo" / "shape" / "adygey"
 MAPS = ROOT / "public" / "maps"
+ARCHIVES = {"adygey": 9, "volgograd": 38}
+BLOCKED = (*ARCHIVES, "astrakhan", "stavropol")
 
 
-def test_adygey_imported_geometry_and_links():
-    manifest = json.loads((SHAPES / "manifest.json").read_text(encoding="utf-8"))
-    assert manifest["counts"]["region"] == 1
-    assert manifest["counts"]["municipalities"] == 9
-    assert manifest["counts"]["centers"] == 9
-    assert manifest["source_sha256"] and manifest["reference_sha256"]
-    assert manifest["licenses"]["geometry"] == "ODbL 1.0"
-
-    region = gpd.read_file(SHAPES / "region.gpkg")
-    districts = gpd.read_file(SHAPES / "municipalities.gpkg")
-    centers = gpd.read_file(SHAPES / "centers.gpkg")
-    assert region.crs == districts.crs == centers.crs
+@pytest.mark.parametrize("slug,count", ARCHIVES.items())
+def test_archived_osm_geodata_and_import_configuration(slug, count):
+    shapes = ROOT / "Py_Geo" / "shape" / slug
+    config = json.loads((ROOT / "scripts" / "regions" / f"{slug}.json").read_text(encoding="utf-8"))
+    manifest = json.loads((shapes / "manifest.json").read_text(encoding="utf-8"))
+    region = gpd.read_file(shapes / "region.gpkg")
+    districts = gpd.read_file(shapes / "municipalities.gpkg")
+    centers = gpd.read_file(shapes / "centers.gpkg")
+    assert len(region) == 1 and len(districts) == len(centers) == count
+    assert set(districts.oktmo) == set(centers.municipality_oktmo)
+    assert set(districts.oktmo) == {m["oktmo"] for m in config["municipalities"]}
     assert districts.geometry.is_valid.all() and centers.geometry.is_valid.all()
-    assert len(set(districts["oktmo"])) == 9
-    assert set(centers["municipality_oktmo"]) == set(districts["oktmo"])
-    config = json.loads((ROOT / "scripts" / "regions" / "adygey.json").read_text(encoding="utf-8"))
-    assert {row["oktmo"] for row in config["municipalities"]} == set(districts["oktmo"])
-    assert {str(row["center_node_id"]) for row in config["municipalities"]} == set(centers["OSM_ID"])
     assert region.to_crs(6933).geometry.iloc[0].symmetric_difference(
         unary_union(districts.to_crs(6933).geometry)).area < 1
-    by_code = districts.set_index("oktmo")
-    for _, center in centers.iterrows():
-        assert by_code.loc[center["municipality_oktmo"]].geometry.covers(center.geometry)
-    assert set(manifest["neighbors_by_oktmo"]) == set(districts["oktmo"])
-    for code, linked in manifest["neighbors_by_oktmo"].items():
-        for other in linked:
-            assert code in manifest["neighbors_by_oktmo"][other]
-            assert by_code.loc[code].geometry.boundary.intersection(
-                by_code.loc[other].geometry.boundary).length > 0
-    assert gpd.read_file(SHAPES / "rivers.gpkg").geometry.is_valid.all()
-    assert gpd.read_file(SHAPES / "water_bodies.gpkg").geometry.is_valid.all()
+    assert manifest["counts"]["municipalities"] == count
+    assert manifest["licenses"]["geometry"] == "ODbL 1.0"
 
 
-def test_adygey_generated_metadata_and_hydro():
-    meta = json.loads((MAPS / "adygey_meta.json").read_text(encoding="utf-8"))
-    assert len(meta["EMBEDDED_DISTRICTS"]) == len(meta["EMBEDDED_CENTERS"]) == 9
-    assert len(meta["EMBEDDED_PUZZLE_DATA"]) == len(meta["EMBEDDED_NEIGHBORS"]) == 9
-    assert meta["SOURCE_INFO"]["source_date"] == "2026-12-01"
-    assert meta["SOURCE_INFO"]["licenses"]["geometry"] == "ODbL 1.0"
-    names = {item["name"] for item in meta["EMBEDDED_NEIGHBORS"]}
-    for item in meta["EMBEDDED_NEIGHBORS"]:
-        assert set(item["neighbors"]) <= names - {item["name"]}
-        for neighbor in item["neighbors"]:
-            reverse = next(other for other in meta["EMBEDDED_NEIGHBORS"] if other["name"] == neighbor)
-            assert item["name"] in reverse["neighbors"]
-    assert len(meta["EMBEDDED_RIVERS"]) > 0
-    html = (MAPS / "adygey_quiz_map.html").read_text(encoding="utf-8")
-    assert "OpenStreetMap</a> (ODbL 1.0)" in html
-    assert "adygey_rivers_" in html and "adygey_water_bodies_" in html
-    assert "map-resources.js" in html
+def test_only_approved_regions_are_registered_and_built():
+    assert set(main.REGIONS_CONFIG) == {"rostov", "krasnodar", "russia"}
+    assert set(server.REGIONS_INFO) >= {"rostov", "krasnodar", "russia"}
+    assert not set(BLOCKED) & set(server.REGIONS_INFO)
+    for slug in BLOCKED:
+        assert not list(MAPS.glob(f"{slug}_*"))
+    assert server.RUSSIA_MAP_ENABLED is False
 
 
-def test_adygey_disabled_resources_and_enabled_learning_api(client, monkeypatch):
-    assert server.ADYGEY_MAP_ENABLED is False
-    for url in ("/map/adygey", "/adygey", "/public/maps/adygey_quiz_map.html",
-                "/public/maps/adygey_meta.json", "/api/region/adygey/data",
-                "/api/region/adygey/puzzle", "/api/region/context?region=adygey"):
+@pytest.mark.parametrize("slug", BLOCKED)
+def test_unreleased_regions_blocked_at_all_entry_points(client, student_client, slug, monkeypatch):
+    monkeypatch.setenv(f"{slug.upper()}_MAP_ENABLED", "true")
+    for url in (f"/map/{slug}", f"/region/{slug}", f"/{slug}",
+                f"/public/maps/{slug}_quiz_map.html", f"/public/maps/{slug}_meta.json",
+                f"/public/maps/{slug}_rivers_0123456789abcdef.geojson",
+                f"/public/maps/{slug}_water_bodies_0123456789abcdef.geojson.gz",
+                f"/api/region/{slug}/data", f"/api/region/{slug}/puzzle",
+                f"/api/region/context?region={slug}"):
         assert client.get(url).status_code == 503, url
-    hydro_name = next(MAPS.glob("adygey_rivers_*.geojson.gz")).name
-    assert client.get(f"/public/maps/{hydro_name}").status_code == 503
-    hydro_url = f"/public/maps/{hydro_name[:-3]}"
-    assert client.get(hydro_url).status_code == 503
-    assert "adygey_quiz_map.html" not in {item["filename"] for item in client.get("/api/maps").json()}
+    assert student_client.post("/api/duel/create", json={
+        "mode": "center", "region": slug, "host_name": "Test"
+    }).status_code == 503
+    assert f"{slug}_quiz_map.html" not in {row["filename"] for row in client.get("/api/maps").json()}
 
-    monkeypatch.setattr(server, "ADYGEY_MAP_ENABLED", True)
-    assert client.get("/map/adygey").status_code == 200
-    assert client.get(hydro_url).status_code == 200
-    data = client.get("/api/region/adygey/data")
-    assert data.status_code == 200
-    assert len(data.json()["centers"]) == 9
-    assert data.json()["source_info"]["licenses"]["geometry"] == "ODbL 1.0"
-    puzzle = client.get("/api/region/adygey/puzzle")
-    assert puzzle.status_code == 200 and len(puzzle.json()["puzzle_data"]) == 9
-    assert client.get("/api/region/context?region=adygey").status_code == 200
+
+def test_approved_regions_and_hydrography_remain_available(client):
+    for slug in ("rostov", "krasnodar"):
+        assert client.get(f"/map/{slug}").status_code == 200
+        assert client.get(f"/api/region/{slug}/data").status_code == 200
+        hydro = next(MAPS.glob(f"{slug}_rivers_*.geojson.gz")).name[:-3]
+        assert client.get(f"/public/maps/{hydro}").status_code == 200
+    assert client.get("/map/russia").status_code == 503

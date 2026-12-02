@@ -224,15 +224,6 @@ class DeferredGeoJsonLoader(MacroElement):
         self.label = label
 
 
-class OsmDataAttribution(MacroElement):
-    _template = Template("""
-        {% macro script(this, kwargs) %}
-        {{ this._parent.get_name() }}.attributionControl.addAttribution(
-            'Данные: <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> (ODbL 1.0)');
-        {% endmacro %}
-    """)
-
-
 def write_versioned_geojson(gdf, region_slug, layer_name):
     """Store the same full geometry Folium would embed, keyed by its content."""
     data = json.dumps(gdf.__geo_interface__, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
@@ -273,20 +264,6 @@ REGIONS_CONFIG = {
             'district_centers': 'City-3857.shp',
             'rivers': 'water-line.shp',
             'water_bodies': 'water-polygon.shp'
-        }
-    },
-    'adygey': {
-        'path': os.path.join(BASE_DIR, 'Py_Geo', 'shape', 'adygey'),
-        'title': 'Республика Адыгея',
-        'center': [44.49, 40.0],
-        'zoom': 9,
-        'output': os.path.join(MAPS_DIR, 'adygey_quiz_map.html'),
-        'is_rf': False,
-        'files': {
-            'districts': 'municipalities.gpkg',
-            'district_centers': 'centers.gpkg',
-            'rivers': 'rivers.gpkg',
-            'water_bodies': 'water_bodies.gpkg'
         }
     },
     'russia': {
@@ -671,15 +648,8 @@ class InteractiveAtlas:
             style="background: white; border: 1px solid #CBD5E1; padding: 4px 8px; font-weight: 700; font-size: 12px; border-radius: 6px; box-shadow: 0 2px 8px rgba(0,0,0,0.12);"
         )
 
-        visual_gdf = gdf
-        if self.slug == 'adygey':
-            # Simplify the shared municipal coverage together; exact GPKG stays in self.districts_gdf.
-            import shapely
-            if hasattr(shapely, 'coverage_simplify'):
-                visual_gdf = gdf.copy()
-                visual_gdf.geometry = shapely.coverage_simplify(gdf.geometry.to_numpy(), tolerance=0.0002)
         folium.GeoJson(
-            visual_gdf,
+            gdf,
             name=LAYER_NAMES['districts'],
             style_function=lambda x: STYLES['districts'],
             tooltip=tooltip,
@@ -722,7 +692,7 @@ class InteractiveAtlas:
             style_function=lambda x: STYLES['water_bodies'],
             tooltip=tooltip,
             interactive=True,
-            show=self.slug in {'rostov', 'krasnodar', 'adygey'}
+            show=self.slug in {'rostov', 'krasnodar'}
         ).add_to(self.map)
         DeferredGeoJsonLoader(layer, layer_url, LAYER_NAMES['water_bodies']).add_to(self.map)
         return gdf
@@ -790,7 +760,7 @@ class InteractiveAtlas:
             style_function=lambda x: STYLES['rivers'],
             tooltip=tooltip,
             interactive=True,
-            show=self.slug in {'rostov', 'krasnodar', 'adygey'}
+            show=self.slug in {'rostov', 'krasnodar'}
         ).add_to(self.map)
         DeferredGeoJsonLoader(layer, layer_url, LAYER_NAMES['rivers']).add_to(self.map)
 
@@ -821,15 +791,6 @@ class InteractiveAtlas:
                 raise ValueError('Duplicate Krasnodar center point')
             gdf = gdf.loc[selected].copy()
             gdf['municipality_oktmo'] = list(CENTERS_BY_LEGACY_OKTMO)
-        elif self.slug == 'adygey':
-            if self.districts_gdf is None or 'oktmo' not in self.districts_gdf:
-                raise ValueError('Adygea municipality boundaries must be loaded before centers')
-            if 'municipality_oktmo' not in gdf:
-                raise ValueError('Adygea centers require verified municipality_oktmo')
-            codes = self.districts_gdf['oktmo'].astype(str)
-            center_codes = gdf['municipality_oktmo'].astype(str)
-            if len(codes) != 9 or len(gdf) != 9 or set(codes) != set(center_codes) or center_codes.duplicated().any():
-                raise ValueError('Adygea must have exactly one linked center per municipality')
         
         # Фильтр региональных столиц
         if 'CAPITAL' in gdf.columns:
@@ -914,7 +875,7 @@ class InteractiveAtlas:
         sindex = gdf_search.sindex if (hasattr(gdf_search, 'sindex') and gdf_search.sindex is not None) else None
 
         for pos, (idx, current_geom, current_name) in enumerate(valid_rows):
-            buffered_geom = current_geom if self.slug == 'adygey' else current_geom.buffer(0.005)
+            buffered_geom = current_geom.buffer(0.005)
             neighbor_names = []
 
             c_positions = None
@@ -928,19 +889,15 @@ class InteractiveAtlas:
                 for c_pos in c_positions:
                     if c_pos < len(valid_rows):
                         _, other_geom, other_name = valid_rows[c_pos]
-                        adjacent = (current_geom.boundary.intersection(other_geom.boundary).length > 0
-                                    if self.slug == 'adygey' else other_geom.intersects(buffered_geom))
-                        if other_name != current_name and other_name.strip() and adjacent:
+                        if other_name != current_name and other_name.strip() and other_geom.intersects(buffered_geom):
                             neighbor_names.append(other_name)
             else:
                 intersecting_rows = valid_gdf[valid_gdf.geometry.intersects(buffered_geom)]
-                neighbor_names = [str(row['display_name']) for _, row in intersecting_rows.iterrows()
-                                  if str(row['display_name']) != current_name and str(row['display_name']).strip()
-                                  and (self.slug != 'adygey' or current_geom.boundary.intersection(row.geometry.boundary).length > 0)]
+                neighbor_names = [str(n) for n in intersecting_rows['display_name'].tolist() if str(n) != current_name and str(n).strip()]
 
             center_name = "Административный центр"
             if centers_wgs is not None and not centers_wgs.empty:
-                if self.slug in ('krasnodar', 'adygey'):
+                if self.slug == 'krasnodar':
                     code = str(valid_gdf.loc[idx, 'oktmo'])
                     matched_c = centers_wgs[centers_wgs['municipality_oktmo'] == code]
                 else:
@@ -1033,7 +990,7 @@ class InteractiveAtlas:
                     "lat": lat,
                     "lon": lon,
                     **({"municipality_oktmo": row['municipality_oktmo']}
-                       if self.slug in ('krasnodar', 'adygey') else {})
+                       if self.slug == 'krasnodar' else {})
                 })
 
         if self.districts_gdf is not None and not self.districts_gdf.empty:
@@ -1074,7 +1031,7 @@ class InteractiveAtlas:
             sindex = gdf_district_search.sindex if (hasattr(gdf_district_search, 'sindex') and gdf_district_search.sindex is not None) else None
 
             for pos, (idx, geom, d_name) in enumerate(district_list):
-                b_geom = geom if self.slug == 'adygey' else geom.buffer(0.006)
+                b_geom = geom.buffer(0.006)
                 n_ids = []
                 n_names = []
 
@@ -1089,16 +1046,12 @@ class InteractiveAtlas:
                     for c_pos in c_positions:
                         if c_pos < len(district_list):
                             other_idx, other_geom, other_name = district_list[c_pos]
-                            adjacent = (geom.boundary.intersection(other_geom.boundary).length > 0
-                                        if self.slug == 'adygey' else other_geom.intersects(b_geom))
-                            if other_idx != idx and adjacent:
+                            if other_idx != idx and other_geom.intersects(b_geom):
                                 n_ids.append(f"dist_{other_idx}")
                                 n_names.append(other_name)
                 else:
                     for other_idx, other_geom, other_name in district_list:
-                        adjacent = (geom.boundary.intersection(other_geom.boundary).length > 0
-                                    if self.slug == 'adygey' else other_geom.intersects(b_geom))
-                        if other_idx != idx and adjacent:
+                        if other_idx != idx and other_geom.intersects(b_geom):
                             n_ids.append(f"dist_{other_idx}")
                             n_names.append(other_name)
 
@@ -1119,7 +1072,7 @@ class InteractiveAtlas:
                 d_name = str(row.get('NL_NAME_2') or row.get('display_name') or row.get('NAME_2') or row.get('NAME_RU') or row.get('NAME') or f"Район {idx}")
 
                 try:
-                    simp_geom = geom if self.slug == 'adygey' else geom.simplify(0.002, preserve_topology=True)
+                    simp_geom = geom.simplify(0.002, preserve_topology=True)
                     if simp_geom is None or simp_geom.is_empty:
                         simp_geom = geom
                 except Exception:
@@ -1158,16 +1111,6 @@ class InteractiveAtlas:
             "EMBEDDED_PUZZLE_DATA": puzzle_districts,
             "REGION_OUTLINE_GEOJSON": region_outline_geojson
         }
-        if self.slug == 'adygey':
-            manifest_path = os.path.join(self.cfg['path'], 'manifest.json')
-            with open(manifest_path, encoding='utf-8') as source:
-                manifest = json.load(source)
-            self.region_metadata['SOURCE_INFO'] = {
-                key: manifest[key] for key in (
-                    'source_date', 'source_url', 'source_sha256', 'relation_osm_base',
-                    'reference_url', 'reference_year', 'licenses', 'transformations'
-                )
-            }
 
         map_basename = os.path.basename(self.output_filename)
         server_ctx = {
@@ -1813,8 +1756,6 @@ window.serverMapZoom = {self.zoom};
         self.add_quiz_controls()
         self.add_legend()
         self.add_fullscreen()
-        if self.slug == 'adygey':
-            OsmDataAttribution().add_to(self.map)
         self.map.save(filename)
         print(f"Карта успешно создана: {filename}")
 

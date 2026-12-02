@@ -162,7 +162,7 @@ def test_analytics_page_catalog_and_cleanup_integrity(anon_client):
     maps_dir = BASE_DIR / "public" / "maps"
     remaining = {p.name for p in maps_dir.iterdir() if p.is_file()}
     deferred = set()
-    for region in ("rostov", "krasnodar", "russia", "adygey"):
+    for region in ("rostov", "krasnodar", "russia"):
         html = (maps_dir / f"{region}_quiz_map.html").read_text(encoding="utf-8")
         names = re.findall(r'"/public/maps/([^"/]+\.geojson)"', html)
         assert len(names) == 2
@@ -179,8 +179,6 @@ def test_analytics_page_catalog_and_cleanup_integrity(anon_client):
         "krasnodar_quiz_map.html",
         "russia_meta.json",
         "russia_quiz_map.html",
-        "adygey_meta.json",
-        "adygey_quiz_map.html",
         "land_cover_summary.json",
         "worldcover_tiles.mbtiles",
         "worldcover_boundaries.json.gz",

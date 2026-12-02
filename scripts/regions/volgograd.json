@@ -1,0 +1,334 @@
+{
+  "region": "volgograd",
+  "title": "Волгоградская область",
+  "region_osm_id": 77665,
+  "source_date": "2026-12-01",
+  "source_url": "https://download.openstreetmap.fr/extracts/russia/southern_federal_district/volgograd_oblast-latest.osm.pbf",
+  "source_sha256": "c2ebf261542d6e9a3b26da3b8eb860bff0279f97bf1be24e1a335ff93d3b2a97",
+  "relation_snapshot": "scripts/regions/snapshots/volgograd-relations.json",
+  "relation_source_url": "https://api.openstreetmap.org/api/0.6/relation/{id}",
+  "relation_sha256": "9143263bca987e4da078b05a08a5b593dea778596c90ffd1e337ea0d98a3eaae",
+  "reference_url": "https://storage.yandexcloud.net/tochno-st-catalog/Rosstat/data_bdmo_118_v20260928/indicators/section41/data_Y48112013_112_v20260928.zip",
+  "reference_sha256": "e0bd56aee0f8b8bbfc3332d34617cb828a467af9e5cd0e6d027845b08676e8e8",
+  "reference_region": "Волгоградская область",
+  "reference_year": "2024",
+  "reference_aggregate_codes": [],
+  "reference_recode": {
+    "18720000": {
+      "current_oktmo": "18520000",
+      "source_url": "https://mihadm.com/news/17870",
+      "effective_date": "2025-03-01"
+    }
+  },
+  "reference_license": "CC BY 4.0",
+  "osm_license": "ODbL 1.0",
+  "official_municipalities_url": "https://34.rosstat.gov.ru/list_of_municipalities",
+  "municipalities": [
+    {
+      "osm_id": 1104547,
+      "oktmo": "18602000",
+      "name": "Алексеевский район",
+      "reference_name": "Алексеевский муниципальный район",
+      "center_node_id": 847924393,
+      "center_name": "Алексеевская"
+    },
+    {
+      "osm_id": 1107968,
+      "oktmo": "18604000",
+      "name": "Быковский район",
+      "reference_name": "Быковский муниципальный район",
+      "center_node_id": 845688705,
+      "center_name": "Быково"
+    },
+    {
+      "osm_id": 1107378,
+      "oktmo": "18605000",
+      "name": "Городищенский район",
+      "reference_name": "Городищенский муниципальный район",
+      "center_node_id": 847640358,
+      "center_name": "Городище"
+    },
+    {
+      "osm_id": 1106196,
+      "oktmo": "18606000",
+      "name": "Даниловский район",
+      "reference_name": "Даниловский муниципальный район",
+      "center_node_id": 4808702171,
+      "center_name": "Даниловка"
+    },
+    {
+      "osm_id": 1107379,
+      "oktmo": "18608000",
+      "name": "Дубовский район",
+      "reference_name": "Дубовский муниципальный район",
+      "center_node_id": 356772437,
+      "center_name": "Дубовка"
+    },
+    {
+      "osm_id": 1084791,
+      "oktmo": "18610000",
+      "name": "Еланский район",
+      "reference_name": "Еланский муниципальный район",
+      "center_node_id": 336140859,
+      "center_name": "Елань"
+    },
+    {
+      "osm_id": 1085908,
+      "oktmo": "18612000",
+      "name": "Жирновский район",
+      "reference_name": "Жирновский муниципальный район",
+      "center_node_id": 336140855,
+      "center_name": "Жирновск"
+    },
+    {
+      "osm_id": 1106840,
+      "oktmo": "18614000",
+      "name": "Иловлинский район",
+      "reference_name": "Иловлинский муниципальный район",
+      "center_node_id": 356772481,
+      "center_name": "Иловля"
+    },
+    {
+      "osm_id": 1106825,
+      "oktmo": "18616000",
+      "name": "Калачёвский район",
+      "reference_name": "Калачевский муниципальный район",
+      "center_node_id": 286982957,
+      "center_name": "Калач-на-Дону"
+    },
+    {
+      "osm_id": 1086558,
+      "oktmo": "18618000",
+      "name": "Камышинский район",
+      "reference_name": "Камышинский муниципальный район",
+      "center_node_id": 191882252,
+      "center_name": "Камышин",
+      "center_outside_boundary_source_url": "https://www.openstreetmap.org/relation/1086558"
+    },
+    {
+      "osm_id": 1084792,
+      "oktmo": "18620000",
+      "name": "Киквидзенский район",
+      "reference_name": "Киквидзенский муниципальный район",
+      "center_node_id": 336140943,
+      "center_name": "Преображенская"
+    },
+    {
+      "osm_id": 1103655,
+      "oktmo": "18622000",
+      "name": "Клетский район",
+      "reference_name": "Клетский муниципальный район",
+      "center_node_id": 356772483,
+      "center_name": "Клетская"
+    },
+    {
+      "osm_id": 1101524,
+      "oktmo": "18624000",
+      "name": "Котельниковский район",
+      "reference_name": "Котельниковский муниципальный район",
+      "center_node_id": 356772765,
+      "center_name": "Котельниково"
+    },
+    {
+      "osm_id": 1106197,
+      "oktmo": "18626000",
+      "name": "Котовский район",
+      "reference_name": "Котовский муниципальный район",
+      "center_node_id": 336140881,
+      "center_name": "Котово"
+    },
+    {
+      "osm_id": 1103656,
+      "oktmo": "18646000",
+      "name": "Кумылженский район",
+      "reference_name": "Кумылженский муниципальный район",
+      "center_node_id": 356772353,
+      "center_name": "Кумылженская"
+    },
+    {
+      "osm_id": 1099978,
+      "oktmo": "18630000",
+      "name": "Ленинский район",
+      "reference_name": "Ленинский муниципальный район",
+      "center_node_id": 1010179630,
+      "center_name": "Ленинск"
+    },
+    {
+      "osm_id": 1104554,
+      "oktmo": "18634000",
+      "name": "Нехаевский район",
+      "reference_name": "Нехаевский муниципальный район",
+      "center_node_id": 336140924,
+      "center_name": "Нехаевская"
+    },
+    {
+      "osm_id": 1107967,
+      "oktmo": "18636000",
+      "name": "Николаевский район",
+      "reference_name": "Николаевский муниципальный район",
+      "center_node_id": 4474489494,
+      "center_name": "Николаевск"
+    },
+    {
+      "osm_id": 1105470,
+      "oktmo": "18638000",
+      "name": "Новоаннинский район",
+      "reference_name": "Новоаннинский муниципальный район",
+      "center_node_id": 336141025,
+      "center_name": "Новоаннинский"
+    },
+    {
+      "osm_id": 1083662,
+      "oktmo": "18640000",
+      "name": "Новониколаевский район",
+      "reference_name": "Новониколаевский муниципальный район",
+      "center_node_id": 336140852,
+      "center_name": "Новониколаевский"
+    },
+    {
+      "osm_id": 1101525,
+      "oktmo": "18642000",
+      "name": "Октябрьский район",
+      "reference_name": "Октябрьский муниципальный район",
+      "center_node_id": 356772829,
+      "center_name": "Октябрьский"
+    },
+    {
+      "osm_id": 1107382,
+      "oktmo": "18643000",
+      "name": "Ольховский район",
+      "reference_name": "Ольховский муниципальный район",
+      "center_node_id": 356772362,
+      "center_name": "Ольховка"
+    },
+    {
+      "osm_id": 1086559,
+      "oktmo": "18645000",
+      "name": "Палласовский район",
+      "reference_name": "Палласовский муниципальный район",
+      "center_node_id": 6000481500,
+      "center_name": "Палласовка"
+    },
+    {
+      "osm_id": 1085907,
+      "oktmo": "18647000",
+      "name": "Руднянский район",
+      "reference_name": "Руднянский муниципальный район",
+      "center_node_id": 336140930,
+      "center_name": "Рудня"
+    },
+    {
+      "osm_id": 1099980,
+      "oktmo": "18649000",
+      "name": "Светлоярский район",
+      "reference_name": "Светлоярский муниципальный район",
+      "center_node_id": 356772725,
+      "center_name": "Светлый Яр"
+    },
+    {
+      "osm_id": 1103654,
+      "oktmo": "18650000",
+      "name": "Серафимовичский район",
+      "reference_name": "Серафимовичский муниципальный район",
+      "center_node_id": 356772279,
+      "center_name": "Серафимович"
+    },
+    {
+      "osm_id": 1108343,
+      "oktmo": "18651000",
+      "name": "Среднеахтубинский район",
+      "reference_name": "Среднеахтубинский муниципальный район",
+      "center_node_id": 356772585,
+      "center_name": "Средняя Ахтуба"
+    },
+    {
+      "osm_id": 1086557,
+      "oktmo": "18652000",
+      "name": "Старополтавский район",
+      "reference_name": "Старополтавский муниципальный район",
+      "center_node_id": 344967984,
+      "center_name": "Старая Полтавка"
+    },
+    {
+      "osm_id": 1103657,
+      "oktmo": "18653000",
+      "name": "Суровикинский район",
+      "reference_name": "Суровикинский муниципальный район",
+      "center_node_id": 356772595,
+      "center_name": "Суровикино"
+    },
+    {
+      "osm_id": 1077466,
+      "oktmo": "18654000",
+      "name": "Урюпинский район",
+      "reference_name": "Урюпинский муниципальный район",
+      "center_node_id": 90471328,
+      "center_name": "Урюпинск",
+      "center_outside_boundary_source_url": "https://www.openstreetmap.org/relation/1077466"
+    },
+    {
+      "osm_id": 1106384,
+      "oktmo": "18656000",
+      "name": "Фроловский район",
+      "reference_name": "Фроловский муниципальный район",
+      "center_node_id": 851387881,
+      "center_name": "Пригородный"
+    },
+    {
+      "osm_id": 1101549,
+      "oktmo": "18658000",
+      "name": "Чернышковский район",
+      "reference_name": "Чернышковский муниципальный район",
+      "center_node_id": 356772708,
+      "center_name": "Чернышковский"
+    },
+    {
+      "osm_id": 1099982,
+      "oktmo": "18701000",
+      "name": "городской округ Волгоград",
+      "reference_name": "город-герой Волгоград",
+      "center_node_id": 27504363,
+      "center_name": "Волгоград"
+    },
+    {
+      "osm_id": 1108299,
+      "oktmo": "18710000",
+      "name": "городской округ Волжский",
+      "reference_name": "город Волжский",
+      "center_node_id": 191752285,
+      "center_name": "Волжский"
+    },
+    {
+      "osm_id": 1108341,
+      "oktmo": "18715000",
+      "name": "городской округ Камышин",
+      "reference_name": "город Камышин",
+      "center_node_id": 191882252,
+      "center_name": "Камышин"
+    },
+    {
+      "osm_id": 1112274,
+      "oktmo": "18725000",
+      "name": "городской округ Урюпинск",
+      "reference_name": "город Урюпинск",
+      "center_node_id": 90471328,
+      "center_name": "Урюпинск"
+    },
+    {
+      "osm_id": 1112275,
+      "oktmo": "18728000",
+      "name": "городской округ Фролово",
+      "reference_name": "город Фролово",
+      "center_node_id": 1676020170,
+      "center_name": "Фролово"
+    },
+    {
+      "osm_id": 1105513,
+      "oktmo": "18520000",
+      "name": "муниципальный округ Михайловка",
+      "reference_name": "Город Михайловка",
+      "center_node_id": 356772181,
+      "center_name": "Михайловка"
+    }
+  ]
+}

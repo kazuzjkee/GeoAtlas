@@ -67,6 +67,11 @@ def verify_reference(config: dict, archive: Path) -> None:
                 code = str(row.get("oktmo") or "")[:8]
                 if code in config.get("reference_aggregate_codes", []):
                     continue
+                recode = config.get("reference_recode", {}).get(code)
+                if recode:
+                    if not recode.get("source_url") or not recode.get("effective_date"):
+                        raise ValueError(f"Unverified reference recode {code}")
+                    code = recode["current_oktmo"]
                 if code in observed:
                     raise ValueError(f"Duplicate reference OKTMO {code}")
                 observed[code] = row.get("municipality") or ""
@@ -138,7 +143,7 @@ def load_layers(config: dict, pbf: Path, relation_path: Path) -> dict[str, gpd.G
         if point["name"] != municipality["center_name"] or not point.geometry.is_valid:
             raise ValueError(f"Center name or geometry differs for {relation_id}")
         if not selected.loc[relation_id].geometry.covers(point.geometry):
-            if not municipality.get("center_outside_boundary_verified"):
+            if not municipality.get("center_outside_boundary_source_url"):
                 raise ValueError(f"Unverified center outside municipality {relation_id}")
         centers.append({"NAME": point["name"], "NAME_RU": point["name"],
                         "OFFICIAL_S": "административный центр", "OSM_ID": node_id,
@@ -196,6 +201,8 @@ def write_layers(config: dict, layers: dict, output: Path, inputs: dict[str, Pat
         "reference_url": config["reference_url"],
         "reference_sha256": sha256(inputs["reference"]),
         "reference_year": config["reference_year"],
+        "reference_recode": config.get("reference_recode", {}),
+        "relation_source_url": config.get("relation_source_url", overpass_url(config)),
         "official_municipalities_url": config["official_municipalities_url"],
         "licenses": {"geometry": config["osm_license"], "reference": config["reference_license"]},
         "transformations": [
@@ -227,7 +234,9 @@ def main() -> None:
     cache = args.cache_dir or Path(tempfile.gettempdir()) / "geoatlas-region-cache" / config["region"]
     pbf = materialize(args.pbf, config["source_url"], config["source_sha256"], cache,
                       f"{config['region']}.osm.pbf")
-    relations = materialize(args.relations_json, overpass_url(config), config["relation_sha256"],
+    snapshot = config.get("relation_snapshot")
+    relation_path = args.relations_json or (ROOT / snapshot if snapshot else None)
+    relations = materialize(relation_path, overpass_url(config), config["relation_sha256"],
                             cache, f"{config['region']}-relations.json")
     reference = materialize(args.reference_zip, config["reference_url"], config["reference_sha256"],
                             cache, f"{config['region']}-reference.zip")
