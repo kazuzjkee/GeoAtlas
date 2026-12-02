@@ -156,6 +156,14 @@ def test_etl_fixture_slice_filtering_nulls_and_duplicate_guard():
         "agriculture_output": _make_csv_zip(_build_rows("Тысяча рублей", with_kategor=True), agri_fields),
         "housing_commissioned": _make_csv_zip(_build_rows("Квадратный метр общей площади"), base_fields),
     }
+    for key, unit, filters in (
+        ("migration_growth", "Человек", {"migr": "Миграция — всего", "grup_2": "Всего", "vozr": "Всего"}),
+        ("average_wage", "Рубль", {"indicator_period": "Январь-декабрь"}),
+        ("preschool_places", "Единица", {"tipushr": "Всего"}),
+        ("preschool_pupils", "Человек", {"tipushr": "Всего", "vozr": "Всего"}),
+    ):
+        rows = [{**row, **filters} for row in _build_rows(unit)]
+        overrides[key] = _make_csv_zip(rows, base_fields + list(filters))
 
     res = etl.build_passports(shp_path=SHP_PATH, zip_overrides=overrides)
     first_ok = valid_oktmos[0]

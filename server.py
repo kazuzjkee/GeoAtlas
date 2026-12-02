@@ -1356,6 +1356,61 @@ def api_analytics_geometry(request: Request, region: str = "rostov") -> Response
     return Response(content=body, media_type="application/json", headers=headers)
 
 
+@app.get("/api/passports/{region}/{oktmo}/profile")
+def api_passport_profile(region: str, oktmo: str) -> Dict[str, Any]:
+    """Small, municipality-scoped geography and indicator contract for passports."""
+    bundle = _load_analytics_region_bundle(region)
+    if not re.fullmatch(r"\d{8}", oktmo) or oktmo not in bundle["territories"]:
+        raise HTTPException(status_code=404, detail="Муниципалитет не найден")
+    territory = bundle["territories"][oktmo]
+    feature = next((f for f in bundle["features"] if f["oktmo"] == oktmo and not f["geometry_error"]), None)
+    by_name = {_norm_territory_name(f["name"]): f for f in bundle["features"] if f["oktmo"] and not f["geometry_error"]}
+    meta_path = os.path.join(BASE_DIR, "public", "maps", f"{bundle['region']}_meta.json")
+    with open(meta_path, encoding="utf-8") as source:
+        map_meta = json.load(source)
+    neighbor_entry = next((n for n in map_meta.get("EMBEDDED_NEIGHBORS", [])
+                           if _norm_territory_name(n.get("name", "")) == _norm_territory_name(territory["name"])), {})
+    neighbors = []
+    for name in neighbor_entry.get("neighbors", []):
+        candidate = by_name.get(_norm_territory_name(name))
+        if candidate and candidate["oktmo"] != oktmo and candidate["oktmo"] not in {n["oktmo"] for n in neighbors}:
+            neighbors.append({"oktmo": candidate["oktmo"], "name": bundle["territories"][candidate["oktmo"]]["name"],
+                              "geojson": candidate["geojson"]})
+    centers = map_meta.get("EMBEDDED_CENTERS", [])
+    center = next((c for c in centers if str(c.get("municipality_oktmo", "")) == oktmo
+                   or str(c.get("municipality_oktmo", "")) == territory.get("legacy_oktmo")), None)
+    if center is None and feature and feature.get("center") and feature["center"] != "Административный центр":
+        center_name = _norm_territory_name(re.sub(r"\s*\([^)]*\)", "", feature["center"]))
+        matches = [c for c in centers if _norm_territory_name(c.get("name", "")) == center_name]
+        if len(matches) == 1:
+            center = matches[0]
+    land_path = os.path.join(BASE_DIR, "public", "maps", "land_cover_summary.json")
+    with open(land_path, encoding="utf-8") as source:
+        land = json.load(source)
+    land_territory = ((land.get("regions") or {}).get(bundle["region"]) or {}).get("territories", {}).get(oktmo)
+    indicators = []
+    for key, value in (territory.get("indicators") or {}).items():
+        metadata = (bundle["metadata"].get("indicators") or {}).get(key, {})
+        indicators.append({"region": bundle["region"], "oktmo": oktmo, "indicator_id": key,
+                           "name": metadata.get("name"), "value": value.get("latest_value"),
+                           "year": value.get("latest_year"), "unit": metadata.get("unit"),
+                           "source": metadata.get("source_url") or bundle["metadata"].get("catalog_url"),
+                           "status": "available" if value.get("latest_value") is not None else "nodata",
+                           "comparison_method": "same_year_municipal_mean" if key in ("average_wage", "investments_per_capita") else "not_applicable"})
+    hydro_urls = {}
+    for kind in ("rivers", "water_bodies"):
+        prefix = f"{bundle['region']}_{kind}_"
+        resource = next((name for name in sorted(os.listdir(MAPS_DIR))
+                         if name.startswith(prefix) and name.endswith(".geojson.gz")), None)
+        if resource:
+            hydro_urls[kind] = f"/public/maps/{resource[:-3]}"
+    return {"region": bundle["region"], "oktmo": oktmo, "territory": territory,
+            "metadata": bundle["metadata"], "feature": feature, "neighbors": neighbors,
+            "center": {"name": center.get("name"), "lat": center.get("lat"), "lon": center.get("lon")} if center else None,
+            "land_cover": land_territory, "land_cover_metadata": land.get("metadata", {}),
+            "indicators": indicators, "hydro_urls": hydro_urls}
+
+
 @app.get("/api/analytics/historical")
 def api_analytics_historical(region: str = "rostov", include_geometry: bool = True) -> Dict[str, Any]:
     bundle = _load_analytics_region_bundle(region)

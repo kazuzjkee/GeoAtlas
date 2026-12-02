@@ -9224,6 +9224,10 @@ window._rostovPassportsCache = null;
 window._passportCharts = [];
 window._passportState = { regionKey: '', oktmo: '', center: '', tab: 'overview' };
 window._passportEscBound = false;
+window._passportProfileCache = {};
+window._passportProfileRequest = null;
+window._passportMiniMap = null;
+window._passportRequestSeq = 0;
 
 function getPassportRegionConfig(oktmo8) {
     const clean = normalizeOktmo8(oktmo8);
@@ -9281,16 +9285,22 @@ function ensurePassportModalDom() {
         <div class="passport-dialog">
             <div class="passport-header">
                 <div>
+                    <div class="passport-eyebrow">GEOATLAS / МУНИЦИПАЛЬНЫЙ ПРОФИЛЬ</div>
                     <h2 id="passport-modal-title" class="passport-title">Географический паспорт территории</h2>
                     <div id="passport-modal-subtitle" class="passport-subtitle"></div>
                 </div>
-                <button type="button" id="passport-close-btn" class="passport-close-btn" aria-label="Закрыть паспорт">&times;</button>
+                <div class="passport-header-actions">
+                    <button type="button" id="passport-pdf-btn" class="passport-action-btn">Скачать PDF</button>
+                    <button type="button" id="passport-close-btn" class="passport-close-btn" aria-label="Закрыть паспорт">&times;</button>
+                </div>
             </div>
             <div id="passport-tabs-bar" class="passport-tabs" role="tablist">
                 <button type="button" class="passport-tab-btn active" data-tab="overview" role="tab" aria-selected="true">Обзор</button>
                 <button type="button" class="passport-tab-btn" data-tab="demography" role="tab" aria-selected="false">Демография</button>
                 <button type="button" class="passport-tab-btn" data-tab="economy" role="tab" aria-selected="false">Экономика</button>
                 <button type="button" class="passport-tab-btn" data-tab="infrastructure" role="tab" aria-selected="false">Инфраструктура</button>
+                <button type="button" class="passport-tab-btn" data-tab="nature" role="tab" aria-selected="false">Территория и природа</button>
+                <button type="button" class="passport-tab-btn" data-tab="sources" role="tab" aria-selected="false">Источники и методика</button>
             </div>
             <div id="passport-modal-body" class="passport-body"></div>
             <div id="passport-modal-footer" class="passport-footer"></div>
@@ -9300,9 +9310,20 @@ function ensurePassportModalDom() {
 
     overlay.addEventListener('click', (e) => {
         if (e.target === overlay) closeTerritoryPassport();
+        if (e.target.closest('[data-passport-sources]')) {
+            window._passportState.tab = 'sources';
+            renderActivePassportView();
+        }
     });
     const closeBtn = document.getElementById('passport-close-btn');
     if (closeBtn) closeBtn.addEventListener('click', closeTerritoryPassport);
+    document.getElementById('passport-pdf-btn').addEventListener('click', exportTerritoryPassportPdf);
+    overlay.querySelector('#passport-modal-body').addEventListener('click', (event) => {
+        const neighbor = event.target.closest('.passport-neighbor');
+        if (neighbor) openTerritoryPassport(neighbor.dataset.oktmo, '');
+        const hydro = event.target.closest('#passport-hydro-btn');
+        if (hydro) loadPassportHydrography(hydro);
+    });
 
     const tabsBar = document.getElementById('passport-tabs-bar');
     if (tabsBar) {
@@ -9333,8 +9354,17 @@ function ensurePassportModalDom() {
 
 function closeTerritoryPassport() {
     destroyPassportCharts();
+    if (window._passportProfileRequest) window._passportProfileRequest.abort();
+    disposePassportMiniMap();
     const overlay = document.getElementById('territory-passport-modal');
     if (overlay) overlay.classList.remove('open');
+}
+
+function disposePassportMiniMap() {
+    const map = window._passportMiniMap;
+    window._passportMiniMap = null;
+    if (!map) return;
+    try { map.remove(); } catch (_) { map.off(); }
 }
 
 function formatPassportVal(val, unit, signed = false) {
@@ -9428,8 +9458,154 @@ function renderPassportLineChart(canvasId, labels, datasets, unitLabel, beginAtZ
     window._passportCharts.push(ch);
 }
 
+function passportComparison(data, territory, key) {
+    const indicator = territory.indicators && territory.indicators[key];
+    if (!indicator || indicator.latest_year == null || indicator.latest_value == null) return null;
+    const year = String(indicator.latest_year);
+    const values = Object.values(data.territories || {}).map((item) => {
+        const series = item.indicators && item.indicators[key] && item.indicators[key].series;
+        return series && series[year] != null ? Number(series[year]) : null;
+    }).filter((value) => value != null && Number.isFinite(value));
+    if (values.length < 2) return null;
+    const mean = values.reduce((sum, value) => sum + value, 0) / values.length;
+    const value = Number(indicator.latest_value);
+    return { year, mean, value, difference: value - mean,
+        relative: mean !== 0 ? (value - mean) / Math.abs(mean) * 100 : null,
+        rank: 1 + values.filter((other) => other > value).length,
+        covered: values.length, total: Object.keys(data.territories || {}).length };
+}
+
+function passportComparisonHtml(title, data, territory, key, unit) {
+    const comparison = passportComparison(data, territory, key);
+    if (!comparison) return '';
+    const pct = comparison.relative == null ? 'не определяется' : formatPassportVal(comparison.relative, '%', true);
+    return `<div class="passport-comparison">
+        <div><strong>${escapeHtml(title)}</strong><small>${comparison.year} г. · ${comparison.covered} из ${comparison.total} МО</small></div>
+        <div class="passport-comparison-values"><span>${escapeHtml(formatPassportVal(comparison.value, unit))}</span><span>Среднее по МО: ${escapeHtml(formatPassportVal(comparison.mean, unit))}</span></div>
+        <div class="passport-comparison-track"><span style="width:${Math.max(3, Math.min(100, comparison.mean > 0 ? comparison.value / (comparison.mean * 2) * 100 : 50))}%"></span></div>
+        <small>Отклонение: ${escapeHtml(formatPassportVal(comparison.difference, unit, true))} (${escapeHtml(pct)}). Позиция по величине: ${comparison.rank} из ${comparison.covered}. Простое среднее значений МО, не официальный показатель региона.</small>
+    </div>`;
+}
+
+function passportAdjacentChange(territory, key) {
+    const series = territory.indicators && territory.indicators[key] && territory.indicators[key].series;
+    if (!series) return null;
+    const years = Object.keys(series).filter((y) => series[y] != null).sort();
+    if (years.length < 2) return null;
+    const latest = years[years.length - 1], previous = years[years.length - 2];
+    if (Number(latest) - Number(previous) !== 1) return null;
+    if (territory.legacy_oktmo && Number(previous) < 2025 && Number(latest) >= 2025) return null;
+    const from = Number(series[previous]), to = Number(series[latest]);
+    return { previous, latest, absolute: to - from, relative: from !== 0 ? (to - from) / Math.abs(from) * 100 : null };
+}
+
+function passportSummary(data, territory, profile) {
+    const statements = [];
+    const population = passportAdjacentChange(territory, 'population_avg');
+    if (population) statements.push(`Среднегодовая численность населения ${population.absolute >= 0 ? 'увеличилась' : 'сократилась'} на ${formatPassportVal(Math.abs(population.absolute), 'чел.')} между ${population.previous} и ${population.latest} гг. (БД ПМО).`);
+    const growth = territory.indicators && territory.indicators.natural_growth;
+    if (growth && growth.latest_value != null) statements.push(`Естественный ${Number(growth.latest_value) >= 0 ? 'прирост' : 'убыль'} в ${growth.latest_year} г.: ${formatPassportVal(growth.latest_value, 'чел.', true)}; расчёт: родившиеся минус умершие.`);
+    const wage = passportComparison(data, territory, 'average_wage');
+    if (wage && wage.relative != null) statements.push(`Номинальная зарплата работников крупных и средних предприятий и НКО в ${wage.year} г. ${wage.difference >= 0 ? 'выше' : 'ниже'} простого среднего по ${wage.covered} МО на ${formatPassportVal(Math.abs(wage.relative), '%')}.`);
+    const land = profile && profile.land_cover && profile.land_cover.years && profile.land_cover.years['2021'];
+    const classes = profile && profile.land_cover_metadata && profile.land_cover_metadata.classes;
+    if (land && classes) {
+        const dominant = Object.entries(land.classes || {}).filter(([, v]) => v && v.share_pct != null).sort((a, b) => b[1].share_pct - a[1].share_pct)[0];
+        if (dominant && classes[dominant[0]]) statements.push(`По ESA WorldCover 2021 крупнейший класс валидного покрытия — ${classes[dominant[0]].name.toLowerCase()} (${formatPassportVal(dominant[1].share_pct, '%')}); различия версий 2020/2021 не трактуются как изменение.`);
+    }
+    return statements.length ? `<ul class="passport-summary">${statements.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ul>` : '<p>Для краткой характеристики недостаточно сопоставимых данных.</p>';
+}
+
+function renderPassportMiniMap(profile) {
+    const container = document.getElementById('passport-mini-map');
+    if (!container || !profile || !profile.feature || !profile.feature.geojson || typeof L === 'undefined') return;
+    disposePassportMiniMap();
+    const map = L.map(container, { zoomControl: true, scrollWheelZoom: false, attributionControl: true, preferCanvas: true });
+    window._passportMiniMap = map;
+    const tileStyle = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark_all' : 'voyager';
+    L.tileLayer(`/tiles/carto/${tileStyle}/{z}/{x}/{y}.png`, {
+        attribution: '&copy; OpenStreetMap contributors &copy; CARTO', maxZoom: 18,
+    }).addTo(map);
+    const selected = L.geoJSON(profile.feature.geojson, { style: { color: '#1D4ED8', weight: 2, fillColor: '#3B82F6', fillOpacity: 0.23 } });
+    map.fitBounds(selected.getBounds().pad(0.1));
+    (profile.neighbors || []).forEach((neighbor) => {
+        if (neighbor.geojson) L.geoJSON(neighbor.geojson, { style: { color: '#94A3B8', weight: 1, fillColor: '#CBD5E1', fillOpacity: 0.18 } }).addTo(map);
+    });
+    selected.addTo(map);
+    map._passportSelected = selected;
+    if (profile.center && Number.isFinite(Number(profile.center.lat)) && Number.isFinite(Number(profile.center.lon))) {
+        L.circleMarker([profile.center.lat, profile.center.lon], { radius: 5, color: '#0F172A', fillColor: '#F59E0B', fillOpacity: 1, weight: 1 })
+            .bindTooltip(`Административный центр: ${profile.center.name}`).addTo(map);
+    }
+    setTimeout(() => { if (window._passportMiniMap === map) map.invalidateSize(); }, 50);
+}
+
+function passportFeatureIntersects(feature, bounds) {
+    const stack = [feature && feature.geometry && feature.geometry.coordinates];
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    while (stack.length) {
+        const part = stack.pop();
+        if (!Array.isArray(part)) continue;
+        if (typeof part[0] === 'number' && typeof part[1] === 'number') {
+            minX = Math.min(minX, part[0]); maxX = Math.max(maxX, part[0]);
+            minY = Math.min(minY, part[1]); maxY = Math.max(maxY, part[1]);
+        } else part.forEach((item) => stack.push(item));
+    }
+    return minX <= bounds.getEast() && maxX >= bounds.getWest() && minY <= bounds.getNorth() && maxY >= bounds.getSouth();
+}
+
+async function loadPassportHydrography(button) {
+    const map = window._passportMiniMap;
+    const { regionKey, oktmo } = window._passportState;
+    const profile = window._passportProfileCache[`${regionKey}:${oktmo}`];
+    if (!map || !profile || !profile.hydro_urls || button.disabled) return;
+    button.disabled = true;
+    button.textContent = 'Загрузка рек и водоёмов…';
+    document.getElementById('passport-mini-map').classList.add('expanded');
+    map.invalidateSize();
+    const bounds = map.getBounds().pad(0.25);
+    try {
+        for (const kind of ['water_bodies', 'rivers']) {
+            const url = profile.hydro_urls[kind];
+            if (!url) continue;
+            const response = await fetch(url, { signal: window._passportProfileRequest && window._passportProfileRequest.signal });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const geojson = await response.json();
+            if (window._passportMiniMap !== map) return;
+            L.geoJSON(geojson, { filter: (feature) => passportFeatureIntersects(feature, bounds), noClip: true,
+                style: kind === 'rivers' ? { color: '#0284C7', weight: 2.5, opacity: .9, noClip: true }
+                    : { color: '#0284C7', weight: 1, fillColor: '#38BDF8', fillOpacity: .65, noClip: true },
+                onEachFeature: (feature, layer) => {
+                    const name = feature.properties && (feature.properties.display_name || feature.properties.NAME_RU || feature.properties.NAME);
+                    if (name) layer.bindTooltip(String(name));
+                } }).addTo(map);
+            if (map._passportSelected) map._passportSelected.bringToFront();
+        }
+        button.textContent = 'Гидрография показана';
+    } catch (error) {
+        if (error && error.name === 'AbortError') return;
+        console.warn('Не удалось показать гидрографию в мини-карте', error);
+        button.disabled = false;
+        button.textContent = 'Повторить загрузку гидрографии';
+    }
+}
+
+function renderPassportBarChart(canvasId, labels, datasets, unitLabel) {
+    const canvas = document.getElementById(canvasId);
+    if (!canvas || typeof Chart === 'undefined') return;
+    const chart = new Chart(canvas, {
+        type: 'bar', data: { labels, datasets },
+        options: { responsive: true, maintainAspectRatio: false,
+            plugins: { legend: { labels: { color: getComputedStyle(document.documentElement).getPropertyValue('--text-primary') || '#334155' } },
+                tooltip: { callbacks: { label: (ctx) => ` ${ctx.dataset.label}: ${ctx.raw == null ? 'Нет данных' : formatPassportVal(ctx.raw, unitLabel, true)}` } } },
+            scales: { x: { stacked: false }, y: { ticks: { callback: (v) => Number(v).toLocaleString('ru-RU') } } } },
+    });
+    window._passportCharts.push(chart);
+}
+
 function renderActivePassportView() {
     destroyPassportCharts();
+    disposePassportMiniMap();
     const rk = window._passportState.regionKey || 'rostov';
     const data = window._passportsCacheByRegion[rk] || (rk === 'rostov' ? window._rostovPassportsCache : null);
     const body = document.getElementById('passport-modal-body');
@@ -9439,6 +9615,7 @@ function renderActivePassportView() {
     if (!data || !body) return;
 
     const oktmo = window._passportState.oktmo;
+    const profile = window._passportProfileCache[`${rk}:${oktmo}`] || null;
     const territory = data.territories && data.territories[oktmo];
     const meta = data.metadata || {};
     const indMeta = meta.indicators || {};
@@ -9462,7 +9639,7 @@ function renderActivePassportView() {
     if (subEl) {
         subEl.innerHTML = `
             <span class="passport-badge">${escapeHtml(territory.type)}</span>
-            <span><a href="/dictionary/oktmo" target="_blank" rel="noopener noreferrer" title="Что такое ОКТМО?" style="color:inherit;text-decoration:underline dotted;">ОКТМО</a>: <strong>${escapeHtml(territory.oktmo)}</strong>${legacyText}${centerText}</span>
+            <span>${escapeHtml(meta.region || '')} · <a href="/dictionary/oktmo" target="_blank" rel="noopener noreferrer" title="Что такое ОКТМО?" style="color:inherit;text-decoration:underline dotted;">ОКТМО</a>: <strong>${escapeHtml(territory.oktmo)}</strong>${legacyText}${centerText}</span>
         `;
     }
 
@@ -9474,7 +9651,11 @@ function renderActivePassportView() {
             ? `${Number(territory.area_km2).toLocaleString('ru-RU', { maximumFractionDigits: 2 })} км²`
             : 'Нет данных';
         body.innerHTML = `
-            <div class="passport-grid">
+            <div class="passport-hero">
+                <div class="passport-map-card"><div id="passport-mini-map" class="passport-mini-map" aria-label="Положение муниципалитета на карте"></div>
+                    <button type="button" id="passport-hydro-btn" class="passport-map-expand">Развернуть карту · показать реки и водоёмы</button>
+                    <a href="/map/${encodeURIComponent(rk)}" target="_blank" rel="noopener noreferrer">Открыть региональную карту ↗</a></div>
+                <div class="passport-hero-stats"><div class="passport-grid">
                 <div class="passport-kpi">
                     <div class="passport-kpi-label">Площадь территории</div>
                     <div class="passport-kpi-val">${escapeHtml(areaText)}</div>
@@ -9482,19 +9663,26 @@ function renderActivePassportView() {
                 </div>
                 ${buildPassportKpiCard('Среднегодовая численность населения', inds.population_avg, indMeta.population_avg)}
                 ${buildPassportKpiCard('Плотность населения', inds.population_density, indMeta.population_density)}
+                ${buildPassportKpiCard('Среднемесячная зарплата', inds.average_wage, indMeta.average_wage, 'номинальная')}
+                ${buildPassportKpiCard('Инвестиции на душу', inds.investments_per_capita, indMeta.investments_per_capita, 'без бюджетных средств')}
                 ${buildPassportKpiCard('Естественный прирост (убыль)', inds.natural_growth, indMeta.natural_growth, '', true)}
-            </div>
+                </div></div></div>
+            <section class="passport-section"><h3>Краткая характеристика территории</h3>${passportSummary(data, territory, profile)}</section>
             <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
                 <a href="/practicum?region=${encodeURIComponent(window._passportState.regionKey || 'rostov')}" class="passport-trigger-btn" style="text-decoration:none;">🎯 Практикум по региону</a>
                 <a href="/dictionary/plotnost-naseleniya" class="passport-trigger-btn" style="text-decoration:none;">📖 Изучить понятия в словаре</a>
             </div>
         `;
+        renderPassportMiniMap(profile);
     } else if (tab === 'demography') {
         const popSeries = (inds.population_avg && inds.population_avg.series) || {};
         const popYears = Object.keys(popSeries).sort();
         const bSeries = (inds.births && inds.births.series) || {};
         const dSeries = (inds.deaths && inds.deaths.series) || {};
         const bdYears = Array.from(new Set([...Object.keys(bSeries), ...Object.keys(dSeries)])).sort();
+        const nSeries = (inds.natural_growth && inds.natural_growth.series) || {};
+        const mSeries = (inds.migration_growth && inds.migration_growth.series) || {};
+        const growthYears = Array.from(new Set([...Object.keys(nSeries), ...Object.keys(mSeries)])).sort();
 
         body.innerHTML = `
             <div class="passport-grid">
@@ -9502,6 +9690,7 @@ function renderActivePassportView() {
                 ${buildPassportKpiCard('Число родившихся', inds.births, indMeta.births)}
                 ${buildPassportKpiCard('Число умерших', inds.deaths, indMeta.deaths)}
                 ${buildPassportKpiCard('Естественный прирост (убыль)', inds.natural_growth, indMeta.natural_growth, '', true)}
+                ${buildPassportKpiCard('Миграционный прирост (убыль)', inds.migration_growth, indMeta.migration_growth, '', true)}
             </div>
             <div class="passport-chart-card">
                 <div class="passport-chart-title">Динамика среднегодовой численности населения</div>
@@ -9513,6 +9702,9 @@ function renderActivePassportView() {
                 <div class="passport-chart-sub">Коды 31.8112003 и 31.8112001 · Единица: человек · Пропуски отображаются разрывом линии</div>
                 <div class="passport-chart-wrap"><canvas id="passport-chart-bd"></canvas></div>
             </div>
+            <div class="passport-chart-card"><div class="passport-chart-title">Естественное и миграционное движение</div>
+                <div class="passport-chart-sub">Человек в год · положительные и отрицательные значения показаны относительно нуля</div>
+                <div class="passport-chart-wrap"><canvas id="passport-chart-growth"></canvas></div></div>
         `;
         renderPassportLineChart(
             'passport-chart-pop',
@@ -9553,7 +9745,13 @@ function renderActivePassportView() {
             'чел.',
             true
         );
+        renderPassportBarChart('passport-chart-growth', growthYears, [
+            { label: 'Естественный прирост / убыль', data: growthYears.map((y) => nSeries[y] ?? null), backgroundColor: '#2563EB' },
+            { label: 'Миграционный прирост / убыль', data: growthYears.map((y) => mSeries[y] ?? null), backgroundColor: '#F59E0B' },
+        ], 'чел.');
     } else if (tab === 'economy') {
+        const wageSeries = (inds.average_wage && inds.average_wage.series) || {};
+        const wageYears = Object.keys(wageSeries).sort();
         const invSeries = (inds.investments_per_capita && inds.investments_per_capita.series) || {};
         const invYears = Object.keys(invSeries).sort();
         const agSeries = (inds.agriculture_output && inds.agriculture_output.series) || {};
@@ -9561,9 +9759,16 @@ function renderActivePassportView() {
 
         body.innerHTML = `
             <div class="passport-grid">
+                ${buildPassportKpiCard('Среднемесячная зарплата работников крупных и средних предприятий и НКО', inds.average_wage, indMeta.average_wage, 'номинальные цены')}
                 ${buildPassportKpiCard('Инвестиции в основной капитал на 1 чел.', inds.investments_per_capita, indMeta.investments_per_capita, 'номинальные цены')}
                 ${buildPassportKpiCard('Продукция сельского хозяйства (все категории)', inds.agriculture_output, indMeta.agriculture_output, 'номинальные цены')}
             </div>
+            <section class="passport-section"><h3>Сравнение с муниципалитетами региона</h3>
+                ${passportComparisonHtml('Зарплата', data, territory, 'average_wage', '₽')}
+                ${passportComparisonHtml('Инвестиции на душу', data, territory, 'investments_per_capita', '₽')}</section>
+            <div class="passport-chart-card"><div class="passport-chart-title">Динамика среднемесячной начисленной зарплаты</div>
+                <div class="passport-chart-sub">Работники крупных и средних предприятий и НКО · январь–декабрь · номинальные рубли</div>
+                <div class="passport-chart-wrap"><canvas id="passport-chart-wage"></canvas></div></div>
             <div class="passport-chart-card">
                 <div class="passport-chart-title">Инвестиции в основной капитал на душу населения (в номинальных ценах)</div>
                 <div class="passport-chart-sub">Код 41.8109003 · Единица: рубль · Без бюджетных средств · Источник: Росстат / «Если быть точным»</div>
@@ -9575,6 +9780,9 @@ function renderActivePassportView() {
                 <div class="passport-chart-wrap"><canvas id="passport-chart-agri"></canvas></div>
             </div>
         `;
+        renderPassportLineChart('passport-chart-wage', wageYears, [{ label: 'Зарплата',
+            data: wageYears.map((y) => wageSeries[y] ?? null), borderColor: '#1D4ED8',
+            backgroundColor: 'rgba(29,78,216,.12)', spanGaps: false, fill: true }], '₽');
         renderPassportLineChart(
             'passport-chart-inv',
             invYears,
@@ -9612,7 +9820,10 @@ function renderActivePassportView() {
         body.innerHTML = `
             <div class="passport-grid">
                 ${buildPassportKpiCard('Введено в действие жилых домов', inds.housing_commissioned, indMeta.housing_commissioned)}
+                ${buildPassportKpiCard('Места в дошкольных организациях', inds.preschool_places, indMeta.preschool_places)}
+                ${buildPassportKpiCard('Воспитанники дошкольных организаций', inds.preschool_pupils, indMeta.preschool_pupils)}
             </div>
+            <p class="passport-method-note">Количество мест и воспитанников приведено отдельно. Доля обеспеченности не рассчитывается: численность всех детей соответствующего возраста в этих рядах не задана.</p>
             <div class="passport-chart-card">
                 <div class="passport-chart-title">Динамика ввода в действие жилых домов</div>
                 <div class="passport-chart-sub">Код 37.8010001 · Единица: квадратный метр общей площади · Источник: Росстат / «Если быть точным»</div>
@@ -9634,19 +9845,56 @@ function renderActivePassportView() {
             'м²',
             true
         );
+    } else if (tab === 'nature') {
+        const lc = profile && profile.land_cover && profile.land_cover.years && profile.land_cover.years['2021'];
+        const classMeta = profile && profile.land_cover_metadata && profile.land_cover_metadata.classes || {};
+        const classRows = Object.entries(classMeta).map(([code, item]) => {
+            const value = lc && lc.classes && lc.classes[code];
+            return `<tr><td><span class="passport-class-color" style="background:${escapeHtml(item.color)}"></span>${escapeHtml(item.name)}</td>
+                <td>${escapeHtml(formatPassportVal(value && value.area_km2, 'км²'))}</td><td>${escapeHtml(formatPassportVal(value && value.share_pct, '%'))}</td></tr>`;
+        }).join('');
+        const neighbors = profile && profile.neighbors || [];
+        body.innerHTML = `<section class="passport-section"><h3>Земной покров · ESA WorldCover 2021</h3>
+            ${lc ? `<p class="passport-method-note">Площадь территории: ${escapeHtml(formatPassportVal(profile.land_cover.area_km2, 'км²'))}; валидное покрытие: ${escapeHtml(formatPassportVal(lc.valid_area_km2, 'км²'))}; NoData: ${escapeHtml(formatPassportVal(lc.nodata_km2, 'км²'))}. Доли классов рассчитаны от валидного покрытия.</p>
+            <div class="passport-nature-grid"><div class="passport-chart-wrap"><canvas id="passport-chart-land"></canvas></div>
+            <div class="passport-table-scroll"><table class="passport-class-table"><thead><tr><th>Класс</th><th>Площадь</th><th>Доля</th></tr></thead><tbody>${classRows}</tbody></table></div></div>`
+            : '<p>Загрузка природно-территориальных данных…</p>'}
+            <p class="passport-method-note">Версии WorldCover 2020 и 2021 различаются методикой классификации; разницу между ними нельзя считать подтверждённым изменением покрова.</p></section>
+            <section class="passport-section"><h3>Соседние муниципалитеты</h3>
+                <div class="passport-neighbors">${neighbors.length ? neighbors.map((n) => `<button type="button" class="passport-neighbor" data-oktmo="${escapeHtml(n.oktmo)}">${escapeHtml(n.name)}</button>`).join('') : 'Нет подтверждённых соседей в наборе.'}</div></section>
+            <p class="passport-method-note">Подпись административного центра показана в заголовке. Маркер на мини-карте добавляется только при однозначном соответствии исходной точке.</p>`;
+        if (lc && typeof Chart !== 'undefined') {
+            const entries = Object.entries(lc.classes || {}).filter(([code, value]) => value && value.area_km2 > 0 && classMeta[code]);
+            const chart = new Chart(document.getElementById('passport-chart-land'), { type: 'doughnut',
+                data: { labels: entries.map(([code]) => classMeta[code].name),
+                    datasets: [{ data: entries.map(([, value]) => value.area_km2), backgroundColor: entries.map(([code]) => classMeta[code].color) }] },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false },
+                    tooltip: { callbacks: { label: (ctx) => `${ctx.label}: ${formatPassportVal(ctx.raw, 'км²')}` } } } } });
+            window._passportCharts.push(chart);
+        }
+    } else if (tab === 'sources') {
+        const indicatorRows = Object.entries(indMeta).map(([key, item]) => `<tr><td>${escapeHtml(item.name || key)}</td><td>${escapeHtml(item.code || '—')}</td>
+            <td>${escapeHtml(item.unit || '—')}</td><td>${escapeHtml((item.years || []).join(', ') || 'Нет данных')}</td>
+            <td>${item.coverage_latest ?? 0}/${item.total_territories ?? 0}</td></tr>`).join('');
+        body.innerHTML = `<section class="passport-section"><h3>Источники и методология</h3>
+            <p>${escapeHtml(meta.attribution || '')} · ${escapeHtml(meta.license || '')}. Версия ${escapeHtml(meta.dataset_version || '')}.</p>
+            <p>Площадь рассчитана по границам OpenStreetMap (ODbL 1.0) в равновеликой проекции. Плотность = численность / площадь; естественный прирост = родившиеся − умершие. Пропуски не заменяются нулём и не интерполируются.</p>
+            <p>Денежные ряды показаны в номинальных ценах без поправки на инфляцию. Краснодарские исторические ряды отображены на современных границах; для реформированных МО сравнение через 2025 год требует отдельной проверки сопоставимости.</p>
+            <div class="passport-table-scroll"><table class="passport-class-table"><thead><tr><th>Показатель</th><th>Код</th><th>Единица</th><th>Годы</th><th>Покрытие в последнем году</th></tr></thead><tbody>${indicatorRows}</tbody></table></div>
+            <p>Земной покров: ${escapeHtml(profile && profile.land_cover_metadata && profile.land_cover_metadata.attribution || 'ESA WorldCover, CC BY 4.0')}. Доля класса — от валидного покрытия, отдельно от NoData.</p></section>`;
+        if (meta.sirius_limitation) body.insertAdjacentHTML('beforeend', `<p class="passport-method-note">${escapeHtml(meta.sirius_limitation)}</p>`);
     }
 
     if (footerEl) {
-        const siriusNote = meta.sirius_limitation ? ` ${escapeHtml(meta.sirius_limitation)}` : '';
-        footerEl.innerHTML = `
-            <strong>Источники и лицензии:</strong> ${escapeHtml(meta.attribution || 'Росстат; обработка: «Если быть точным»')} (лицензия <strong>${escapeHtml(meta.license || 'CC BY 4.0')}</strong>, версия ${escapeHtml(meta.dataset_version || 'v20260928')}).
-            Границы: OpenStreetMap (лицензия <strong>ODbL 1.0</strong>).
-            Отсутствующие значения отображаются как «Нет данных» и не заменяются нулями.${siriusNote}
-        `;
+        footerEl.innerHTML = `<strong>Источники:</strong> Росстат / «Если быть точным» · OpenStreetMap · ESA WorldCover. <button type="button" class="passport-footer-link" data-passport-sources>Методика и лицензии</button>`;
     }
 }
 
 async function openTerritoryPassport(oktmo8, centerName) {
+    const requestSeq = ++window._passportRequestSeq;
+    if (window._passportProfileRequest) window._passportProfileRequest.abort();
+    const controller = new AbortController();
+    window._passportProfileRequest = controller;
     const cleanOktmo = normalizeOktmo8(oktmo8);
     const regionCfg = getPassportRegionConfig(cleanOktmo);
     const canonicalOktmo = canonicalizePassportOktmo(cleanOktmo, regionCfg);
@@ -9682,12 +9930,159 @@ async function openTerritoryPassport(oktmo8, centerName) {
 
     try {
         await loadRegionPassportsData(regionCfg);
+        if (requestSeq !== window._passportRequestSeq) return;
         renderActivePassportView();
+        const profileKey = `${rk}:${canonicalOktmo}`;
+        if (!window._passportProfileCache[profileKey]) {
+            const response = await fetch(`/api/passports/${encodeURIComponent(rk)}/${encodeURIComponent(canonicalOktmo)}/profile`, { signal: controller.signal, credentials: 'same-origin' });
+            if (!response.ok) throw new Error(`Профиль: HTTP ${response.status}`);
+            window._passportProfileCache[profileKey] = await response.json();
+        }
+        if (requestSeq === window._passportRequestSeq) renderActivePassportView();
     } catch (err) {
+        if (err && err.name === 'AbortError') return;
         destroyPassportCharts();
-        if (bodyEl) {
+        if (bodyEl && !window._passportsCacheByRegion[rk]) {
             bodyEl.innerHTML = `<div class="passport-state-box">⚠️ Не удалось загрузить данные географического паспорта (${escapeHtml(err && err.message ? err.message : 'ошибка сети')}). Вы можете продолжать работу с базовой карточкой района.</div>`;
         }
+    }
+}
+
+function passportOutlineSvg(geometry) {
+    if (!geometry) return '';
+    const rings = [];
+    const collect = (coords, depth) => {
+        if (depth === 0) { rings.push(coords); return; }
+        (coords || []).forEach((part) => collect(part, depth - 1));
+    };
+    collect(geometry.coordinates, geometry.type === 'MultiPolygon' ? 2 : 1);
+    const points = rings.flat().filter((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]));
+    if (!points.length) return '';
+    const xs = points.map((p) => p[0]), ys = points.map((p) => p[1]);
+    const minX = xs.reduce((a, b) => Math.min(a, b)), maxX = xs.reduce((a, b) => Math.max(a, b));
+    const minY = ys.reduce((a, b) => Math.min(a, b)), maxY = ys.reduce((a, b) => Math.max(a, b));
+    const width = Math.max(maxX - minX, 0.0001), height = Math.max(maxY - minY, 0.0001);
+    const scale = Math.min(560 / width, 180 / height);
+    const offsetX = (600 - width * scale) / 2, offsetY = (220 - height * scale) / 2;
+    const paths = rings.map((ring) => ring.map((p, index) => `${index ? 'L' : 'M'}${(offsetX + (p[0] - minX) * scale).toFixed(1)} ${(offsetY + (maxY - p[1]) * scale).toFixed(1)}`).join(' ') + ' Z');
+    return `<svg viewBox="0 0 600 220" role="img" aria-label="Контур муниципального образования"><rect width="600" height="220" fill="#EFF6FF"/><path d="${paths.join(' ')}" fill="#BFDBFE" fill-rule="evenodd" stroke="#1D4ED8" stroke-width="2"/></svg>`;
+}
+
+function passportSeriesSvg(indicator, unit) {
+    const entries = Object.entries(indicator && indicator.series || {}).filter(([, value]) => value != null).sort((a, b) => a[0].localeCompare(b[0]));
+    if (entries.length < 2) return '<p>Недостаточно наблюдений для графика.</p>';
+    const values = entries.map(([, value]) => Number(value));
+    const min = Math.min(...values), max = Math.max(...values), span = Math.max(max - min, 1);
+    const paths = [];
+    let active = '';
+    const allYears = Object.keys(indicator.series).sort();
+    allYears.forEach((year, index) => {
+        const value = indicator.series[year];
+        if (value == null) { if (active) paths.push(active); active = ''; return; }
+        const x = 25 + index / Math.max(allYears.length - 1, 1) * 550;
+        const y = 145 - (Number(value) - min) / span * 110;
+        active += `${active ? ' L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`;
+    });
+    if (active) paths.push(active);
+    return `<svg viewBox="0 0 600 175" role="img" aria-label="Исторический график"><rect width="600" height="175" fill="#F8FAFC"/>
+        <path d="M25 145 H575" stroke="#CBD5E1"/>${paths.map((path) => `<path d="${path}" fill="none" stroke="#1D4ED8" stroke-width="2.5"/>`).join('')}
+        <text x="25" y="166" font-size="11" fill="#475569">${entries[0][0]}</text><text x="525" y="166" font-size="11" fill="#475569">${entries[entries.length - 1][0]}</text>
+        <text x="25" y="19" font-size="11" fill="#475569">${escapeHtml(formatPassportVal(max, unit))}</text></svg>`;
+}
+
+function buildPassportReport(data, territory, profile) {
+    const meta = data.metadata || {}, inds = territory.indicators || {}, im = meta.indicators || {};
+    const report = document.createElement('article');
+    report.className = 'passport-report';
+    const year = new Date().toLocaleDateString('ru-RU');
+    const land = profile.land_cover && profile.land_cover.years && profile.land_cover.years['2021'];
+    const classes = profile.land_cover_metadata && profile.land_cover_metadata.classes || {};
+    const landRows = Object.entries(classes).map(([code, item]) => {
+        const value = land && land.classes && land.classes[code];
+        return `<tr><td>${escapeHtml(item.name)}</td><td>${escapeHtml(formatPassportVal(value && value.area_km2, 'км²'))}</td><td>${escapeHtml(formatPassportVal(value && value.share_pct, '%'))}</td></tr>`;
+    }).join('');
+    report.innerHTML = `<header><strong>GeoAtlas / ЮФУ</strong><span>Географический паспорт · ${escapeHtml(year)}</span></header>
+        <h1>${escapeHtml(territory.name)}</h1><p>${escapeHtml(meta.region)} · ${escapeHtml(territory.type)} · ОКТМО ${escapeHtml(territory.oktmo)}</p>
+        <div class="passport-report-map">${passportOutlineSvg(profile.feature && profile.feature.geojson)}</div>
+        <p>Административный центр: ${escapeHtml(profile.feature && profile.feature.center || 'Нет подтверждённых данных')} · Площадь: ${escapeHtml(formatPassportVal(territory.area_km2, 'км²'))}</p>
+        <div class="passport-report-kpis">
+            ${buildPassportKpiCard('Население', inds.population_avg, im.population_avg)}
+            ${buildPassportKpiCard('Плотность населения', inds.population_density, im.population_density)}
+            ${buildPassportKpiCard('Среднемесячная зарплата', inds.average_wage, im.average_wage, 'номинальная')}
+            ${buildPassportKpiCard('Инвестиции на душу', inds.investments_per_capita, im.investments_per_capita)}
+            ${buildPassportKpiCard('Естественный прирост (убыль)', inds.natural_growth, im.natural_growth, '', true)}
+        </div><section><h2>Краткая характеристика</h2>${passportSummary(data, territory, profile)}</section>
+        <section class="passport-report-break"><h2>Демография</h2>${passportSeriesSvg(inds.population_avg, 'чел.')}
+            <p>Родившиеся: ${escapeHtml(formatPassportVal(inds.births && inds.births.latest_value, 'чел.'))}; умершие: ${escapeHtml(formatPassportVal(inds.deaths && inds.deaths.latest_value, 'чел.'))}; миграционный прирост/убыль: ${escapeHtml(formatPassportVal(inds.migration_growth && inds.migration_growth.latest_value, 'чел.', true))}. Годы наблюдений указаны в данных каждого показателя.</p></section>
+        <section><h2>Экономика</h2>${passportComparisonHtml('Зарплата', data, territory, 'average_wage', '₽')}
+            ${passportComparisonHtml('Инвестиции на душу', data, territory, 'investments_per_capita', '₽')}
+            ${passportSeriesSvg(inds.average_wage, '₽')}<p>Денежные ряды в номинальных ценах; инфляция не учтена.</p></section>
+        <section class="passport-report-break"><h2>Инфраструктура и территория</h2>
+            <p>Ввод жилья: ${escapeHtml(formatPassportVal(inds.housing_commissioned && inds.housing_commissioned.latest_value, 'м²'))}; мест в дошкольных организациях: ${escapeHtml(formatPassportVal(inds.preschool_places && inds.preschool_places.latest_value, 'ед.'))}; воспитанников: ${escapeHtml(formatPassportVal(inds.preschool_pupils && inds.preschool_pupils.latest_value, 'чел.'))}.</p>
+            ${passportSeriesSvg(inds.housing_commissioned, 'м²')}
+            <h2>ESA WorldCover 2021</h2><p>Валидное покрытие: ${escapeHtml(formatPassportVal(land && land.valid_area_km2, 'км²'))}; NoData: ${escapeHtml(formatPassportVal(land && land.nodata_km2, 'км²'))}. Доли от валидного покрытия.</p>
+            <table><thead><tr><th>Класс</th><th>Площадь</th><th>Доля</th></tr></thead><tbody>${landRows}</tbody></table>
+            <p>Соседние МО: ${escapeHtml((profile.neighbors || []).map((n) => n.name).join(', ') || 'Нет данных')}.</p></section>
+        <section><h2>Источники и методология</h2><p>${escapeHtml(meta.attribution || '')} · ${escapeHtml(meta.license || '')}, ${escapeHtml(meta.dataset_version || '')}.</p>
+            <p>Границы: OpenStreetMap, ODbL 1.0. Земной покров: ${escapeHtml(profile.land_cover_metadata && profile.land_cover_metadata.attribution || 'ESA WorldCover')}.</p>
+            <p>Плотность = население / площадь; естественный прирост = родившиеся − умершие. Пропуски не интерполируются. Средние сравнения — простое среднее по доступным муниципалитетам того же года, а не официальное значение региона. Версии WorldCover 2020/2021 методологически различаются.</p>
+            ${meta.sirius_limitation ? `<p>${escapeHtml(meta.sirius_limitation)}</p>` : ''}</section>`;
+    return report;
+}
+
+async function rasterizePassportReportGraphics(report) {
+    for (const svg of report.querySelectorAll('svg')) {
+        const image = new Image();
+        const source = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
+        await new Promise((resolve, reject) => { image.onload = resolve; image.onerror = reject; image.src = source; });
+        const canvas = document.createElement('canvas');
+        canvas.width = svg.viewBox.baseVal.width * 2;
+        canvas.height = svg.viewBox.baseVal.height * 2;
+        canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+        const raster = document.createElement('img');
+        raster.src = canvas.toDataURL('image/png');
+        raster.alt = svg.getAttribute('aria-label') || 'Инфографика';
+        svg.replaceWith(raster);
+    }
+}
+
+async function exportTerritoryPassportPdf() {
+    const { regionKey, oktmo } = window._passportState;
+    const data = window._passportsCacheByRegion[regionKey], profile = window._passportProfileCache[`${regionKey}:${oktmo}`];
+    const territory = data && data.territories && data.territories[oktmo];
+    if (!territory || !profile) { alert('Дождитесь загрузки данных паспорта и карты.'); return; }
+    const button = document.getElementById('passport-pdf-btn');
+    button.disabled = true;
+    button.textContent = 'Создание PDF…';
+    let report;
+    try {
+        if (typeof html2pdf === 'undefined') {
+            await new Promise((resolve, reject) => {
+                const script = document.createElement('script');
+                script.src = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
+                script.onload = resolve; script.onerror = reject; document.head.appendChild(script);
+            });
+        }
+        report = buildPassportReport(data, territory, profile);
+        document.body.appendChild(report);
+        await rasterizePassportReportGraphics(report);
+        const worker = html2pdf().set({ margin: [9, 9, 12, 9], filename: `GeoAtlas_${regionKey}_${oktmo}.pdf`,
+            image: { type: 'jpeg', quality: 0.94 }, html2canvas: { scale: 2, backgroundColor: '#ffffff' },
+            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }, pagebreak: { mode: ['css', 'legacy'] } }).from(report).toPdf();
+        await worker.get('pdf').then((pdf) => {
+            const count = pdf.internal.getNumberOfPages();
+            for (let page = 1; page <= count; page++) {
+                pdf.setPage(page); pdf.setFontSize(9); pdf.setTextColor(100);
+                pdf.text(`${page} / ${count}`, 191, 289, { align: 'right' });
+            }
+        });
+        await worker.save();
+    } catch (error) {
+        alert('Не удалось создать PDF: ' + (error && error.message || 'ошибка экспорта'));
+    } finally {
+        if (report) report.remove();
+        button.disabled = false;
+        button.textContent = 'Скачать PDF';
     }
 }
 

@@ -117,6 +117,34 @@ INDICATORS_SPEC: List[Dict[str, Any]] = [
         "is_nominal": False,
         "allow_negative": False,
     },
+    {
+        "key": "migration_growth", "code": "31.8112023", "name": "Миграционный прирост (убыль)",
+        "unit": "Человек",
+        "url": "https://storage.yandexcloud.net/tochno-st-catalog/Rosstat/data_bdmo_118_v20260928/regions/data_Y48112023_region03_112_v20260928.zip",
+        "slice_filters": {"migr": "Миграция — всего", "grup_2": "Всего", "vozr": "Всего"},
+        "is_nominal": False, "allow_negative": True,
+    },
+    {
+        "key": "average_wage", "code": "41.8213002",
+        "name": "Среднемесячная номинальная начисленная заработная плата работников крупных и средних предприятий и некоммерческих организаций",
+        "unit": "Рубль",
+        "url": "https://storage.yandexcloud.net/tochno-st-catalog/Rosstat/data_bdmo_118_v20260928/indicators/section41/data_Y48213002_112_v20260928.zip",
+        "slice_filters": {"indicator_period": "Январь-декабрь"},
+        "is_nominal": True, "allow_negative": False,
+    },
+    {
+        "key": "preschool_places", "code": "34.8014002",
+        "name": "Число мест в дошкольных образовательных организациях", "unit": "Единица",
+        "url": "https://storage.yandexcloud.net/tochno-st-catalog/Rosstat/data_bdmo_118_v20260928/indicators/section34/data_Y48014002_112_v20260928.zip",
+        "slice_filters": {"tipushr": "Всего"}, "is_nominal": False, "allow_negative": False,
+    },
+    {
+        "key": "preschool_pupils", "code": "34.8014003",
+        "name": "Численность воспитанников дошкольных образовательных организаций", "unit": "Человек",
+        "url": "https://storage.yandexcloud.net/tochno-st-catalog/Rosstat/data_bdmo_118_v20260928/indicators/section34/data_Y48014003_112_v20260928.zip",
+        "slice_filters": {"tipushr": "Всего", "vozr": "Всего"},
+        "is_nominal": False, "allow_negative": False,
+    },
 ]
 
 
