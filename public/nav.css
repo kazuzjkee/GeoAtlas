@@ -37,6 +37,20 @@
     z-index: 1000;
 }
 
+.top-navbar [hidden] { display: none !important; }
+.top-navbar .nav-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    border: 1px solid var(--ga-nav-border);
+    background: var(--ga-nav-surface);
+    color: var(--ga-nav-text);
+    text-decoration: none;
+    font-family: inherit;
+    cursor: pointer;
+}
+
 .nav-inner {
     max-width: 1440px;
     width: 100%;

@@ -87,6 +87,16 @@ def main(image: str) -> None:
         with urllib.request.urlopen(url + "/analytics", timeout=10) as response:
             if response.status != 200 or b"analytics.js" not in response.read():
                 raise RuntimeError("Analytics page failed")
+        with urllib.request.urlopen(url + "/maps3d", timeout=10) as response:
+            if response.status != 200 or b"maps3d.js" not in response.read():
+                raise RuntimeError("3D map page failed")
+        docker("exec", container, "python", "-c", "import terrain; assert terrain.metadata('rostov') is None")
+        try:
+            urllib.request.urlopen(url + "/api/terrain/rostov/metadata", timeout=5)
+            raise RuntimeError("Optional DEM unexpectedly bundled into the application image")
+        except urllib.error.HTTPError as error:
+            if error.code != 503:
+                raise
         with urllib.request.urlopen(url + "/api/analytics/geometry?region=rostov", timeout=10) as response:
             if response.status != 200 or len(json.load(response)["features"]) != 55:
                 raise RuntimeError("Analytics geometry API failed")

@@ -38,6 +38,12 @@ def wait_ready(page, region):
     assert page.locator("#m3d-error").is_hidden()
 
 
+def open_settings(page):
+    if not page.locator("#m3d-panel").is_visible():
+        page.locator("#m3d-panel-toggle").click()
+    assert page.locator("#m3d-panel").is_visible()
+
+
 def select_rendered_territory(page):
     point = page.evaluate(
         """() => {
@@ -126,6 +132,7 @@ def test_maps3d_switches_indicator_year_region_and_reuses_geometry():
         )
         page.goto(BASE + "/maps3d?region=rostov", wait_until="domcontentloaded")
         wait_ready(page, "rostov")
+        open_settings(page)
 
         page.select_option("#m3d-indicator", "natural_growth")
         page.wait_for_function(
@@ -163,12 +170,14 @@ def test_maps3d_switches_indicator_year_region_and_reuses_geometry():
         assert len(requests) == 1
         page.select_option("#m3d-region", "krasnodar")
         wait_ready(page, "krasnodar")
+        open_settings(page)
         state = page.evaluate("() => window._maps3dDebug.getState()")
         assert state["summary"]["total"] == 44
         assert len(requests) == 2
 
         page.select_option("#m3d-region", "rostov")
         wait_ready(page, "rostov")
+        open_settings(page)
         assert page.evaluate("() => window._maps3dDebug.getState().summary.total") == 55
         assert len(requests) == 2, requests
         browser.close()
@@ -180,6 +189,7 @@ def test_maps3d_camera_modes_theme_and_fullscreen():
         browser, context, page = launch_browser(driver, 1366)
         page.goto(BASE + "/maps3d?region=rostov", wait_until="domcontentloaded")
         wait_ready(page, "rostov")
+        open_settings(page)
 
         page.click("#m3d-rotate-right")
         page.wait_for_function("() => Math.abs(window._maps3dMap.getBearing()) > 1", timeout=10000)

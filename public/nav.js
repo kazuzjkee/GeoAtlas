@@ -1,6 +1,82 @@
 (function () {
     'use strict';
 
+    function renderSharedHeader() {
+        const header = document.querySelector('header.top-navbar[data-geoatlas-nav]');
+        if (!header) return;
+        const path = location.pathname;
+        const active = path === '/' ? 'home' : path.startsWith('/dictionary') ? 'dictionary'
+            : path.startsWith('/analytics') ? 'analytics' : path.startsWith('/maps3d') ? 'maps3d'
+            : path.startsWith('/practicum') ? 'practicum' : path.startsWith('/admin') ? 'admin' : '';
+        const link = (href, key, label, cls = 'nav-flat-link') => `<a href="${href}" class="${cls}${active === key ? ' active' : ''}"${active === key ? ' aria-current="page"' : ''}>${label}</a>`;
+        header.innerHTML = `
+            <div class="nav-inner">
+                <div class="brand-block">
+                    <a href="https://sfedu.ru/" target="_blank" rel="noopener noreferrer" class="brand-logo-wrap" aria-label="Официальный сайт ЮФУ">
+                        <img src="/public/images/logo-sfedu-on-dark.png" alt="Логотип ЮФУ" class="logo-light-theme">
+                        <img src="/public/images/logo-sfedu-on-light.png" alt="Логотип ЮФУ" class="logo-dark-theme">
+                    </a>
+                    <a href="/" class="brand-text-link"><span class="brand-title">GeoAtlas <span class="brand-tag">SFEDU GIS</span></span><span class="brand-subtitle">ИНоЗ ЮФУ</span></a>
+                </div>
+                <nav class="nav-center-block" aria-label="Основная навигация">
+                    ${link('/', 'home', '🏠 Главная')}${link('/#regions-section', 'maps', '🗺️ Карты')}
+                    ${link('/dictionary', 'dictionary', '📖 Словарь')}${link('/analytics', 'analytics', '📊 Аналитика')}
+                    ${link('/maps3d', 'maps3d', '🧊 3D-карты')}
+                    <div class="nav-more-wrap"><button type="button" id="ga-more-btn" class="nav-flat-link${active === 'practicum' ? ' active' : ''}" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Ещё ▾</button>
+                        <div id="ga-more-menu" class="nav-more-menu" role="menu">
+                            ${link('/practicum', 'practicum', '🎯 Практикум на карте', 'nav-more-item')}
+                            <a href="/#hero-section" class="nav-more-item" role="menuitem">🏢 О комплексе</a>
+                            <a href="/#sandbox-section" class="nav-more-item" role="menuitem">🎮 Песочница</a>
+                            <a href="/#features-bento" class="nav-more-item" role="menuitem">⚡ Возможности</a>
+                        </div></div>
+                </nav>
+                <div class="nav-actions">
+                    <button type="button" id="theme-toggle" class="nav-btn" title="Переключить тему" onclick="toggleTheme()"><span id="theme-toggle-icon">🌙</span></button>
+                    <a href="/admin" class="nav-btn nav-desktop-secondary ga-role-admin" hidden>👨‍🏫 Кабинет</a>
+                    <button type="button" id="auth-top-btn" class="nav-btn" title="Вход">🎓 Вход</button>
+                    <button type="button" id="student-profile-badge" class="nav-btn student-badge" hidden title="Личный кабинет"><span id="student-badge-name" class="badge-name">Студент</span><span id="student-badge-group" class="badge-group"></span></button>
+                    <button type="button" id="ga-mobile-toggle" class="nav-mobile-toggle" aria-expanded="false" aria-controls="ga-mobile-drawer" aria-label="Открыть меню навигации" onclick="toggleMobileNav(event)">☰</button>
+                </div>
+            </div>
+            <div id="ga-mobile-drawer" class="nav-mobile-drawer" aria-label="Мобильное меню">
+                <div class="nav-drawer-section-title">Основные разделы</div><div class="nav-drawer-grid">
+                    ${link('/', 'home', '🏠 Главная', 'nav-drawer-link')}${link('/#regions-section', 'maps', '🗺️ Карты', 'nav-drawer-link')}
+                    ${link('/dictionary', 'dictionary', '📖 Словарь', 'nav-drawer-link')}${link('/analytics', 'analytics', '📊 Аналитика', 'nav-drawer-link')}
+                    ${link('/maps3d', 'maps3d', '🧊 3D-карты', 'nav-drawer-link')}${link('/practicum', 'practicum', '🎯 Практикум', 'nav-drawer-link')}
+                </div><div class="nav-drawer-section-title">Кабинет</div><div class="nav-drawer-grid">
+                    <a href="/admin" class="nav-drawer-link ga-role-admin" hidden>👨‍🏫 Кабинет преподавателя</a>
+                    <button type="button" class="nav-drawer-link ga-account-link">🎓 Вход</button>
+                </div>
+            </div>`;
+        const openAccount = () => {
+            if (path === '/' && typeof window.openStudentProfileModal === 'function' && header.dataset.authenticated === 'true') window.openStudentProfileModal();
+            else if (path === '/' && typeof window.openAuthModal === 'function' && header.dataset.authenticated !== 'true') window.openAuthModal();
+            else location.href = header.dataset.authenticated === 'true' ? '/?open_profile=1' : '/login';
+        };
+        header.querySelector('#auth-top-btn').addEventListener('click', openAccount);
+        header.querySelector('#student-profile-badge').addEventListener('click', openAccount);
+        header.querySelector('.ga-account-link').addEventListener('click', openAccount);
+        const themeIcon = header.querySelector('#theme-toggle-icon');
+        themeIcon.textContent = document.documentElement.dataset.theme === 'dark' ? '☀️' : '🌙';
+        if (path === '/' && new URLSearchParams(location.search).has('open_profile')) {
+            window.addEventListener('load', () => setTimeout(() => { if (typeof window.openStudentProfileModal === 'function') window.openStudentProfileModal(); }, 600), { once: true });
+        }
+        fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store' }).then((response) => response.ok ? response.json() : null)
+            .then((result) => {
+                const user = result && result.user;
+                if (!user) return;
+                header.dataset.authenticated = 'true';
+                header.querySelector('#auth-top-btn').hidden = true;
+                header.querySelector('#student-profile-badge').hidden = false;
+                header.querySelector('#student-badge-name').textContent = user.name || user.full_name || 'Студент';
+                header.querySelector('#student-badge-group').textContent = user.group || '';
+                header.querySelector('.ga-account-link').textContent = '🎓 Личный кабинет';
+                if (['admin', 'teacher'].includes(user.role)) header.querySelectorAll('.ga-role-admin').forEach((item) => { item.hidden = false; });
+            }).catch(() => {});
+    }
+
+    renderSharedHeader();
+
     function closeMoreMenu(restoreFocus) {
         const btn = document.getElementById('ga-more-btn');
         const menu = document.getElementById('ga-more-menu');

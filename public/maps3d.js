@@ -1,7 +1,8 @@
 (function () {
     'use strict';
 
-    const HEIGHT_BASE = 52000;
+    // Условная статистическая высота: максимум серии при масштабе 1× равен 7 км.
+    const HEIGHT_BASE = 7000;
     const MISSING_COLOR = '#9CA3AF';
     const SIGNED_INDICATORS = new Set(['natural_growth', 'migration_growth']);
     const INDICATOR_ORDER = [
@@ -41,6 +42,15 @@
         pitch: 48,
         bearing: 0,
         mode: '3d',
+        view: 'statistics',
+        terrainMeta: null,
+        terrainStyle: 'map',
+        terrainToken: 0,
+        profilePicking: false,
+        profilePoints: [],
+        profileData: null,
+        profileChart: null,
+        centerMarkers: [],
         bundle: null,
         featureCollection: EMPTY_FC,
         cache: new Map(),
@@ -290,7 +300,7 @@
                     source: 'municipalities',
                     paint: {
                         'fill-color': MISSING_COLOR,
-                        'fill-opacity': 0.86,
+                        'fill-opacity': 0.76,
                     },
                 },
                 {
@@ -301,7 +311,7 @@
                         'fill-extrusion-color': MISSING_COLOR,
                         'fill-extrusion-height': heightExpression(),
                         'fill-extrusion-base': 0,
-                        'fill-extrusion-opacity': 0.9,
+                        'fill-extrusion-opacity': 0.78,
                         'fill-extrusion-vertical-gradient': true,
                     },
                 },
@@ -396,6 +406,7 @@
 
         state.map.on('rotate', syncCameraInputs);
         state.map.on('pitch', syncCameraInputs);
+        state.map.on('zoom', syncCenterLabels);
 
         return true;
     }
@@ -417,6 +428,11 @@
         map.on('mouseout', () => setHovered(null, null));
 
         map.on('click', (event) => {
+            if (state.view === 'terrain') {
+                if (state.profilePicking) chooseProfilePoint(event.lngLat);
+                else inspectTerrainPoint(event.lngLat);
+                return;
+            }
             const layers = state.mode === '3d' ? ['m3d-extrusion', 'm3d-flat'] : ['m3d-flat'];
             const features = map.queryRenderedFeatures(event.point, { layers });
             if (!features.length) return;
@@ -479,9 +495,7 @@
         }
 
         renderCard(feature.properties);
-        if (window.matchMedia && window.matchMedia('(max-width: 900px)').matches) {
-            setPanelOpen(true);
-        }
+        setPanelOpen(true);
     }
 
     function renderCard(props) {
@@ -555,6 +569,7 @@
         if (source) source.setData(fc);
 
         updatePaint();
+        if (state.view === 'terrain') applyViewVisibility();
         updateLegend();
         updateToolbar();
         updateUrl();
@@ -598,8 +613,8 @@
     function updateToolbar() {
         const meta = getIndicatorMeta(state.indicator);
         setText(el.toolbarRegion, REGION_TITLES[state.region] || state.region);
-        setText(el.toolbarIndicator, meta.name || state.indicator);
-        setText(el.toolbarYear, state.year || '—');
+        setText(el.toolbarIndicator, state.view === 'terrain' ? 'Copernicus DEM GLO-30' : (meta.name || state.indicator));
+        setText(el.toolbarYear, state.view === 'terrain' ? 'DSM · EGM2008' : (state.year || '—'));
     }
 
     function updateLegend() {
@@ -652,6 +667,7 @@
         try {
             const params = new URLSearchParams(window.location.search);
             params.set('region', state.region);
+            params.set('view', state.view);
             params.set('indicator', state.indicator);
             if (state.year) params.set('year', String(state.year));
             window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`);
@@ -689,7 +705,7 @@
             state.map.fitBounds(mapBounds, {
                 padding: mobile
                     ? { top: 120, bottom: 80, left: 24, right: 24 }
-                    : { top: 110, bottom: 100, left: 70, right: 390 },
+                    : { top: 90, bottom: 85, left: 55, right: state.view === 'terrain' ? 65 : 100 },
                 duration: 0,
             });
             state.map.jumpTo({ pitch, bearing });
@@ -701,6 +717,13 @@
 
     async function loadRegion(region) {
         const rk = REGION_TITLES[region] ? region : 'rostov';
+        if (state.view === 'terrain') {
+            ++state.terrainToken;
+            removeTerrain();
+            clearProfile();
+            state.terrainMeta = null;
+            if (el.point) el.point.hidden = true;
+        }
         state.region = rk;
         state.ready = false;
         window._maps3dReady = false;
@@ -711,16 +734,21 @@
         hideError();
         showLoading();
 
+        if (state.request) {
+            state.request.abort();
+            state.request = null;
+        }
+
         const cached = state.cache.get(rk);
         if (cached) {
             state.bundle = cached;
             populateIndicatorSelect();
             applySelection();
             fitRegion();
+            if (state.view === 'terrain') enableTerrain();
             return;
         }
 
-        if (state.request) state.request.abort();
         const controller = new AbortController();
         state.request = controller;
         try {
@@ -740,6 +768,7 @@
             populateIndicatorSelect();
             applySelection();
             fitRegion();
+            if (state.view === 'terrain') enableTerrain();
         } catch (error) {
             if (error && error.name === 'AbortError') return;
             showError(`Не удалось загрузить статистику: ${error && error.message ? error.message : 'неизвестная ошибка'}`);
@@ -788,12 +817,35 @@
                 if (state.summary) state.summary.heightMax = HEIGHT_BASE * state.verticalScale;
                 if (state.map) {
                     try {
-                        state.map.setPaintProperty('m3d-extrusion', 'fill-extrusion-height', heightExpression());
+                        if (state.view === 'terrain' && state.mode === '3d') state.map.setTerrain({ source: 'm3d-dem', exaggeration: state.verticalScale });
+                        else state.map.setPaintProperty('m3d-extrusion', 'fill-extrusion-height', heightExpression());
                     } catch (error) {}
                 }
-                updateLegend();
+                if (state.view === 'statistics') updateLegend();
             });
         }
+
+        on('m3d-view-stat', () => switchView('statistics'));
+        on('m3d-view-terrain', () => switchView('terrain'));
+        const terrainStyleSelect = $('m3d-terrain-style');
+        if (terrainStyleSelect) terrainStyleSelect.addEventListener('change', () => {
+            state.terrainStyle = terrainStyleSelect.value;
+            applyViewVisibility();
+            updateViewUI();
+        });
+        for (const id of ['m3d-layer-rivers', 'm3d-layer-water', 'm3d-layer-centers', 'm3d-layer-boundaries']) {
+            const checkbox = $(id);
+            if (checkbox) checkbox.addEventListener('change', applyViewVisibility);
+        }
+        on('m3d-profile-toggle', () => {
+            if (state.view !== 'terrain') return;
+            clearProfile();
+            state.profilePicking = true;
+            $('m3d-profile-toggle').textContent = 'Выберите первую точку на карте';
+            setPanelOpen(false);
+        });
+        on('m3d-profile-clear', clearProfile);
+        on('m3d-profile-export', exportProfile);
 
         if (el.pitch) {
             el.pitch.addEventListener('input', () => {
@@ -855,6 +907,288 @@
         if (el.panelToggle) el.panelToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
     }
 
+    function removeTerrain() {
+        if (!state.map) return;
+        state.centerMarkers.forEach((marker) => marker.remove());
+        state.centerMarkers = [];
+        state.map.setTerrain(null);
+        for (const id of ['m3d-profile-line', 'm3d-hillshade', 'm3d-hypsometric', 'm3d-water', 'm3d-rivers', 'm3d-centers']) {
+            if (state.map.getLayer(id)) state.map.removeLayer(id);
+        }
+        for (const id of ['m3d-profile-data', 'm3d-dem', 'm3d-hypsometric-data', 'm3d-water-data', 'm3d-rivers-data', 'm3d-centers-data']) {
+            if (state.map.getSource(id)) state.map.removeSource(id);
+        }
+    }
+
+    function applyViewVisibility() {
+        if (!state.map) return;
+        const terrainView = state.view === 'terrain';
+        state.map.setLayoutProperty('m3d-flat', 'visibility', terrainView ? 'none' : 'visible');
+        state.map.setLayoutProperty('m3d-extrusion', 'visibility', terrainView || state.mode === '2d' ? 'none' : 'visible');
+        if (state.map.getLayer('m3d-hypsometric')) state.map.setLayoutProperty('m3d-hypsometric', 'visibility',
+            terrainView && state.terrainStyle === 'hypsometric' ? 'visible' : 'none');
+        state.map.setPaintProperty('basemap', 'raster-opacity',
+            terrainView && state.terrainStyle === 'hypsometric' ? 0.12 : 0.94);
+        for (const [layer, checkbox] of [['m3d-rivers', 'm3d-layer-rivers'], ['m3d-water', 'm3d-layer-water'],
+                                        ['m3d-centers', 'm3d-layer-centers'], ['m3d-outline', 'm3d-layer-boundaries']]) {
+            if (state.map.getLayer(layer)) state.map.setLayoutProperty(layer, 'visibility',
+                terrainView && $(checkbox) && !$(checkbox).checked ? 'none' : 'visible');
+        }
+        syncCenterLabels();
+    }
+
+    function syncCenterLabels() {
+        const visible = state.view === 'terrain' && state.map && state.map.getZoom() >= 9
+            && $('m3d-layer-centers') && $('m3d-layer-centers').checked;
+        state.centerMarkers.forEach((marker) => { marker.getElement().style.display = visible ? '' : 'none'; });
+    }
+
+    async function addTerrainLayers(region, token) {
+        const urls = state.bundle && state.bundle.hydro_urls || {};
+        for (const [kind, sourceId, layerId, type, paint] of [
+            ['water_bodies', 'm3d-water-data', 'm3d-water', 'fill', { 'fill-color': '#3B82B6', 'fill-opacity': 0.62 }],
+            ['rivers', 'm3d-rivers-data', 'm3d-rivers', 'line', { 'line-color': '#1673A6', 'line-width': 1.6 }],
+        ]) {
+            if (urls[kind]) {
+                state.map.addSource(sourceId, { type: 'geojson', data: urls[kind] });
+                state.map.addLayer({ id: layerId, type, source: sourceId, paint }, 'm3d-outline');
+            }
+        }
+        try {
+            const response = await fetch(`/public/maps/${region}_meta.json`, { cache: 'force-cache' });
+            if (!response.ok) return;
+            const data = await response.json();
+            if (token !== state.terrainToken || state.view !== 'terrain') return;
+            const features = (data.EMBEDDED_CENTERS || []).filter((item) => Number.isFinite(item.lon) && Number.isFinite(item.lat))
+                .map((item) => ({ type: 'Feature', properties: { name: item.name, status: item.status },
+                                  geometry: { type: 'Point', coordinates: [item.lon, item.lat] } }));
+            state.map.addSource('m3d-centers-data', { type: 'geojson', data: { type: 'FeatureCollection', features } });
+            state.map.addLayer({ id: 'm3d-centers', type: 'circle', source: 'm3d-centers-data',
+                paint: { 'circle-radius': 3.5, 'circle-color': '#fff', 'circle-stroke-color': '#184867', 'circle-stroke-width': 1.6 } });
+            features.forEach((feature) => {
+                const label = document.createElement('span');
+                label.className = 'm3d-center-label';
+                label.textContent = feature.properties.name;
+                state.centerMarkers.push(new maplibregl.Marker({ element: label, anchor: 'bottom', offset: [0, -6] })
+                    .setLngLat(feature.geometry.coordinates).addTo(state.map));
+            });
+            applyViewVisibility();
+        } catch (error) { /* Administrative centers remain optional if the resource is unavailable. */ }
+    }
+
+    async function enableTerrain() {
+        if (!state.map || !state.bundle) return;
+        const region = state.region;
+        const token = ++state.terrainToken;
+        try {
+            const response = await fetch(`/api/terrain/${region}/metadata`, { cache: 'no-store' });
+            if (!response.ok) throw new Error(response.status === 503 ? 'Высотные тайлы ещё не установлены.' : `HTTP ${response.status}`);
+            const metadata = await response.json();
+            if (token !== state.terrainToken || state.view !== 'terrain') return;
+            removeTerrain();
+            state.terrainMeta = metadata;
+            state.map.addSource('m3d-dem', { type: 'raster-dem', encoding: 'terrarium', tileSize: 256,
+                minzoom: metadata.minzoom, maxzoom: metadata.maxzoom,
+                tiles: [`/api/terrain/${region}/tiles/{z}/{x}/{y}.png?v=${encodeURIComponent(metadata.version)}`], attribution: metadata.notice });
+            state.map.addSource('m3d-hypsometric-data', { type: 'raster', tileSize: 256,
+                minzoom: metadata.minzoom, maxzoom: metadata.maxzoom,
+                tiles: [`/api/terrain/${region}/hypsometric/{z}/{x}/{y}.png?v=${encodeURIComponent(metadata.version)}`], attribution: metadata.notice });
+            state.map.addLayer({ id: 'm3d-hillshade', type: 'hillshade', source: 'm3d-dem',
+                paint: { 'hillshade-exaggeration': 0.45 } }, 'm3d-flat');
+            state.map.addLayer({ id: 'm3d-hypsometric', type: 'raster', source: 'm3d-hypsometric-data',
+                layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.72 } }, 'm3d-flat');
+            if (state.mode === '3d') state.map.setTerrain({ source: 'm3d-dem', exaggeration: state.verticalScale });
+            addTerrainLayers(region, token);
+            applyViewVisibility();
+            setText($('m3d-terrain-resolution'), `Источник: ${metadata.source_resolution}; веб-тайл z${metadata.maxzoom} ≈ ${formatNumber(terrainPixelSize(metadata.maxzoom), 0)} м/пиксель в центре региона. Высоты EGM2008.`);
+            updateViewUI();
+        } catch (error) {
+            if (token !== state.terrainToken) return;
+            try { removeTerrain(); } catch (_) {}
+            state.terrainMeta = null;
+            state.view = 'statistics';
+            updateViewUI();
+            updateUrl();
+            if (el.point) { el.point.hidden = false; el.point.textContent = `Рельеф недоступен: ${error.message}`; }
+        }
+    }
+
+    function terrainPixelSize(zoom) {
+        const bounds = state.bundle && state.bundle.bounds;
+        const lat = bounds ? (bounds[0][0] + bounds[1][0]) / 2 : 47;
+        return 2 * 20037508.342789244 * Math.cos(lat * Math.PI / 180) / (256 * (2 ** zoom));
+    }
+
+    function updateViewUI() {
+        const terrainView = state.view === 'terrain';
+        $('m3d-view-stat').classList.toggle('active', !terrainView);
+        $('m3d-view-stat').setAttribute('aria-pressed', terrainView ? 'false' : 'true');
+        $('m3d-view-terrain').classList.toggle('active', terrainView);
+        $('m3d-view-terrain').setAttribute('aria-pressed', terrainView ? 'true' : 'false');
+        document.querySelectorAll('.m3d-stat-only').forEach((item) => { item.hidden = terrainView; });
+        $('m3d-terrain-options').hidden = !terrainView;
+        $('m3d-scale-label').textContent = terrainView ? 'Преувеличение рельефа' : 'Вертикальный масштаб';
+        const disclaimer = document.querySelector('.m3d-disclaimer');
+        if (disclaimer) disclaimer.textContent = terrainView
+            ? 'Реальная цифровая модель поверхности: включает здания и растительность.'
+            : 'Высота столбцов — выбранный статистический показатель, а не высота рельефа.';
+        if (el.scale) el.scale.min = terrainView ? '1' : '0.2';
+        if (terrainView) {
+            if (el.card) el.card.hidden = true;
+            setText(el.legendTitle, 'Рельеф · Copernicus GLO-30');
+            setText(el.legendYear, 'DSM');
+            const hypso = state.terrainStyle === 'hypsometric';
+            if (el.legendBar) {
+                el.legendBar.hidden = !hypso;
+                el.legendBar.style.background = 'linear-gradient(90deg, #1a528f, #468dae, #71a873, #cabe7a, #b47d56, #7b5649, #eeefeb)';
+            }
+            if (el.legendMin) { el.legendMin.hidden = !hypso; setText(el.legendMin, '−500 м'); }
+            if (el.legendMax) { el.legendMax.hidden = !hypso; setText(el.legendMax, '4 000 м'); }
+            setText(el.legendUnit, 'Абсолютные высоты, м · EGM2008');
+            setText(el.legendNote, `${hypso ? 'Высотная окраска и отмывка.' : 'Аналитическая отмывка.'} Нажмите на карту для высоты точки. Веб-тайлы передискретизированы.`);
+            setText(el.legendMissing, 'NoData не заменяется нулём.');
+            setText(el.source, state.terrainMeta ? state.terrainMeta.notice : 'Copernicus DEM GLO-30 Public.');
+        } else {
+            if (state.selected) {
+                const selected = state.featureCollection.features.find((item) => item.properties.oktmo === state.selected.oktmo);
+                if (selected) renderCard(selected.properties);
+            }
+            if (el.legendBar) el.legendBar.hidden = false;
+            if (el.legendMin) el.legendMin.hidden = false;
+            if (el.legendMax) el.legendMax.hidden = false;
+            updateLegend();
+            setText(el.source, 'Источник: Росстат / «Если быть точным», CC BY 4.0.');
+        }
+        updateToolbar();
+        applyViewVisibility();
+    }
+
+    async function switchView(view) {
+        if (view === state.view) return;
+        state.view = view;
+        if (view === 'terrain') {
+            state.verticalScale = Math.max(1, state.verticalScale);
+            if (el.scale) el.scale.value = String(state.verticalScale);
+            setText(el.scaleValue, `${state.verticalScale.toFixed(1)}×`);
+            await enableTerrain();
+        } else {
+            ++state.terrainToken;
+            clearProfile();
+            removeTerrain();
+            state.terrainMeta = null;
+            if (el.point) el.point.hidden = true;
+            updateViewUI();
+        }
+        updateUrl();
+    }
+
+    async function inspectTerrainPoint(lngLat) {
+        if (!el.point || !state.terrainMeta) return;
+        el.point.hidden = false;
+        el.point.textContent = 'Определяем высоту…';
+        try {
+            const response = await fetch(`/api/terrain/${state.region}/point?lat=${lngLat.lat}&lon=${lngLat.lng}`);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const point = await response.json();
+            if (state.view !== 'terrain' || point.region !== state.region) return;
+            el.point.textContent = `${point.lat.toFixed(5)}° с. ш., ${point.lon.toFixed(5)}° в. д. · ${point.nodata ? 'NoData' : formatNumber(point.elevation_m, 1) + ' м'} · ${point.municipality || 'Вне муниципальных границ'} · ${point.source} · веб-пиксель ≈ ${point.sample_resolution_m} м.`;
+            if (point.municipality_oktmo) {
+                const passport = document.createElement('a');
+                passport.href = `/map/${state.region}?passport=${encodeURIComponent(point.municipality_oktmo)}&center=${encodeURIComponent(point.municipality)}`;
+                passport.textContent = ' Открыть географический паспорт';
+                el.point.appendChild(passport);
+            }
+        } catch (error) { el.point.textContent = `Высота недоступна: ${error.message}`; }
+    }
+
+    function clearProfile() {
+        state.profilePicking = false;
+        state.profilePoints = [];
+        state.profileData = null;
+        const button = $('m3d-profile-toggle');
+        if (button) button.textContent = 'Построить профиль по двум точкам';
+        const panel = $('m3d-profile');
+        if (panel) panel.hidden = true;
+        if (state.profileChart) { state.profileChart.destroy(); state.profileChart = null; }
+        if (state.map && state.map.getSource('m3d-profile-data')) {
+            state.map.getSource('m3d-profile-data').setData(EMPTY_FC);
+        }
+    }
+
+    async function chooseProfilePoint(lngLat) {
+        state.profilePoints.push([lngLat.lng, lngLat.lat]);
+        if (state.profilePoints.length === 1) {
+            $('m3d-profile-toggle').textContent = 'Выберите вторую точку на карте';
+            if (el.point) { el.point.hidden = false; el.point.textContent = 'Начало профиля выбрано. Нажмите на конечную точку.'; }
+            return;
+        }
+        state.profilePicking = false;
+        $('m3d-profile-toggle').textContent = 'Построить новый профиль';
+        const [[startLon, startLat], [endLon, endLat]] = state.profilePoints;
+        if (!state.map.getSource('m3d-profile-data')) {
+            state.map.addSource('m3d-profile-data', { type: 'geojson', data: EMPTY_FC });
+            state.map.addLayer({ id: 'm3d-profile-line', type: 'line', source: 'm3d-profile-data',
+                paint: { 'line-color': '#F59E0B', 'line-width': 3 } });
+        }
+        state.map.getSource('m3d-profile-data').setData({ type: 'Feature', properties: {},
+            geometry: { type: 'LineString', coordinates: state.profilePoints } });
+        const params = new URLSearchParams({ start_lat: startLat, start_lon: startLon, end_lat: endLat, end_lon: endLon });
+        const region = state.region;
+        try {
+            const response = await fetch(`/api/terrain/${region}/profile?${params}`);
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            const data = await response.json();
+            if (state.view !== 'terrain' || region !== state.region) return;
+            state.profileData = data;
+            await renderProfile(data);
+        } catch (error) {
+            if (el.point) { el.point.hidden = false; el.point.textContent = `Профиль недоступен: ${error.message}`; }
+        }
+    }
+
+    function loadChartJs() {
+        if (window.Chart) return Promise.resolve();
+        return new Promise((resolve, reject) => {
+            const script = document.createElement('script');
+            script.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js';
+            script.onload = resolve;
+            script.onerror = () => reject(new Error('Chart.js не загрузился'));
+            document.head.appendChild(script);
+        });
+    }
+
+    async function renderProfile(data) {
+        await loadChartJs();
+        const panel = $('m3d-profile');
+        panel.hidden = false;
+        setText($('m3d-profile-summary'), `${formatNumber(data.length_m / 1000, 1)} км · минимум ${formatNumber(data.min_m, 1)} м · максимум ${formatNumber(data.max_m, 1)} м · перепад ${formatNumber(data.range_m, 1)} м · NoData: ${data.nodata_count}`);
+        if (state.profileChart) state.profileChart.destroy();
+        state.profileChart = new window.Chart($('m3d-profile-chart'), {
+            type: 'line', data: { datasets: [{ label: 'Высота поверхности, м',
+                data: data.samples.map((item) => ({ x: item.distance_m / 1000, y: item.elevation_m })),
+                borderColor: '#2563EB', backgroundColor: 'rgba(37,99,235,0.12)', fill: true,
+                pointRadius: 0, spanGaps: false, tension: 0 }] },
+            options: { maintainAspectRatio: false, animation: false, parsing: false,
+                plugins: { legend: { display: false } },
+                scales: { x: { type: 'linear', title: { display: true, text: 'Расстояние, км' } },
+                          y: { title: { display: true, text: 'Высота, м' } } } },
+        });
+    }
+
+    function exportProfile() {
+        const data = state.profileData;
+        if (!data) return;
+        const rows = ['distance_m,lat,lon,elevation_m', ...data.samples.map((item) =>
+            [item.distance_m, item.lat, item.lon, item.elevation_m ?? ''].join(','))];
+        const blob = new Blob(['\ufeff', rows.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const anchor = document.createElement('a');
+        anchor.href = url;
+        anchor.download = `geoatlas-terrain-profile-${state.region}.csv`;
+        anchor.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
     function toggleMode() {
         state.mode = state.mode === '3d' ? '2d' : '3d';
         const is3d = state.mode === '3d';
@@ -863,7 +1197,10 @@
             el.mode.textContent = is3d ? '2D / 3D' : 'Вернуть 3D';
         }
         if (state.map) {
-            state.map.setLayoutProperty('m3d-extrusion', 'visibility', is3d ? 'visible' : 'none');
+            if (state.view === 'terrain' && state.map.getSource('m3d-dem')) {
+                state.map.setTerrain(is3d ? { source: 'm3d-dem', exaggeration: state.verticalScale } : null);
+            }
+            applyViewVisibility();
             if (!is3d) {
                 state.map.easeTo({ pitch: 0, bearing: 0, duration: 320 });
                 if (el.pitch) el.pitch.value = '0';
@@ -943,6 +1280,7 @@
             state.popup.remove();
             state.popup = null;
         }
+        clearProfile();
         if (state.map) {
             state.map.remove();
             state.map = null;
@@ -957,6 +1295,8 @@
                 return {
                     ready: state.ready,
                     region: state.region,
+                    view: state.view,
+                    terrainReady: !!state.terrainMeta,
                     indicator: state.indicator,
                     year: state.year,
                     mode: state.mode,
@@ -991,7 +1331,7 @@
             'fallbackLink', 'legend', 'legendTitle', 'legendYear', 'legendBar', 'legendMin',
             'legendMax', 'legendUnit', 'legendNote', 'legendMissing', 'toolbarRegion',
             'toolbarIndicator', 'toolbarYear', 'source', 'card', 'cardName', 'cardType',
-            'cardValue', 'cardUnit', 'cardDetail', 'cardOpen', 'cardAnalytics',
+            'cardValue', 'cardUnit', 'cardDetail', 'cardOpen', 'cardAnalytics', 'point',
         ].forEach((key) => {
             const id = 'm3d-' + key.replace(/[A-Z]/g, (letter) => '-' + letter.toLowerCase());
             el[key] = $(id);
@@ -1012,6 +1352,7 @@
         const params = new URLSearchParams(window.location.search);
         const requestedRegion = (params.get('region') || '').trim().toLowerCase();
         if (REGION_TITLES[requestedRegion]) state.region = requestedRegion;
+        if (params.get('view') === 'terrain') state.view = 'terrain';
         const requestedIndicator = (params.get('indicator') || '').trim();
         if (requestedIndicator) state.indicator = requestedIndicator;
         const requestedYear = Number(params.get('year'));
@@ -1020,6 +1361,7 @@
 
         exposeDebug();
         bindControls();
+        updateViewUI();
 
         if (!initMap()) {
             return;

@@ -77,9 +77,12 @@ def test_dictionary_term_of_the_day_and_logo_assets(anon_client):
     assert anon_client.get("/public/images/logo-sfedu-on-light.png").status_code == 200
 
     dict_html = anon_client.get("/dictionary").text
+    nav_js = anon_client.get("/public/nav.js").text
     assert "/public/sfedu_logo.png" not in dict_html
-    assert "/public/images/logo-sfedu-on-dark.png" in dict_html
-    assert "/public/images/logo-sfedu-on-light.png" in dict_html
+    assert "/public/sfedu_logo.png" not in nav_js
+    assert "/public/nav.js" in dict_html
+    assert "/public/images/logo-sfedu-on-dark.png" in nav_js
+    assert "/public/images/logo-sfedu-on-light.png" in nav_js
 
     # Term of the Day must be deterministic per Moscow calendar date
     t1 = anon_client.get("/api/dictionary/term-of-the-day?date=2026-11-29")

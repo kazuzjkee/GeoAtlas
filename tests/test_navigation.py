@@ -10,7 +10,7 @@ def test_shared_nav_assets_served(anon_client):
 
 
 def test_unified_header_and_branding_across_pages(anon_client):
-    routes = ["/", "/dictionary", "/dictionary/estestvennyy-prirost", "/analytics"]
+    routes = ["/", "/dictionary", "/dictionary/estestvennyy-prirost", "/analytics", "/maps3d", "/practicum"]
     for route in routes:
         r = anon_client.get(route)
         assert r.status_code == 200, f"{route} returned {r.status_code}"
@@ -18,23 +18,21 @@ def test_unified_header_and_branding_across_pages(anon_client):
         assert "/public/theme.js" in html
         assert "/public/nav.css" in html
         assert "/public/nav.js" in html
-        assert 'class="top-navbar"' in html
-        assert "/public/images/logo-sfedu-on-dark.png" in html
-        assert "/public/images/logo-sfedu-on-light.png" in html
-        assert "ИНоЗ ЮФУ" in html
-        assert 'id="ga-more-btn"' in html
-        assert 'id="ga-mobile-toggle"' in html
-        assert 'id="ga-mobile-drawer"' in html
-        assert 'id="theme-toggle"' in html
+        assert html.count('class="top-navbar" data-geoatlas-nav') == 1
+        assert 'id="ga-more-btn"' not in html
 
     admin_html = (BASE_DIR / "admin.html").read_text(encoding="utf-8")
     assert "/public/theme.js" in admin_html
     assert "/public/nav.css" in admin_html
     assert "/public/nav.js" in admin_html
-    assert 'class="top-navbar"' in admin_html
-    assert 'id="ga-more-btn"' in admin_html
-    assert 'id="ga-mobile-drawer"' in admin_html
-    assert admin_html.count('id="theme-toggle"') == 1
+    assert admin_html.count('class="top-navbar" data-geoatlas-nav') == 1
+    assert 'id="ga-more-btn"' not in admin_html
+
+    nav_js = (BASE_DIR / "public" / "nav.js").read_text(encoding="utf-8")
+    for token in ('logo-sfedu-on-dark.png', 'logo-sfedu-on-light.png', 'ИНоЗ ЮФУ',
+                  'ga-more-btn', 'ga-mobile-toggle', 'ga-mobile-drawer', 'theme-toggle',
+                  "fetch('/api/auth/me'", "['admin', 'teacher'].includes(user.role)"):
+        assert token in nav_js
 
 
 def test_auth_boundaries_preserved_with_unified_nav(anon_client):

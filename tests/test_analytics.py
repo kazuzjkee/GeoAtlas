@@ -234,10 +234,12 @@ def test_land_cover_nodata_and_geodata_monitor_validation(tmp_path):
 def test_ui_shared_theme_attribution_and_no_worldcover_diff():
     html = (BASE_DIR / "analytics.html").read_text(encoding="utf-8")
     js = (BASE_DIR / "public" / "analytics.js").read_text(encoding="utf-8")
+    nav_js = (BASE_DIR / "public" / "nav.js").read_text(encoding="utf-8")
     idx_html = (BASE_DIR / "index.html").read_text(encoding="utf-8")
 
     assert '/public/theme.js' in html
-    assert 'id="theme-toggle"' in html
+    assert '/public/nav.js' in html
+    assert 'id="theme-toggle"' in nav_js or 'id="theme-toggle"' in html
     assert 'value="diff"' not in html or 'Изменение 2021 vs 2020' not in html
     assert 'changes_2020_2021' not in js
     assert 'attributionControl: false' not in js

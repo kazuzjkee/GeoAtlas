@@ -37,6 +37,7 @@ import urllib.parse
 import db
 import auth_service
 import worldcover
+import terrain
 import backup_service
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -1424,12 +1425,90 @@ def api_passport_profile(region: str, oktmo: str) -> Dict[str, Any]:
 @app.get("/api/analytics/historical")
 def api_analytics_historical(region: str = "rostov", include_geometry: bool = True) -> Dict[str, Any]:
     bundle = _load_analytics_region_bundle(region)
+    hydro_urls = {}
+    for kind in ("rivers", "water_bodies"):
+        prefix = f"{bundle['region']}_{kind}_"
+        resource = next((name for name in sorted(os.listdir(MAPS_DIR))
+                         if name.startswith(prefix) and name.endswith(".geojson.gz")), None)
+        if resource:
+            hydro_urls[kind] = f"/public/maps/{resource[:-3]}"
     return {**bundle, "features": bundle["features"] if include_geometry else [],
+            "hydro_urls": hydro_urls,
             "geometry_issues": bundle["geometry_issues"] if include_geometry else [],
             "methodology_note": (
         "Исторические статистические ряды отображаются на современных муниципальных границах. "
         "Отсутствующие значения (null) не заменяются нулями и не интерполируются."
     )}
+
+
+def _terrain_metadata(region: str) -> Dict[str, Any]:
+    if region not in terrain.REGIONS:
+        raise HTTPException(status_code=400, detail="Поддерживаются регионы: rostov, krasnodar")
+    data = terrain.metadata(region)
+    if data is None:
+        raise HTTPException(status_code=503, detail="Рельеф региона ещё не подготовлен")
+    return data
+
+
+@app.get("/api/terrain/{region}/metadata")
+def api_terrain_metadata(region: str) -> Dict[str, Any]:
+    return _terrain_metadata(region)
+
+
+@app.get("/api/terrain/{region}/tiles/{z}/{x}/{y}.png")
+def api_terrain_tile(region: str, z: int, x: int, y: int) -> Response:
+    meta = _terrain_metadata(region)
+    if not meta["minzoom"] <= z <= meta["maxzoom"] or not (0 <= x < 2 ** z and 0 <= y < 2 ** z):
+        raise HTTPException(status_code=400, detail="Недопустимые координаты тайла рельефа")
+    png = terrain.tile(region, z, x, y)
+    if png is None:
+        raise HTTPException(status_code=404, detail="Тайл рельефа отсутствует")
+    return Response(content=png, media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/api/terrain/{region}/hypsometric/{z}/{x}/{y}.png")
+def api_terrain_hypsometric_tile(region: str, z: int, x: int, y: int) -> Response:
+    original = api_terrain_tile(region, z, x, y)
+    return Response(content=terrain.hypsometric_png(original.body), media_type="image/png",
+                    headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/api/terrain/{region}/point")
+def api_terrain_point(region: str, lat: float, lon: float) -> Dict[str, Any]:
+    meta = _terrain_metadata(region)
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        raise HTTPException(status_code=400, detail="Недопустимые координаты точки")
+    zoom = meta["maxzoom"]
+    elevation = terrain.point(region, lat, lon, zoom)
+    municipality = None
+    municipality_oktmo = None
+    if elevation is not None:
+        from shapely.geometry import Point, shape
+        for feature in _load_analytics_region_bundle(region)["features"]:
+            if shape(feature["geojson"]).covers(Point(lon, lat)):
+                municipality = feature.get("name")
+                municipality_oktmo = feature.get("oktmo")
+                break
+    return {"region": region, "lat": lat, "lon": lon, "elevation_m": elevation,
+            "municipality": municipality,
+            "municipality_oktmo": municipality_oktmo,
+            "source": meta["source"], "source_resolution": meta["source_resolution"],
+            "sample_zoom": zoom, "sample_resolution_m": round(terrain.ground_resolution(lat, zoom), 1),
+            "vertical_datum": "EGM2008", "nodata": elevation is None}
+
+
+@app.get("/api/terrain/{region}/profile")
+def api_terrain_profile(region: str, start_lat: float, start_lon: float,
+                        end_lat: float, end_lon: float) -> Dict[str, Any]:
+    meta = _terrain_metadata(region)
+    if not all((-90 <= lat <= 90 and -180 <= lon <= 180)
+               for lat, lon in ((start_lat, start_lon), (end_lat, end_lon))):
+        raise HTTPException(status_code=400, detail="Недопустимые координаты профиля")
+    if terrain.distance_m(start_lat, start_lon, end_lat, end_lon) > 500000:
+        raise HTTPException(status_code=400, detail="Длина профиля не должна превышать 500 км")
+    data = terrain.profile(region, (start_lat, start_lon), (end_lat, end_lon), meta["maxzoom"])
+    return {"region": region, "source": meta["source"], "sample_zoom": meta["maxzoom"],
+            "vertical_datum": "EGM2008", **data}
 
 
 @app.get("/api/analytics/land-cover")

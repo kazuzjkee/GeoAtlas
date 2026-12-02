@@ -14,8 +14,7 @@ def test_maps3d_page_uses_pinned_maplibre_and_shared_nav(anon_client):
     assert "/public/maps3d.js" in html
     assert "/public/nav.css" in html
     assert "/public/nav.js" in html
-    assert 'class="top-navbar"' in html
-    assert 'href="/maps3d" class="nav-flat-link active"' in html
+    assert 'class="top-navbar" data-geoatlas-nav' in html
     assert 'id="m3d-map"' in html
     assert 'id="m3d-indicator"' in html
     assert 'id="m3d-year"' in html
@@ -32,12 +31,12 @@ def test_maps3d_shared_navigation_links(anon_client):
         response = anon_client.get(route)
         assert response.status_code == 200, route
         html = response.text
-        assert 'href="/maps3d"' in html, route
-        assert "3D-карты" in html, route
+        assert 'class="top-navbar" data-geoatlas-nav' in html, route
 
     admin_html = (BASE_DIR / "admin.html").read_text(encoding="utf-8")
-    assert 'href="/maps3d"' in admin_html
-    assert "3D-карты" in admin_html
+    assert 'class="top-navbar" data-geoatlas-nav' in admin_html
+    nav_js = (BASE_DIR / "public" / "nav.js").read_text(encoding="utf-8")
+    assert "link('/maps3d', 'maps3d', '🧊 3D-карты')" in nav_js
 
 
 def test_maps3d_javascript_contract(client):

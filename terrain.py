@@ -1,0 +1,130 @@
+"""Read private regional Terrarium MBTiles without raster ETL dependencies."""
+from __future__ import annotations
+
+import io
+import math
+import os
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+from PIL import Image
+
+REGIONS = ("rostov", "krasnodar")
+HALF = 20037508.342789244
+SOURCE_RESOLUTION = "1 arc-second (about 30 m at the equator)"
+
+
+def archive(region: str) -> Path:
+    root = Path(os.environ.get("GEOATLAS_DATA_DIR", Path(__file__).resolve().parent / "data"))
+    return root / "terrain" / f"{region}.mbtiles"
+
+
+def metadata(region: str) -> dict | None:
+    path = archive(region)
+    if not path.is_file():
+        return None
+    try:
+        with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
+            data = dict(db.execute("SELECT name,value FROM metadata"))
+            if data.get("encoding") != "terrarium" or data.get("region") != region:
+                return None
+            data["minzoom"] = int(data["minzoom"])
+            data["maxzoom"] = int(data["maxzoom"])
+            stat = path.stat()
+            data["size_bytes"] = stat.st_size
+            data["version"] = f"{stat.st_size:x}-{stat.st_mtime_ns:x}"
+            data["source_resolution"] = SOURCE_RESOLUTION
+            return data
+    except (OSError, sqlite3.Error, ValueError, KeyError):
+        return None
+
+
+def tile(region: str, z: int, x: int, y: int) -> bytes | None:
+    path = archive(region)
+    with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
+        row = db.execute("SELECT tile_data FROM tiles WHERE zoom_level=? AND tile_column=? AND tile_row=?",
+                         (z, x, (1 << z) - 1 - y)).fetchone()
+    return row[0] if row else None
+
+
+def ground_resolution(lat: float, zoom: int) -> float:
+    return 2 * HALF * math.cos(math.radians(lat)) / (256 * (1 << zoom))
+
+
+def point(region: str, lat: float, lon: float, zoom: int) -> float | None:
+    if abs(lat) >= 85.05112878:
+        return None
+    fraction_x = (lon + 180) / 360 * (1 << zoom)
+    fraction_y = (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * (1 << zoom)
+    x, y = math.floor(fraction_x), math.floor(fraction_y)
+    if not (0 <= x < (1 << zoom) and 0 <= y < (1 << zoom)):
+        return None
+    png = tile(region, zoom, x, y)
+    if png is None:
+        return None
+    with Image.open(io.BytesIO(png)) as image:
+        pixel = image.convert("RGBA").getpixel((min(255, int((fraction_x - x) * 256)),
+                                                 min(255, int((fraction_y - y) * 256))))
+    if pixel[3] == 0:
+        return None
+    return pixel[0] * 256 + pixel[1] + pixel[2] / 256 - 32768
+
+
+def hypsometric_png(png: bytes) -> bytes:
+    """Color an existing DEM tile; preserve NoData alpha and negative heights."""
+    import numpy as np
+
+    with Image.open(io.BytesIO(png)) as image:
+        rgba = np.asarray(image.convert("RGBA"))
+    height = rgba[:, :, 0].astype(np.float32) * 256 + rgba[:, :, 1] + rgba[:, :, 2] / 256 - 32768
+    stops = [(-500, (26, 82, 143)), (0, (70, 141, 174)), (200, (113, 168, 115)),
+             (500, (202, 190, 122)), (1000, (180, 125, 86)), (2000, (123, 86, 73)),
+             (4000, (238, 239, 235))]
+    output = np.empty_like(rgba)
+    for channel in range(3):
+        output[:, :, channel] = np.interp(height, [item[0] for item in stops],
+                                          [item[1][channel] for item in stops]).astype(np.uint8)
+    output[:, :, 3] = rgba[:, :, 3]
+    result = io.BytesIO()
+    Image.fromarray(output, "RGBA").save(result, format="PNG", optimize=True)
+    return result.getvalue()
+
+
+def distance_m(a_lat: float, a_lon: float, b_lat: float, b_lon: float) -> float:
+    a1, a2 = math.radians(a_lat), math.radians(b_lat)
+    dlat, dlon = a2 - a1, math.radians(b_lon - a_lon)
+    h = math.sin(dlat / 2) ** 2 + math.cos(a1) * math.cos(a2) * math.sin(dlon / 2) ** 2
+    return 2 * 6371008.8 * math.asin(min(1, math.sqrt(h)))
+
+
+def profile(region: str, start: tuple[float, float], end: tuple[float, float], zoom: int) -> dict:
+    length = distance_m(*start, *end)
+    pixel_size = ground_resolution((start[0] + end[0]) / 2, zoom)
+    count = min(256, max(2, math.floor(length / pixel_size) + 1))
+    def vector(pair):
+        latitude, longitude = map(math.radians, pair)
+        return (math.cos(latitude) * math.cos(longitude),
+                math.cos(latitude) * math.sin(longitude), math.sin(latitude))
+    first, last = vector(start), vector(end)
+    omega = math.acos(max(-1, min(1, sum(a * b for a, b in zip(first, last)))))
+    samples = []
+    for index in range(count):
+        fraction = index / (count - 1)
+        if omega > 1e-10:
+            a = math.sin((1 - fraction) * omega) / math.sin(omega)
+            b = math.sin(fraction * omega) / math.sin(omega)
+            xx, yy, zz = (a * first[j] + b * last[j] for j in range(3))
+            lat = math.degrees(math.atan2(zz, math.hypot(xx, yy)))
+            lon = math.degrees(math.atan2(yy, xx))
+        else:
+            lat = start[0] + (end[0] - start[0]) * fraction
+            lon = start[1] + (end[1] - start[1]) * fraction
+        height = point(region, lat, lon, zoom)
+        samples.append({"distance_m": round(length * fraction, 1), "lat": round(lat, 6),
+                        "lon": round(lon, 6), "elevation_m": height})
+    heights = [item["elevation_m"] for item in samples if item["elevation_m"] is not None]
+    return {"length_m": round(length, 1), "sample_step_m": round(length / (count - 1), 1),
+            "pixel_resolution_m": round(pixel_size, 1), "min_m": min(heights) if heights else None,
+            "max_m": max(heights) if heights else None, "range_m": max(heights) - min(heights) if heights else None,
+            "nodata_count": count - len(heights), "samples": samples}

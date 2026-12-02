@@ -24,6 +24,9 @@ scripts/regions/
 *.db-wal
 *.db-shm
 *.sqlite*
+*.tif
+*.tiff
+**/terrain/*.mbtiles
 .pytest_cache/
 quiz_data/
 *.bak
