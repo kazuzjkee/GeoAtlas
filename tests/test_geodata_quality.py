@@ -12,20 +12,27 @@ def test_real_registry_passes_offline():
     report = geodata_monitor.build_quality_report(check_remote=False)
     assert report["summary"]["total_datasets"] == len(geodata_monitor.DATA_REGISTRY)
     assert report["summary"]["failed"] == 0
-    assert report["summary"]["overall_status"] == "pass"
+    # The source has no 2025 preschool_places value for Советский район (60652000),
+    # which is declared as coverage_latest=54/55 and must remain a visible warning.
+    assert report["summary"]["warned"] == 1
+    assert report["summary"]["overall_status"] == "warn"
     assert report["summary"]["not_checked"] == len(geodata_monitor.DATA_REGISTRY)
     assert all(ds["freshness_status"] == "not_checked" for ds in report["datasets"])
     assert all(ds["source_availability_status"] == "not_checked" for ds in report["datasets"])
 
     by_id = {d["id"]: d for d in report["datasets"]}
     assert by_id["rostov_passports"]["territory_count"] == 55
-    assert by_id["rostov_passports"]["coverage_pct"] == 100.0
+    assert by_id["rostov_passports"]["coverage_pct"] == 99.9
+    assert by_id["rostov_passports"]["missing_total"] == 1
     assert by_id["krasnodar_passports"]["territory_count"] == 44
     assert by_id["krasnodar_passports"]["coverage_pct"] == 100.0
     # Latest stat year preserved per indicator (not conflated with download date)
     rostov_inds = {i["key"]: i for i in by_id["rostov_passports"]["indicators"]}
     assert rostov_inds["births"]["latest_year"] == 2023
     assert rostov_inds["housing_commissioned"]["latest_year"] == 2025
+    assert rostov_inds["preschool_places"]["latest_year"] == 2025
+    assert rostov_inds["preschool_places"]["territories_with_data"] == 54
+    assert rostov_inds["preschool_places"]["missing_count"] == 1
 
 
 def test_missing_metadata_and_missing_file_fail(tmp_path):
@@ -104,7 +111,10 @@ def test_remote_freshness_unknown_vs_stale_and_fresh(monkeypatch):
         raise urllib.error.URLError("timeout")
 
     monkeypatch.setattr(geodata_monitor.urllib.request, "urlopen", _fail_urlopen)
-    entry = copy.deepcopy(geodata_monitor.DATA_REGISTRY[0])
+    # Use a fully covered passport; two independent checks are verified here:
+    # unknown remote freshness must not turn the local validation into a failure,
+    # while the separate declared Rostov coverage warning is covered above.
+    entry = copy.deepcopy(geodata_monitor.DATA_REGISTRY[1])
     res_unknown = geodata_monitor.evaluate_dataset(entry, check_remote=True)
     assert res_unknown["freshness_status"] == "unknown"
     assert res_unknown["newer_available"] is False
