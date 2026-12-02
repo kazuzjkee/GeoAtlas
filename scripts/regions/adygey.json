@@ -1,0 +1,28 @@
+{
+  "region": "adygey",
+  "title": "Республика Адыгея",
+  "region_osm_id": 253256,
+  "source_date": "2026-12-01",
+  "source_url": "https://download.openstreetmap.fr/extracts/russia/southern_federal_district/adygea_republic-latest.osm.pbf",
+  "source_sha256": "7b2112f167be51cbd5910a6dcaecd0cd70cdf7581922df52bb131e2d03570f15",
+  "relation_sha256": "0e6e6bbdbdf5ede3fc3b2685dfdc4a96f4021c40a7ce7543845580ef85d3bfb1",
+  "reference_url": "https://storage.yandexcloud.net/tochno-st-catalog/Rosstat/data_bdmo_118_v20260928/indicators/section41/data_Y48112013_112_v20260928.zip",
+  "reference_sha256": "e0bd56aee0f8b8bbfc3332d34617cb828a467af9e5cd0e6d027845b08676e8e8",
+  "reference_region": "Республика Адыгея",
+  "reference_year": "2024",
+  "reference_aggregate_codes": ["79600000", "79700000"],
+  "reference_license": "CC BY 4.0",
+  "osm_license": "ODbL 1.0",
+  "official_municipalities_url": "https://23.rosstat.gov.ru/list_of_municipalities_RA",
+  "municipalities": [
+    {"osm_id": 365283, "oktmo": "79605000", "name": "Гиагинский район", "reference_name": "Гиагинский муниципальный район", "center_node_id": 415008867, "center_name": "Гиагинская"},
+    {"osm_id": 365284, "oktmo": "79615000", "name": "Кошехабльский район", "reference_name": "Кошехабльский муниципальный район", "center_node_id": 367076815, "center_name": "Кошехабль"},
+    {"osm_id": 953559, "oktmo": "79618000", "name": "Красногвардейский район", "reference_name": "Красногвардейский муниципальный район", "center_node_id": 369790994, "center_name": "Красногвардейское"},
+    {"osm_id": 365277, "oktmo": "79622000", "name": "Майкопский район", "reference_name": "Майкопский муниципальный район", "center_node_id": 344033556, "center_name": "Тульский"},
+    {"osm_id": 365285, "oktmo": "79630000", "name": "Тахтамукайский район", "reference_name": "Тахтамукайский муниципальный район", "center_node_id": 369025581, "center_name": "Тахтамукай"},
+    {"osm_id": 953560, "oktmo": "79633000", "name": "Теучежский район", "reference_name": "Теучежский муниципальный район", "center_node_id": 367761426, "center_name": "Понежукай"},
+    {"osm_id": 365287, "oktmo": "79640000", "name": "Шовгеновский район", "reference_name": "Шовгеновский муниципальный район", "center_node_id": 344840729, "center_name": "Хакуринохабль"},
+    {"osm_id": 1850091, "oktmo": "79701000", "name": "городской округ Майкоп", "reference_name": "город Майкоп", "center_node_id": 191641244, "center_name": "Майкоп"},
+    {"osm_id": 1850083, "oktmo": "79703000", "name": "городской округ Адыгейск", "reference_name": "город Адыгейск", "center_node_id": 298455987, "center_name": "Адыгейск"}
+  ]
+}

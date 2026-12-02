@@ -7530,6 +7530,7 @@ var DuelManager = {
                         <select id="duel-region-select" style="width: 100%; background: #0F172A; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 10px; padding: 11px 14px; color: #FFFFFF; font-size: 13.5px; outline: none;">
                             <option value="rostov" ${currentReg === 'rostov' ? 'selected' : ''}>🌾 Ростовская область</option>
                             <option value="krasnodar" ${currentReg === 'krasnodar' ? 'selected' : ''}>🌻 Краснодарский край (Кубань)</option>
+                            ${(window.GEOATLAS_FEATURES && window.GEOATLAS_FEATURES.adygey_map_enabled) ? `<option value="adygey" ${currentReg === 'adygey' ? 'selected' : ''}>🏔️ Республика Адыгея</option>` : ''}
                             ${(window.GEOATLAS_FEATURES && window.GEOATLAS_FEATURES.russia_map_enabled) ? `<option value="russia" ${currentReg === 'russia' ? 'selected' : ''}>🇷🇺 Российская Федерация (Субъекты)</option>` : ''}
                         </select>
                     </div>

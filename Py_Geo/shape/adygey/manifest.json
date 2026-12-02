@@ -1,0 +1,70 @@
+{
+  "region": "adygey",
+  "title": "Республика Адыгея",
+  "source_date": "2026-12-01",
+  "source_url": "https://download.openstreetmap.fr/extracts/russia/southern_federal_district/adygea_republic-latest.osm.pbf",
+  "source_sha256": "7b2112f167be51cbd5910a6dcaecd0cd70cdf7581922df52bb131e2d03570f15",
+  "relation_sha256": "0e6e6bbdbdf5ede3fc3b2685dfdc4a96f4021c40a7ce7543845580ef85d3bfb1",
+  "relation_osm_base": "2026-12-02T02:53:34Z",
+  "reference_url": "https://storage.yandexcloud.net/tochno-st-catalog/Rosstat/data_bdmo_118_v20260928/indicators/section41/data_Y48112013_112_v20260928.zip",
+  "reference_sha256": "e0bd56aee0f8b8bbfc3332d34617cb828a467af9e5cd0e6d027845b08676e8e8",
+  "reference_year": "2024",
+  "official_municipalities_url": "https://23.rosstat.gov.ru/list_of_municipalities_RA",
+  "licenses": {
+    "geometry": "ODbL 1.0",
+    "reference": "CC BY 4.0"
+  },
+  "transformations": [
+    "OSM relations and admin_centre links validated against pinned IDs",
+    "municipal OKTMO and names validated against independent BDMO CSV",
+    "hydrography clipped to exact region boundary in EPSG:4326",
+    "geometry validity, union coverage and overlap checked in EPSG:6933"
+  ],
+  "counts": {
+    "region": 1,
+    "municipalities": 9,
+    "centers": 9,
+    "rivers": 3729,
+    "water_bodies": 1786
+  },
+  "neighbors_by_oktmo": {
+    "79605000": [
+      "79615000",
+      "79622000",
+      "79640000",
+      "79701000"
+    ],
+    "79615000": [
+      "79605000",
+      "79640000"
+    ],
+    "79618000": [
+      "79633000",
+      "79640000"
+    ],
+    "79622000": [
+      "79605000",
+      "79701000"
+    ],
+    "79630000": [
+      "79633000"
+    ],
+    "79633000": [
+      "79618000",
+      "79630000",
+      "79703000"
+    ],
+    "79640000": [
+      "79605000",
+      "79615000",
+      "79618000"
+    ],
+    "79701000": [
+      "79605000",
+      "79622000"
+    ],
+    "79703000": [
+      "79633000"
+    ]
+  }
+}
