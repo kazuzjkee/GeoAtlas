@@ -77,11 +77,27 @@
                 </div>
                 <div id="m3d-terrain-options" class="m3d-terrain-options" hidden>
                     <p id="m3d-terrain-resolution" class="m3d-source"></p>
-                    <label for="m3d-terrain-style">Оформление рельефа</label>
+                    <label for="m3d-terrain-style">Тематический слой</label>
                     <select id="m3d-terrain-style">
                         <option value="map">Картографическая подложка и отмывка</option>
-                        <option value="hypsometric">Высотная окраска и отмывка</option>
+                        <option value="hypsometric">Абсолютная высота (гипсометрия)</option>
+                        <option value="slope">Крутизна склонов (°)</option>
+                        <option value="aspect">Экспозиция склонов (румбы)</option>
+                        <option value="tri">Неоднородность рельефа (TRI, м)</option>
+                        <option value="relief">Локальный перепад высот (5×5, м)</option>
+                        <option value="worldcover">Земной покров ESA WorldCover</option>
                     </select>
+                    <div id="m3d-wc-year-wrap" class="m3d-range-row" hidden>
+                        <label for="m3d-wc-year">Набор ESA WorldCover</label>
+                        <select id="m3d-wc-year">
+                            <option value="2021" selected>2021 (v200, 10 м)</option>
+                            <option value="2020">2020 (v100, 10 м)</option>
+                        </select>
+                    </div>
+                    <div id="m3d-terrain-opacity-wrap" class="m3d-range-row" hidden>
+                        <label for="m3d-terrain-opacity">Прозрачность слоя <output id="m3d-terrain-opacity-value">75%</output></label>
+                        <input id="m3d-terrain-opacity" type="range" min="15" max="100" step="5" value="75">
+                    </div>
                     <label><input id="m3d-layer-rivers" type="checkbox" checked> Реки</label>
                     <label><input id="m3d-layer-water" type="checkbox" checked> Водоёмы</label>
                     <label><input id="m3d-layer-centers" type="checkbox" checked> Административные центры</label>
@@ -152,6 +168,7 @@
                 <span id="m3d-legend-year">2024</span>
             </div>
             <div id="m3d-legend-bar" class="m3d-legend-bar" aria-hidden="true"></div>
+            <div id="m3d-legend-classes" class="m3d-legend-classes" hidden></div>
             <div class="m3d-legend-scale">
                 <span id="m3d-legend-min">0</span>
                 <span id="m3d-legend-max">—</span>

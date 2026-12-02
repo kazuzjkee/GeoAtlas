@@ -32,6 +32,35 @@
     const BASEMAP_LIGHT = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}';
     const BASEMAP_DARK = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
     const BASEMAP_ATTRIBUTION = 'Tiles &copy; <a href="https://www.esri.com/" target="_blank" rel="noopener">Esri</a> &mdash; Esri, DeLorme, NAVTEQ';
+    const DERIVED_TERRAIN_LAYERS = ['slope', 'aspect', 'tri', 'relief'];
+    const WORLDCOVER_CLASSES = [
+        ['#006400', 'Деревья'],
+        ['#ffbb22', 'Кустарники'],
+        ['#ffff4c', 'Травы'],
+        ['#f096ff', 'Пашня'],
+        ['#fa0000', 'Застройка'],
+        ['#b4b4b4', 'Голые пов.'],
+        ['#0064c8', 'Водоёмы'],
+        ['#0096a0', 'Болота'],
+    ];
+    const SLOPE_CLASSES = [
+        ['#d1fae5', '0–5°'],
+        ['#fde047', '5–15°'],
+        ['#fb923c', '15–25°'],
+        ['#ef4444', '25–35°'],
+        ['#7f1d1d', '≥35°'],
+    ];
+    const ASPECT_CLASSES = [
+        ['#ef4444', 'С'],
+        ['#f97316', 'СВ'],
+        ['#eab308', 'В'],
+        ['#22c55e', 'ЮВ'],
+        ['#06b6d4', 'Ю'],
+        ['#3b82f6', 'ЮЗ'],
+        ['#8b5cf6', 'З'],
+        ['#ec4899', 'СЗ'],
+        ['#94a3b8', 'Плоские (<1°)'],
+    ];
 
     const state = {
         region: 'rostov',
@@ -45,6 +74,9 @@
         view: 'statistics',
         terrainMeta: null,
         terrainStyle: 'map',
+        terrainOpacity: 0.75,
+        worldcoverYear: '2021',
+        pendingOktmo: null,
         terrainToken: 0,
         profilePicking: false,
         profilePoints: [],
@@ -571,13 +603,22 @@
         updatePaint();
         if (state.view === 'terrain') applyViewVisibility();
         updateLegend();
+        if (state.pendingOktmo) {
+            const targetOktmo = state.pendingOktmo;
+            state.pendingOktmo = null;
+            focusTerritoryByOktmo(targetOktmo);
+        }
         updateToolbar();
         updateUrl();
 
         if (state.selected) {
             const selected = fc.features.find((item) => item.properties.oktmo === state.selected.oktmo);
-            if (selected) renderCard(selected.properties);
-            else clearSelection();
+            if (selected) {
+                if (state.view === 'terrain') renderTerrainCard(selected.properties.oktmo, selected.properties.name);
+                else renderCard(selected.properties);
+            } else {
+                clearSelection();
+            }
         }
 
         if (!state.ready) {
@@ -743,8 +784,9 @@
         if (cached) {
             state.bundle = cached;
             populateIndicatorSelect();
+            const hadPending = !!state.pendingOktmo;
             applySelection();
-            fitRegion();
+            if (!hadPending && !state.selected) fitRegion();
             if (state.view === 'terrain') enableTerrain();
             return;
         }
@@ -766,8 +808,9 @@
             state.cache.set(rk, data);
             state.bundle = data;
             populateIndicatorSelect();
+            const hadPending = !!state.pendingOktmo;
             applySelection();
-            fitRegion();
+            if (!hadPending && !state.selected) fitRegion();
             if (state.view === 'terrain') enableTerrain();
         } catch (error) {
             if (error && error.name === 'AbortError') return;
@@ -833,6 +876,21 @@
             applyViewVisibility();
             updateViewUI();
         });
+        const wcYearSelect = $('m3d-wc-year');
+        if (wcYearSelect) wcYearSelect.addEventListener('change', () => {
+            state.worldcoverYear = wcYearSelect.value === '2020' ? '2020' : '2021';
+            if (state.map && state.map.getSource('m3d-worldcover-data')) {
+                const src = state.map.getSource('m3d-worldcover-data');
+                if (src && src.setTiles) src.setTiles([`/api/analytics/land-cover/tiles/${state.region}/${state.worldcoverYear}/{z}/{x}/{y}.png`]);
+            }
+            updateViewUI();
+        });
+        const opacityInput = $('m3d-terrain-opacity');
+        if (opacityInput) opacityInput.addEventListener('input', () => {
+            state.terrainOpacity = Math.max(0.15, Math.min(1, Number(opacityInput.value) / 100));
+            setText($('m3d-terrain-opacity-value'), `${Math.round(state.terrainOpacity * 100)}%`);
+            applyViewVisibility();
+        });
         for (const id of ['m3d-layer-rivers', 'm3d-layer-water', 'm3d-layer-centers', 'm3d-layer-boundaries']) {
             const checkbox = $(id);
             if (checkbox) checkbox.addEventListener('change', applyViewVisibility);
@@ -842,6 +900,11 @@
             clearProfile();
             state.profilePicking = true;
             $('m3d-profile-toggle').textContent = 'Выберите первую точку на карте';
+            if (el.point) {
+                el.point.hidden = false;
+                el.point.style.pointerEvents = 'none';
+                el.point.textContent = 'Выберите первую точку профиля на карте.';
+            }
             setPanelOpen(false);
         });
         on('m3d-profile-clear', clearProfile);
@@ -907,15 +970,54 @@
         if (el.panelToggle) el.panelToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
     }
 
+    function focusTerritoryByOktmo(oktmo) {
+        if (!state.map || !state.featureCollection) return;
+        const feat = state.featureCollection.features.find((f) => String(f.properties.oktmo) === String(oktmo));
+        if (!feat) return;
+        state.selected = { oktmo: feat.properties.oktmo, name: feat.properties.name };
+        const selSrc = state.map.getSource('selected');
+        if (selSrc) selSrc.setData({ type: 'FeatureCollection', features: [feat] });
+
+        const ring = feat.geometry && feat.geometry.type === 'Polygon'
+            ? feat.geometry.coordinates[0]
+            : (feat.geometry && feat.geometry.type === 'MultiPolygon' ? feat.geometry.coordinates[0][0] : null);
+        if (Array.isArray(ring) && ring.length) {
+            let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+            for (const pt of ring) {
+                if (pt[0] < minX) minX = pt[0];
+                if (pt[1] < minY) minY = pt[1];
+                if (pt[0] > maxX) maxX = pt[0];
+                if (pt[1] > maxY) maxY = pt[1];
+            }
+            if (Number.isFinite(minX)) {
+                state.map.fitBounds([[minX, minY], [maxX, maxY]], {
+                    padding: 60, maxZoom: 10.5, pitch: state.mode === '3d' ? Math.max(40, state.pitch) : 0, duration: 550,
+                });
+            }
+        }
+        if (state.view === 'terrain') {
+            renderTerrainCard(feat.properties.oktmo, feat.properties.name);
+        } else {
+            renderCard(feat.properties);
+        }
+        setPanelOpen(true);
+    }
+
     function removeTerrain() {
         if (!state.map) return;
         state.centerMarkers.forEach((marker) => marker.remove());
         state.centerMarkers = [];
         state.map.setTerrain(null);
-        for (const id of ['m3d-profile-line', 'm3d-hillshade', 'm3d-hypsometric', 'm3d-water', 'm3d-rivers', 'm3d-centers']) {
+        const layerIds = ['m3d-profile-line', 'm3d-hillshade', 'm3d-hypsometric', 'm3d-worldcover', 'm3d-water', 'm3d-rivers', 'm3d-centers'];
+        const sourceIds = ['m3d-profile-data', 'm3d-dem', 'm3d-hypsometric-data', 'm3d-worldcover-data', 'm3d-water-data', 'm3d-rivers-data', 'm3d-centers-data'];
+        for (const lyr of DERIVED_TERRAIN_LAYERS) {
+            layerIds.push(`m3d-${lyr}`);
+            sourceIds.push(`m3d-${lyr}-data`);
+        }
+        for (const id of layerIds) {
             if (state.map.getLayer(id)) state.map.removeLayer(id);
         }
-        for (const id of ['m3d-profile-data', 'm3d-dem', 'm3d-hypsometric-data', 'm3d-water-data', 'm3d-rivers-data', 'm3d-centers-data']) {
+        for (const id of sourceIds) {
             if (state.map.getSource(id)) state.map.removeSource(id);
         }
     }
@@ -925,10 +1027,16 @@
         const terrainView = state.view === 'terrain';
         state.map.setLayoutProperty('m3d-flat', 'visibility', terrainView ? 'none' : 'visible');
         state.map.setLayoutProperty('m3d-extrusion', 'visibility', terrainView || state.mode === '2d' ? 'none' : 'visible');
-        if (state.map.getLayer('m3d-hypsometric')) state.map.setLayoutProperty('m3d-hypsometric', 'visibility',
-            terrainView && state.terrainStyle === 'hypsometric' ? 'visible' : 'none');
-        state.map.setPaintProperty('basemap', 'raster-opacity',
-            terrainView && state.terrainStyle === 'hypsometric' ? 0.12 : 0.94);
+        const rasterStyles = ['hypsometric', 'worldcover', ...DERIVED_TERRAIN_LAYERS];
+        for (const st of rasterStyles) {
+            const lid = `m3d-${st}`;
+            if (state.map.getLayer(lid)) {
+                state.map.setLayoutProperty(lid, 'visibility', terrainView && state.terrainStyle === st ? 'visible' : 'none');
+                state.map.setPaintProperty(lid, 'raster-opacity', state.terrainOpacity);
+            }
+        }
+        const dimBasemap = terrainView && state.terrainStyle !== 'map';
+        state.map.setPaintProperty('basemap', 'raster-opacity', dimBasemap ? 0.16 : 0.94);
         for (const [layer, checkbox] of [['m3d-rivers', 'm3d-layer-rivers'], ['m3d-water', 'm3d-layer-water'],
                                         ['m3d-centers', 'm3d-layer-centers'], ['m3d-outline', 'm3d-layer-boundaries']]) {
             if (state.map.getLayer(layer)) state.map.setLayoutProperty(layer, 'visibility',
@@ -996,7 +1104,31 @@
             state.map.addLayer({ id: 'm3d-hillshade', type: 'hillshade', source: 'm3d-dem',
                 paint: { 'hillshade-exaggeration': 0.45 } }, 'm3d-flat');
             state.map.addLayer({ id: 'm3d-hypsometric', type: 'raster', source: 'm3d-hypsometric-data',
-                layout: { visibility: 'none' }, paint: { 'raster-opacity': 0.72 } }, 'm3d-flat');
+                layout: { visibility: 'none' }, paint: { 'raster-opacity': state.terrainOpacity } }, 'm3d-flat');
+
+            const derived = metadata.derived_layers || {};
+            for (const lyr of DERIVED_TERRAIN_LAYERS) {
+                const lmeta = derived[lyr];
+                if (!lmeta) continue;
+                state.map.addSource(`m3d-${lyr}-data`, {
+                    type: 'raster', tileSize: 256, minzoom: lmeta.minzoom, maxzoom: lmeta.maxzoom,
+                    tiles: [`/api/terrain/${region}/layers/${lyr}/{z}/{x}/{y}.png?v=${encodeURIComponent(lmeta.version)}`],
+                    attribution: metadata.notice,
+                });
+                state.map.addLayer({
+                    id: `m3d-${lyr}`, type: 'raster', source: `m3d-${lyr}-data`,
+                    layout: { visibility: 'none' }, paint: { 'raster-opacity': state.terrainOpacity },
+                }, 'm3d-flat');
+            }
+            state.map.addSource('m3d-worldcover-data', {
+                type: 'raster', tileSize: 256, minzoom: 6, maxzoom: 11,
+                tiles: [`/api/analytics/land-cover/tiles/${region}/${state.worldcoverYear}/{z}/{x}/{y}.png`],
+                attribution: '© ESA WorldCover project 2020/2021 / Contains modified Copernicus Sentinel data (2020/2021) processed by ESA WorldCover consortium',
+            });
+            state.map.addLayer({
+                id: 'm3d-worldcover', type: 'raster', source: 'm3d-worldcover-data',
+                layout: { visibility: 'none' }, paint: { 'raster-opacity': state.terrainOpacity },
+            }, 'm3d-flat');
             if (state.mode === '3d') state.map.setTerrain({ source: 'm3d-dem', exaggeration: state.verticalScale });
             addTerrainLayers(region, token);
             applyViewVisibility();
@@ -1038,22 +1170,111 @@
             ? 'Реальная цифровая модель поверхности: включает здания и растительность.'
             : 'Высота столбцов — выбранный статистический показатель, а не высота рельефа.';
         if (el.scale) el.scale.min = terrainView ? '1' : '0.2';
+        const wcWrap = $('m3d-wc-year-wrap');
+        if (wcWrap) wcWrap.hidden = !(terrainView && state.terrainStyle === 'worldcover');
+        const opWrap = $('m3d-terrain-opacity-wrap');
+        if (opWrap) opWrap.hidden = !(terrainView && state.terrainStyle !== 'map');
+        const classesBox = $('m3d-legend-classes');
+
+        function renderClasses(items) {
+            if (!classesBox) return;
+            classesBox.hidden = false;
+            classesBox.innerHTML = items.map(([col, lbl]) =>
+                `<span class="m3d-legend-chip"><span class="m3d-legend-swatch" style="background:${col}"></span>${escapeHtml(lbl)}</span>`
+            ).join('');
+        }
+
         if (terrainView) {
-            if (el.card) el.card.hidden = true;
-            setText(el.legendTitle, 'Рельеф · Copernicus GLO-30');
-            setText(el.legendYear, 'DSM');
-            const hypso = state.terrainStyle === 'hypsometric';
-            if (el.legendBar) {
-                el.legendBar.hidden = !hypso;
-                el.legendBar.style.background = 'linear-gradient(90deg, #1a528f, #468dae, #71a873, #cabe7a, #b47d56, #7b5649, #eeefeb)';
+            if (el.card && !state.selected) el.card.hidden = true;
+            if (classesBox) classesBox.hidden = true;
+            const st = state.terrainStyle;
+            const derived = (state.terrainMeta && state.terrainMeta.derived_layers) || {};
+            const missingDerived = DERIVED_TERRAIN_LAYERS.includes(st) && !derived[st];
+
+            if (st === 'slope') {
+                setText(el.legendTitle, 'Крутизна склонов');
+                setText(el.legendYear, 'Horn 1981');
+                if (el.legendBar) el.legendBar.hidden = true;
+                if (el.legendMin) el.legendMin.hidden = true;
+                if (el.legendMax) el.legendMax.hidden = true;
+                renderClasses(SLOPE_CLASSES);
+                setText(el.legendUnit, 'Уклон поверхности, градусы (°)');
+                setText(el.legendNote, missingDerived
+                    ? 'Слой крутизны склонов ещё не установлен на сервере.'
+                    : 'Метрическая сетка 30 м (Albers), веб-тайлы z6–z10. Водные поверхности исключены из зональной статистики.');
+                setText(el.legendMissing, 'NoData не заменяется нулём.');
+                setText(el.source, state.terrainMeta ? state.terrainMeta.notice : 'Copernicus DEM GLO-30 Public.');
+            } else if (st === 'aspect') {
+                setText(el.legendTitle, 'Экспозиция склонов');
+                setText(el.legendYear, '8 румбов');
+                if (el.legendBar) el.legendBar.hidden = true;
+                if (el.legendMin) el.legendMin.hidden = true;
+                if (el.legendMax) el.legendMax.hidden = true;
+                renderClasses(ASPECT_CLASSES);
+                setText(el.legendUnit, 'Азимут склона (циклическая шкала)');
+                setText(el.legendNote, missingDerived
+                    ? 'Слой экспозиции ещё не установлен на сервере.'
+                    : 'Порог плоских участков < 1,0°. Сетка 30 м (Albers), веб-тайлы z6–z10.');
+                setText(el.legendMissing, 'NoData не заменяется нулём.');
+                setText(el.source, state.terrainMeta ? state.terrainMeta.notice : 'Copernicus DEM GLO-30 Public.');
+            } else if (st === 'tri') {
+                setText(el.legendTitle, 'Неоднородность рельефа (TRI)');
+                setText(el.legendYear, 'Riley 1999');
+                if (el.legendBar) {
+                    el.legendBar.hidden = false;
+                    el.legendBar.style.background = 'linear-gradient(90deg, #f8fafc, #fed7aa, #f97316, #be123c, #581c87)';
+                }
+                if (el.legendMin) { el.legendMin.hidden = false; setText(el.legendMin, '0 м'); }
+                if (el.legendMax) { el.legendMax.hidden = false; setText(el.legendMax, '≥150 м'); }
+                setText(el.legendUnit, 'TRI = √Σ(zᵢ − z₀)² в окне 3×3 (м)');
+                setText(el.legendNote, missingDerived
+                    ? 'Слой TRI ещё не установлен на сервере.'
+                    : 'Индекс пересечённости рельефа в метрах по 30-м сетке (веб-тайлы z6–z10).');
+                setText(el.legendMissing, 'Не смешивается с перепадом высот и TPI.');
+                setText(el.source, state.terrainMeta ? state.terrainMeta.notice : 'Copernicus DEM GLO-30 Public.');
+            } else if (st === 'relief') {
+                setText(el.legendTitle, 'Локальный перепад высот');
+                setText(el.legendYear, '5×5 (150 м)');
+                if (el.legendBar) {
+                    el.legendBar.hidden = false;
+                    el.legendBar.style.background = 'linear-gradient(90deg, #ecfdf5, #6ee7b7, #facc15, #ea580c, #7f1d1d)';
+                }
+                if (el.legendMin) { el.legendMin.hidden = false; setText(el.legendMin, '0 м'); }
+                if (el.legendMax) { el.legendMax.hidden = false; setText(el.legendMax, '≥400 м'); }
+                setText(el.legendUnit, 'max − min в окне 5×5 пикселей (м)');
+                setText(el.legendNote, missingDerived
+                    ? 'Слой локального перепада ещё не установлен на сервере.'
+                    : 'Размах высот в скользящем окне 150×150 м (веб-тайлы z6–z10).');
+                setText(el.legendMissing, 'NoData не заменяется нулём.');
+                setText(el.source, state.terrainMeta ? state.terrainMeta.notice : 'Copernicus DEM GLO-30 Public.');
+            } else if (st === 'worldcover') {
+                setText(el.legendTitle, 'Земной покров · ESA WorldCover');
+                setText(el.legendYear, state.worldcoverYear);
+                if (el.legendBar) el.legendBar.hidden = true;
+                if (el.legendMin) el.legendMin.hidden = true;
+                if (el.legendMax) el.legendMax.hidden = true;
+                renderClasses(WORLDCOVER_CLASSES);
+                setText(el.legendUnit, 'Исходное разрешение 10 м · Nearest-neighbor (z6–z11)');
+                setText(el.legendNote, 'Наложение классов земного покрова на поверхность DEM. Различия версий 2020 (v100) и 2021 (v200) не трактуются как прямые изменения.');
+                setText(el.legendMissing, 'Категориальные коды сохраняются без сглаживания.');
+                setText(el.source, '© ESA WorldCover project 2020/2021 / Copernicus Sentinel data; рельеф: Copernicus DEM GLO-30.');
+            } else {
+                setText(el.legendTitle, 'Рельеф · Copernicus GLO-30');
+                setText(el.legendYear, 'DSM');
+                const hypso = st === 'hypsometric';
+                if (el.legendBar) {
+                    el.legendBar.hidden = !hypso;
+                    el.legendBar.style.background = 'linear-gradient(90deg, #1a528f, #468dae, #71a873, #cabe7a, #b47d56, #7b5649, #eeefeb)';
+                }
+                if (el.legendMin) { el.legendMin.hidden = !hypso; setText(el.legendMin, '−500 м'); }
+                if (el.legendMax) { el.legendMax.hidden = !hypso; setText(el.legendMax, '4 000 м'); }
+                setText(el.legendUnit, 'Абсолютные высоты, м · EGM2008');
+                setText(el.legendNote, `${hypso ? 'Высотная окраска и отмывка.' : 'Аналитическая отмывка.'} Нажмите на карту для высоты точки. Веб-тайлы передискретизированы.`);
+                setText(el.legendMissing, 'NoData не заменяется нулём.');
+                setText(el.source, state.terrainMeta ? state.terrainMeta.notice : 'Copernicus DEM GLO-30 Public.');
             }
-            if (el.legendMin) { el.legendMin.hidden = !hypso; setText(el.legendMin, '−500 м'); }
-            if (el.legendMax) { el.legendMax.hidden = !hypso; setText(el.legendMax, '4 000 м'); }
-            setText(el.legendUnit, 'Абсолютные высоты, м · EGM2008');
-            setText(el.legendNote, `${hypso ? 'Высотная окраска и отмывка.' : 'Аналитическая отмывка.'} Нажмите на карту для высоты точки. Веб-тайлы передискретизированы.`);
-            setText(el.legendMissing, 'NoData не заменяется нулём.');
-            setText(el.source, state.terrainMeta ? state.terrainMeta.notice : 'Copernicus DEM GLO-30 Public.');
         } else {
+            if (classesBox) classesBox.hidden = true;
             if (state.selected) {
                 const selected = state.featureCollection.features.find((item) => item.properties.oktmo === state.selected.oktmo);
                 if (selected) renderCard(selected.properties);
@@ -1087,6 +1308,34 @@
         updateUrl();
     }
 
+    async function renderTerrainCard(oktmo, fallbackName) {
+        if (!el.card || !oktmo) return;
+        try {
+            const res = await fetch(`/api/terrain/${state.region}/municipalities/${encodeURIComponent(oktmo)}`);
+            if (!res.ok) return;
+            const payload = await res.json();
+            const m = payload.municipality || {};
+            el.card.hidden = false;
+            setText(el.cardName, m.name || fallbackName || 'Территория');
+            setText(el.cardType, 'Морфометрия рельефа (Copernicus GLO-30)');
+            setText(el.cardValue, m.elev_mean_m !== undefined ? formatNumber(m.elev_mean_m, 1) : '—');
+            setText(el.cardUnit, 'м (ср. высота)');
+            const parts = [
+                `Диапазон: <strong>${formatNumber(m.elev_min_m, 1)}…${formatNumber(m.elev_max_m, 1)} м</strong> (перепад ${formatNumber(m.elev_range_m, 1)} м)`,
+                m.slope_mean_deg !== null && m.slope_mean_deg !== undefined ? `Ср. уклон: <strong>${formatNumber(m.slope_mean_deg, 1)}°</strong>` : null,
+                m.tri_mean_m !== null && m.tri_mean_m !== undefined ? `Ср. TRI: <strong>${formatNumber(m.tri_mean_m, 1)} м</strong>` : null,
+                `Покрытие DEM: ${formatNumber(m.dem_coverage_pct, 1)}%`,
+            ].filter(Boolean);
+            if (el.cardDetail) el.cardDetail.innerHTML = parts.join(' · ');
+            if (el.cardOpen) {
+                el.cardOpen.href = `/map/${state.region}?passport=${encodeURIComponent(oktmo)}&center=${encodeURIComponent(m.name || fallbackName || '')}`;
+            }
+            if (el.cardAnalytics) {
+                el.cardAnalytics.href = `/analytics?region=${encodeURIComponent(state.region)}&oktmo=${encodeURIComponent(oktmo)}`;
+            }
+        } catch (err) { /* ignore optional card error */ }
+    }
+
     async function inspectTerrainPoint(lngLat) {
         if (!el.point || !state.terrainMeta) return;
         el.point.hidden = false;
@@ -1096,12 +1345,22 @@
             if (!response.ok) throw new Error(`HTTP ${response.status}`);
             const point = await response.json();
             if (state.view !== 'terrain' || point.region !== state.region) return;
-            el.point.textContent = `${point.lat.toFixed(5)}° с. ш., ${point.lon.toFixed(5)}° в. д. · ${point.nodata ? 'NoData' : formatNumber(point.elevation_m, 1) + ' м'} · ${point.municipality || 'Вне муниципальных границ'} · ${point.source} · веб-пиксель ≈ ${point.sample_resolution_m} м.`;
+            const morphoParts = [];
+            if (point.slope_deg !== null && point.slope_deg !== undefined) morphoParts.push(`уклон ${formatNumber(point.slope_deg, 1)}°`);
+            if (point.aspect_label) morphoParts.push(`экспозиция: ${point.aspect_label}`);
+            if (point.tri_m !== null && point.tri_m !== undefined) morphoParts.push(`TRI ${formatNumber(point.tri_m, 1)} м`);
+            if (point.relief_m !== null && point.relief_m !== undefined) morphoParts.push(`перепад 5×5: ${formatNumber(point.relief_m, 1)} м`);
+            const morphoText = morphoParts.length ? ` · ${morphoParts.join(' · ')}` : '';
+            el.point.textContent = `${point.lat.toFixed(5)}° с. ш., ${point.lon.toFixed(5)}° в. д. · ${point.nodata ? 'NoData' : formatNumber(point.elevation_m, 1) + ' м'}${morphoText} · ${point.municipality || 'Вне муниципальных границ'} · ${point.source} · веб-пиксель ≈ ${point.sample_resolution_m} м.`;
             if (point.municipality_oktmo) {
                 const passport = document.createElement('a');
                 passport.href = `/map/${state.region}?passport=${encodeURIComponent(point.municipality_oktmo)}&center=${encodeURIComponent(point.municipality)}`;
                 passport.textContent = ' Открыть географический паспорт';
                 el.point.appendChild(passport);
+                state.selected = { oktmo: point.municipality_oktmo, name: point.municipality };
+                if (!window.matchMedia || !window.matchMedia('(max-width: 900px)').matches) {
+                    renderTerrainCard(point.municipality_oktmo, point.municipality);
+                }
             }
         } catch (error) { el.point.textContent = `Высота недоступна: ${error.message}`; }
     }
@@ -1110,6 +1369,7 @@
         state.profilePicking = false;
         state.profilePoints = [];
         state.profileData = null;
+        if (el.point) el.point.style.pointerEvents = '';
         const button = $('m3d-profile-toggle');
         if (button) button.textContent = 'Построить профиль по двум точкам';
         const panel = $('m3d-profile');
@@ -1128,6 +1388,7 @@
             return;
         }
         state.profilePicking = false;
+        if (el.point) el.point.style.pointerEvents = '';
         $('m3d-profile-toggle').textContent = 'Построить новый профиль';
         const [[startLon, startLat], [endLon, endLat]] = state.profilePoints;
         if (!state.map.getSource('m3d-profile-data')) {
@@ -1358,6 +1619,13 @@
         const requestedRegion = (params.get('region') || '').trim().toLowerCase();
         if (REGION_TITLES[requestedRegion]) state.region = requestedRegion;
         if (params.get('view') === 'terrain') state.view = 'terrain';
+        const requestedLayer = (params.get('layer') || '').trim();
+        if (['map', 'hypsometric', 'worldcover', ...DERIVED_TERRAIN_LAYERS].includes(requestedLayer)) {
+            state.terrainStyle = requestedLayer;
+            if ($('m3d-terrain-style')) $('m3d-terrain-style').value = requestedLayer;
+        }
+        const requestedOktmo = (params.get('oktmo') || '').replace(/\D/g, '').slice(0, 8);
+        if (requestedOktmo.length === 8) state.pendingOktmo = requestedOktmo;
         const requestedIndicator = (params.get('indicator') || '').trim();
         if (requestedIndicator) state.indicator = requestedIndicator;
         const requestedYear = Number(params.get('year'));

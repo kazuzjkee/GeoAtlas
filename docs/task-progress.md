@@ -236,3 +236,29 @@
 - В `.github/workflows/docker-publish.yml`, `Dockerfile` и `.dockerignore` встроена автоматическая подготовка и проверка `/app/geodata/terrain/` перед сборкой образа; при отсутствии релиза `dem-v1` CI собирает архивы из Copernicus S3 и публикует их в Release Assets.
 - В `public/maps3d.js` скрыто предупреждение о недоступности рельефа в статистическом режиме.
 - Проверено на Python 3.11.18: `pytest` — 184 passed, 65 skipped; `docker build` и `scripts/docker_smoke.py --require-terrain` с подключённым volume `/app/data` подтвердили HTTP 200 для `/api/terrain/{region}/metadata` и `/api/terrain/{region}/point` без изменения SQLite.
+
+## GeoAtlas 2.2.4 — Блок A: сохранение DEM и морфометрические расчёты (02.12.2026)
+
+- Все 38 исходных Copernicus DEM GLO-30 COG перенесены и верифицированы по SHA-256 в постоянном локальном хранилище `%LOCALAPPDATA%\GeoAtlas\copdem30_cache`.
+- Реализованы `terrain_metrics.py` (Horn 1981 уклон/экспозиция, порог плоских < 1°, Riley TRI 3×3, локальный перепад высот 5×5, TPI, детерминированные выводы) и `scripts/build_terrain_metrics.py` (бесшовная 30-метровая сетка Albers Equal Area Conic, исключение водных поверхностей ESA WorldCover 2021).
+- Сформированы `public/maps/terrain_municipal_stats.json` (265 114 байт; 55/55 МО Ростова и 44/44 МО Краснодара со 100% покрытием DEM) и 8 компактных производных MBTiles `z6–z10` (суммарно 72,44 МиБ: `slope`, `aspect`, `tri`, `relief` для обоих регионов).
+- Целевые тесты `tests/test_terrain_metrics.py`: 4 passed (горизонталь, отрицательные высоты, уклон 45°/15°, 4 стороны экспозиции, NoData, краевые эффекты, разделение TRI и локального перепада, правила выводов). Далее: Блок B (тематические слои и интеграция ESA WorldCover на `/maps3d`).
+
+## GeoAtlas 2.2.4 — Блок B: тематические карты и интеграция WorldCover (02.12.2026)
+
+- В `terrain.py` и `server.py` добавлены маршруты `/api/terrain/{region}/layers/{layer}/{z}/{x}/{y}.png` (`slope`, `aspect`, `tri`, `relief`), `/api/terrain/{region}/municipalities/{oktmo}`, расширение `/api/terrain/{region}/point` (уклон, экспозиция, TRI, локальный перепад) и `/api/terrain/{region}/metadata` (`derived_layers`).
+- На `/maps3d` (`maps3d.html`, `public/maps3d.css`, `public/maps3d.js`) в режиме «Рельеф» добавлен переключатель тематического слоя: подложка, гипсометрия, крутизна склонов, экспозиция (циклическая 8-румбовая шкала + плоские <1°), TRI, локальный перепад 5×5 и ESA WorldCover (с переключателем 2021/2020 и слайдером прозрачности поверх 3D DEM и отмывки, с сохранением камеры и региона).
+- Добавлена поддержка deep-link `?oktmo=...` и `?layer=...` с фокусировкой камеры и карточкой морфометрии муниципалитета. Синтаксис `node --check public/maps3d.js` пройден. Далее: Блок C (муниципальные паспорта и PDF).
+
+## GeoAtlas 2.2.4 — Блок C: муниципальная статистика, паспорта и PDF (02.12.2026)
+
+- В `server.py` (`/api/passports/{region}/{oktmo}/profile`) интегрированы `terrain_morphometry`, `terrain_region_summary`, `terrain_methodology` и `terrain_summary` из `public/maps/terrain_municipal_stats.json` (общий источник для Web и PDF).
+- В `quiz.js` и `public/map.css` во вкладку паспорта «Территория и природа» добавлен подраздел «Рельеф и морфометрия (Copernicus DEM GLO-30)» с кнопкой перехода `🏔️ Исследовать рельеф в 3D`, 4 KPI-карточками, детерминированными выводами и 4 графиками Chart.js (гистограмма высот, крутизна склонов, роза экспозиций, гипсометрическая кривая).
+- В `buildPassportReport` добавлен аналогичный раздел для PDF-экспорта. Синтаксис `node --check quiz.js` пройден. Далее: Блок D (тесты, манифест/документация, визуальные и финальные проверки).
+
+## GeoAtlas 2.2.4 — Блок D: интеграция, тесты, манифест и финальная проверка (02.12.2026)
+
+- Добавлена двусторонняя связь между паспортом и `/maps3d`: кнопка `🏔️ Исследовать рельеф в 3D` открывает `/maps3d?region=...&view=terrain&oktmo=...`, фокусирует камеру на муниципалитете и раскрывает карточку морфометрии со ссылкой обратно на паспорт.
+- Обновлены `scripts/terrain_manifest.json` (`version: 2.2.4-morpho1`, 10 архивов: `dem` и 4 производных слоя `slope`, `aspect`, `tri`, `relief` для обоих регионов), `.github/workflows/docker-publish.yml`, `docs/terrain.md` и `tests/test_analytics.py` (`terrain_municipal_stats.json`).
+- В `tests/test_terrain_metrics.py` покрыты unit-тесты морфометрии (Horn 1981, Riley TRI, перепад, NoData, краевые эффекты, детерминированные выводы) и интеграционные проверки API производных тайлов и муниципальной морфометрии.
+- Выполнены браузерные проверки светлой/тёмной темы и адаптивности (`320, 390, 768, 1366 px`) для паспорта и `/maps3d`.

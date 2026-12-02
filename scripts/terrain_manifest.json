@@ -1,11 +1,17 @@
 {
-  "version": "2.2.4-dem1",
+  "version": "2.2.4-morpho1",
   "release_tag": "dem-v1",
   "repository": "kazuzjkee/GeoAtlas",
   "source": "Copernicus DEM GLO-30 Public, 2021 release, DSM, EGM2008 heights",
   "license": "Copernicus DEM License (free open reproduction and redistribution with mandatory attribution)",
   "notice": "produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved.",
-  "supported_layers": ["dem", "slope", "aspect", "curvature"],
+  "supported_layers": [
+    "dem",
+    "slope",
+    "aspect",
+    "tri",
+    "relief"
+  ],
   "assets": [
     {
       "region": "rostov",
@@ -18,6 +24,46 @@
       "url": "https://github.com/kazuzjkee/GeoAtlas/releases/download/dem-v1/rostov.mbtiles"
     },
     {
+      "region": "rostov",
+      "layer": "slope",
+      "filename": "rostov_slope.mbtiles",
+      "minzoom": 6,
+      "maxzoom": 10,
+      "size_bytes": 9760768,
+      "sha256": "450d03abb167329853cbb87daa93f05f5dc27e887100262de9ac40f43cb14e5f",
+      "url": "https://github.com/kazuzjkee/GeoAtlas/releases/download/dem-v1/rostov_slope.mbtiles"
+    },
+    {
+      "region": "rostov",
+      "layer": "aspect",
+      "filename": "rostov_aspect.mbtiles",
+      "minzoom": 6,
+      "maxzoom": 10,
+      "size_bytes": 14532608,
+      "sha256": "b857fac9b0580b049bc50b875f764b3a88de155ee1f1f8ea7511d76b3c09f13a",
+      "url": "https://github.com/kazuzjkee/GeoAtlas/releases/download/dem-v1/rostov_aspect.mbtiles"
+    },
+    {
+      "region": "rostov",
+      "layer": "tri",
+      "filename": "rostov_tri.mbtiles",
+      "minzoom": 6,
+      "maxzoom": 10,
+      "size_bytes": 11509760,
+      "sha256": "fe21133a10f950d8b3d389f7459d8075f3b6dca34f8ff2fbcd1e5d64339ea222",
+      "url": "https://github.com/kazuzjkee/GeoAtlas/releases/download/dem-v1/rostov_tri.mbtiles"
+    },
+    {
+      "region": "rostov",
+      "layer": "relief",
+      "filename": "rostov_relief.mbtiles",
+      "minzoom": 6,
+      "maxzoom": 10,
+      "size_bytes": 10113024,
+      "sha256": "78432d2c8afdb74a7d51b2296a6b2224d0403f8931e520362427ac68a953a323",
+      "url": "https://github.com/kazuzjkee/GeoAtlas/releases/download/dem-v1/rostov_relief.mbtiles"
+    },
+    {
       "region": "krasnodar",
       "layer": "dem",
       "filename": "krasnodar.mbtiles",
@@ -26,6 +72,46 @@
       "size_bytes": 107016192,
       "sha256": "b58b7e91f4dee7cddaa6a5900442c04a25b8bd1ba396d5146bbb6e903ddbe882",
       "url": "https://github.com/kazuzjkee/GeoAtlas/releases/download/dem-v1/krasnodar.mbtiles"
+    },
+    {
+      "region": "krasnodar",
+      "layer": "slope",
+      "filename": "krasnodar_slope.mbtiles",
+      "minzoom": 6,
+      "maxzoom": 10,
+      "size_bytes": 6975488,
+      "sha256": "838b6c8342dd3ce4b4ba941465ecba6f35104d81396a8bcd67a0fac90150ca98",
+      "url": "https://github.com/kazuzjkee/GeoAtlas/releases/download/dem-v1/krasnodar_slope.mbtiles"
+    },
+    {
+      "region": "krasnodar",
+      "layer": "aspect",
+      "filename": "krasnodar_aspect.mbtiles",
+      "minzoom": 6,
+      "maxzoom": 10,
+      "size_bytes": 8605696,
+      "sha256": "fa01bf89b815fc2adbc6a97a5559eff02c0be6bd6cea4737275a7f06aa6c1f37",
+      "url": "https://github.com/kazuzjkee/GeoAtlas/releases/download/dem-v1/krasnodar_aspect.mbtiles"
+    },
+    {
+      "region": "krasnodar",
+      "layer": "tri",
+      "filename": "krasnodar_tri.mbtiles",
+      "minzoom": 6,
+      "maxzoom": 10,
+      "size_bytes": 7667712,
+      "sha256": "bfa807738900f54b2a132261476f19920c06f3d3823eacfc95eb4606f9ea6ddd",
+      "url": "https://github.com/kazuzjkee/GeoAtlas/releases/download/dem-v1/krasnodar_tri.mbtiles"
+    },
+    {
+      "region": "krasnodar",
+      "layer": "relief",
+      "filename": "krasnodar_relief.mbtiles",
+      "minzoom": 6,
+      "maxzoom": 10,
+      "size_bytes": 6795264,
+      "sha256": "9a7061479f50a227581ab07c4f65f48b852035c4cae86bd7eb9e040d7dc9db4a",
+      "url": "https://github.com/kazuzjkee/GeoAtlas/releases/download/dem-v1/krasnodar_relief.mbtiles"
     }
   ]
 }

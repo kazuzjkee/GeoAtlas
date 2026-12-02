@@ -1415,11 +1415,22 @@ def api_passport_profile(region: str, oktmo: str) -> Dict[str, Any]:
                          if name.startswith(prefix) and name.endswith(".geojson.gz")), None)
         if resource:
             hydro_urls[kind] = f"/public/maps/{resource[:-3]}"
+    terrain_all = _load_terrain_municipal_stats()
+    t_reg = (terrain_all.get("regions") or {}).get(bundle["region"]) or {}
+    t_muni = (t_reg.get("municipalities") or {}).get(oktmo)
+    t_reg_sum = t_reg.get("region_summary")
+    t_summary = []
+    if t_muni:
+        import terrain_metrics
+        t_summary = terrain_metrics.build_deterministic_summary(territory["name"], t_muni, t_reg_sum)
     return {"region": bundle["region"], "oktmo": oktmo, "territory": territory,
             "metadata": bundle["metadata"], "feature": feature, "neighbors": neighbors,
             "center": {"name": center.get("name"), "lat": center.get("lat"), "lon": center.get("lon")} if center else None,
             "land_cover": land_territory, "land_cover_metadata": land.get("metadata", {}),
-            "indicators": indicators, "hydro_urls": hydro_urls}
+            "indicators": indicators, "hydro_urls": hydro_urls,
+            "terrain_morphometry": t_muni, "terrain_region_summary": t_reg_sum,
+            "terrain_methodology": terrain_all.get("methodology") or {},
+            "terrain_summary": t_summary}
 
 
 @app.get("/api/analytics/historical")
@@ -1441,12 +1452,34 @@ def api_analytics_historical(region: str = "rostov", include_geometry: bool = Tr
     )}
 
 
+@lru_cache(maxsize=1)
+def _load_terrain_municipal_stats() -> Dict[str, Any]:
+    path = os.path.join(BASE_DIR, "public", "maps", "terrain_municipal_stats.json")
+    if not os.path.isfile(path):
+        return {}
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
 def _terrain_metadata(region: str) -> Dict[str, Any]:
     if region not in terrain.REGIONS:
         raise HTTPException(status_code=400, detail="Поддерживаются регионы: rostov, krasnodar")
     data = terrain.metadata(region)
     if data is None:
         raise HTTPException(status_code=503, detail="Рельеф региона ещё не подготовлен")
+    derived: Dict[str, Any] = {}
+    for lyr in ("slope", "aspect", "tri", "relief"):
+        lmeta = terrain.metadata(region, layer=lyr)
+        if lmeta is not None:
+            derived[lyr] = {
+                "minzoom": lmeta["minzoom"],
+                "maxzoom": lmeta["maxzoom"],
+                "version": lmeta["version"],
+            }
+    data["derived_layers"] = derived
     return data
 
 
@@ -1473,6 +1506,48 @@ def api_terrain_hypsometric_tile(region: str, z: int, x: int, y: int) -> Respons
                     headers={"Cache-Control": "public, max-age=86400"})
 
 
+@app.get("/api/terrain/{region}/layers/{layer}/{z}/{x}/{y}.png")
+def api_terrain_derived_tile(region: str, layer: str, z: int, x: int, y: int) -> Response:
+    if region not in terrain.REGIONS:
+        raise HTTPException(status_code=400, detail="Поддерживаются регионы: rostov, krasnodar")
+    if layer not in ("slope", "aspect", "tri", "relief"):
+        raise HTTPException(status_code=400, detail="Недопустимый морфометрический слой")
+    lmeta = terrain.metadata(region, layer=layer)
+    if lmeta is None:
+        raise HTTPException(status_code=503, detail=f"Морфометрический слой '{layer}' не установлен")
+    if not lmeta["minzoom"] <= z <= lmeta["maxzoom"] or not (0 <= x < 2 ** z and 0 <= y < 2 ** z):
+        raise HTTPException(status_code=400, detail="Недопустимые координаты тайла")
+    png = terrain.tile(region, z, x, y, layer=layer)
+    if png is None:
+        return Response(content=worldcover.TRANSPARENT_PNG, media_type="image/png",
+                        headers={"Cache-Control": "public, max-age=86400"})
+    return Response(content=terrain.colorize_morphometry_png(layer, png), media_type="image/png",
+                    headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/api/terrain/{region}/municipalities/{oktmo}")
+def api_terrain_municipality(region: str, oktmo: str) -> Dict[str, Any]:
+    if region not in terrain.REGIONS:
+        raise HTTPException(status_code=400, detail="Поддерживаются регионы: rostov, krasnodar")
+    if not re.fullmatch(r"\d{8}", oktmo):
+        raise HTTPException(status_code=400, detail="Некорректный ОКТМО")
+    stats_all = _load_terrain_municipal_stats()
+    reg_block = (stats_all.get("regions") or {}).get(region) or {}
+    muni = (reg_block.get("municipalities") or {}).get(oktmo)
+    if not muni:
+        raise HTTPException(status_code=404, detail="Морфометрические данные по муниципалитету не найдены")
+    reg_sum = reg_block.get("region_summary")
+    import terrain_metrics
+    return {
+        "region": region,
+        "oktmo": oktmo,
+        "municipality": muni,
+        "region_summary": reg_sum,
+        "methodology": stats_all.get("methodology") or {},
+        "summary": terrain_metrics.build_deterministic_summary(muni.get("name", oktmo), muni, reg_sum),
+    }
+
+
 @app.get("/api/terrain/{region}/point")
 def api_terrain_point(region: str, lat: float, lon: float) -> Dict[str, Any]:
     meta = _terrain_metadata(region)
@@ -1489,7 +1564,18 @@ def api_terrain_point(region: str, lat: float, lon: float) -> Dict[str, Any]:
                 municipality = feature.get("name")
                 municipality_oktmo = feature.get("oktmo")
                 break
+    slope_deg = terrain.morphometry_point(region, lat, lon, "slope")
+    aspect_deg = terrain.morphometry_point(region, lat, lon, "aspect")
+    tri_m = terrain.morphometry_point(region, lat, lon, "tri")
+    relief_m = terrain.morphometry_point(region, lat, lon, "relief")
+    aspect_label = None
+    if aspect_deg is not None:
+        import terrain_metrics
+        code = terrain_metrics.classify_aspect(aspect_deg)
+        aspect_label = terrain_metrics.ASPECT_NAMES_RU.get(code, code)
     return {"region": region, "lat": lat, "lon": lon, "elevation_m": elevation,
+            "slope_deg": slope_deg, "aspect_deg": aspect_deg, "aspect_label": aspect_label,
+            "tri_m": tri_m, "relief_m": relief_m,
             "municipality": municipality,
             "municipality_oktmo": municipality_oktmo,
             "source": meta["source"], "source_resolution": meta["source_resolution"],

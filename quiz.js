@@ -9864,12 +9864,39 @@ function renderActivePassportView() {
                 <td>${escapeHtml(formatPassportVal(value && value.area_km2, 'км²'))}</td><td>${escapeHtml(formatPassportVal(value && value.share_pct, '%'))}</td></tr>`;
         }).join('');
         const neighbors = profile && profile.neighbors || [];
+        const tm = profile && profile.terrain_morphometry;
+        const tReg = profile && profile.terrain_region_summary;
+        const tSummary = (profile && profile.terrain_summary) || [];
+        const terrainLink = `/maps3d?region=${encodeURIComponent(window._passportState.regionKey || 'rostov')}&view=terrain&oktmo=${encodeURIComponent(window._passportState.oktmo || '')}`;
+        const terrainHtml = tm ? `
+            <section class="passport-section" id="passport-terrain-section">
+                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+                    <h3 style="margin:0;">Рельеф и морфометрия (Copernicus DEM GLO-30)</h3>
+                    <a class="passport-neighbor" id="passport-explore-terrain" href="${terrainLink}" style="text-decoration:none;font-weight:700;">🏔️ Исследовать рельеф в 3D</a>
+                </div>
+                <div class="passport-grid" style="margin-bottom:10px;">
+                    <div class="passport-kpi"><div class="passport-kpi-label">Мин. / Макс. высота</div><div class="passport-kpi-val">${escapeHtml(formatPassportVal(tm.elev_min_m, 'м'))} / ${escapeHtml(formatPassportVal(tm.elev_max_m, 'м'))}</div><div class="passport-kpi-meta">Перепад ${escapeHtml(formatPassportVal(tm.elev_range_m, 'м'))}</div></div>
+                    <div class="passport-kpi"><div class="passport-kpi-label">Средняя / Медиана</div><div class="passport-kpi-val">${escapeHtml(formatPassportVal(tm.elev_mean_m, 'м'))} / ${escapeHtml(formatPassportVal(tm.elev_median_m, 'м'))}</div><div class="passport-kpi-meta">${tReg && tReg.elev_mean_m != null ? `Регион: ${escapeHtml(formatPassportVal(tReg.elev_mean_m, 'м'))}` : 'EGM2008'}</div></div>
+                    <div class="passport-kpi"><div class="passport-kpi-label">Средний / Мед. уклон</div><div class="passport-kpi-val">${escapeHtml(formatPassportVal(tm.slope_mean_deg, '°'))} / ${escapeHtml(formatPassportVal(tm.slope_median_deg, '°'))}</div><div class="passport-kpi-meta">${tReg && tReg.slope_mean_deg != null ? `Регион: ${escapeHtml(formatPassportVal(tReg.slope_mean_deg, '°'))}` : 'Horn 1981'}</div></div>
+                    <div class="passport-kpi"><div class="passport-kpi-label">Неоднородность TRI</div><div class="passport-kpi-val">${escapeHtml(formatPassportVal(tm.tri_mean_m, 'м'))}</div><div class="passport-kpi-meta">Покрытие DEM: ${escapeHtml(formatPassportVal(tm.dem_coverage_pct, '%'))}</div></div>
+                </div>
+                ${tSummary.length ? `<ul style="margin:6px 0 12px;padding-left:18px;font-size:12.5px;line-height:1.5;">${tSummary.map((line) => `<li>${escapeHtml(line)}</li>`).join('')}</ul>` : ''}
+                <div class="passport-terrain-charts">
+                    <div class="passport-terrain-chart-card"><h4>Распределение по высотным интервалам (% площади)</h4><div class="passport-chart-wrap"><canvas id="passport-chart-elev-hist"></canvas></div></div>
+                    <div class="passport-terrain-chart-card"><h4>Крутизна склонов (% суши)</h4><div class="passport-chart-wrap"><canvas id="passport-chart-slope-bins"></canvas></div></div>
+                    <div class="passport-terrain-chart-card"><h4>Роза экспозиций (% суши, плоские &lt;1°: ${escapeHtml(formatPassportVal(tm.aspect_bins_pct && tm.aspect_bins_pct.flat, '%'))})</h4><div class="passport-chart-wrap"><canvas id="passport-chart-aspect-rose"></canvas></div></div>
+                    <div class="passport-terrain-chart-card"><h4>Гипсометрическая кривая</h4><div class="passport-chart-wrap"><canvas id="passport-chart-hypsometric"></canvas></div></div>
+                </div>
+                <p class="passport-method-note">Источник: Copernicus DEM GLO-30 Public (DSM, EGM2008). Расчёт на 30-м равновеликой сетке Albers; постоянные водоёмы ESA WorldCover 2021 исключены из показателей склонов, экспозиций и TRI. NoData не заменяется нулём.</p>
+            </section>` : '';
+
         body.innerHTML = `<section class="passport-section"><h3>Земной покров · ESA WorldCover 2021</h3>
             ${lc ? `<p class="passport-method-note">Площадь территории: ${escapeHtml(formatPassportVal(profile.land_cover.area_km2, 'км²'))}; валидное покрытие: ${escapeHtml(formatPassportVal(lc.valid_area_km2, 'км²'))}; NoData: ${escapeHtml(formatPassportVal(lc.nodata_km2, 'км²'))}. Доли классов рассчитаны от валидного покрытия.</p>
             <div class="passport-nature-grid"><div class="passport-chart-wrap"><canvas id="passport-chart-land"></canvas></div>
             <div class="passport-table-scroll"><table class="passport-class-table"><thead><tr><th>Класс</th><th>Площадь</th><th>Доля</th></tr></thead><tbody>${classRows}</tbody></table></div></div>`
             : '<p>Загрузка природно-территориальных данных…</p>'}
             <p class="passport-method-note">Версии WorldCover 2020 и 2021 различаются методикой классификации; разницу между ними нельзя считать подтверждённым изменением покрова.</p></section>
+            ${terrainHtml}
             <section class="passport-section"><h3>Соседние муниципалитеты</h3>
                 <div class="passport-neighbors">${neighbors.length ? neighbors.map((n) => `<button type="button" class="passport-neighbor" data-oktmo="${escapeHtml(n.oktmo)}">${escapeHtml(n.name)}</button>`).join('') : 'Нет подтверждённых соседей в наборе.'}</div></section>
             <p class="passport-method-note">Подпись административного центра показана в заголовке. Маркер на мини-карте добавляется только при однозначном соответствии исходной точке.</p>`;
@@ -9881,6 +9908,53 @@ function renderActivePassportView() {
                 options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false },
                     tooltip: { callbacks: { label: (ctx) => `${ctx.label}: ${formatPassportVal(ctx.raw, 'км²')}` } } } } });
             window._passportCharts.push(chart);
+        }
+        if (tm && typeof Chart !== 'undefined') {
+            const elevOrder = [
+                ['below_0', '<0 м'], ['0_100', '0–100'], ['100_200', '100–200'],
+                ['200_500', '200–500'], ['500_1000', '500–1000'], ['1000_2000', '1000–2000'], ['2000_plus', '≥2000 м'],
+            ];
+            const eb = tm.elevation_bins_pct || {};
+            window._passportCharts.push(new Chart(document.getElementById('passport-chart-elev-hist'), {
+                type: 'bar',
+                data: {
+                    labels: elevOrder.map(([, lbl]) => lbl),
+                    datasets: [{ label: '%', data: elevOrder.map(([k]) => eb[k] || 0), backgroundColor: '#2563EB', borderRadius: 4 }],
+                },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, max: 100 } } },
+            }));
+
+            const slopeOrder = [['0_5', '0–5°'], ['5_15', '5–15°'], ['15_25', '15–25°'], ['25_35', '25–35°'], ['35_plus', '≥35°']];
+            const sb = tm.slope_bins_pct || {};
+            window._passportCharts.push(new Chart(document.getElementById('passport-chart-slope-bins'), {
+                type: 'bar',
+                data: {
+                    labels: slopeOrder.map(([, lbl]) => lbl),
+                    datasets: [{ label: '%', data: slopeOrder.map(([k]) => sb[k] || 0), backgroundColor: ['#10B981', '#FACC15', '#FB923C', '#EF4444', '#7F1D1D'], borderRadius: 4 }],
+                },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, max: 100 } } },
+            }));
+
+            const aspOrder = [['N', 'С'], ['NE', 'СВ'], ['E', 'В'], ['SE', 'ЮВ'], ['S', 'Ю'], ['SW', 'ЮЗ'], ['W', 'З'], ['NW', 'СЗ']];
+            const ab = tm.aspect_bins_pct || {};
+            window._passportCharts.push(new Chart(document.getElementById('passport-chart-aspect-rose'), {
+                type: 'radar',
+                data: {
+                    labels: aspOrder.map(([, lbl]) => lbl),
+                    datasets: [{ label: '%', data: aspOrder.map(([k]) => ab[k] || 0), borderColor: '#7C3AED', backgroundColor: 'rgba(124,58,237,0.18)', pointRadius: 3 }],
+                },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { r: { beginAtZero: true } } },
+            }));
+
+            const hc = tm.hypsometric_curve || [];
+            window._passportCharts.push(new Chart(document.getElementById('passport-chart-hypsometric'), {
+                type: 'line',
+                data: {
+                    labels: hc.map((pt) => `${pt.area_above_pct}%`),
+                    datasets: [{ label: 'Высота, м', data: hc.map((pt) => pt.elevation_m), borderColor: '#0284C7', backgroundColor: 'rgba(2,132,199,0.12)', fill: true, tension: 0.25, pointRadius: 2 }],
+                },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } },
+            }));
         }
     } else if (tab === 'sources') {
         const indicatorRows = Object.entries(indMeta).map(([key, item]) => `<tr><td>${escapeHtml(item.name || key)}</td><td>${escapeHtml(item.code || '—')}</td>
@@ -10011,6 +10085,19 @@ function buildPassportReport(data, territory, profile) {
         const value = land && land.classes && land.classes[code];
         return `<tr><td>${escapeHtml(item.name)}</td><td>${escapeHtml(formatPassportVal(value && value.area_km2, 'км²'))}</td><td>${escapeHtml(formatPassportVal(value && value.share_pct, '%'))}</td></tr>`;
     }).join('');
+    const tm = profile.terrain_morphometry;
+    const tSummary = profile.terrain_summary || [];
+    const slopeRows = tm && tm.slope_bins_pct
+        ? [['0_5', '0–5°'], ['5_15', '5–15°'], ['15_25', '15–25°'], ['25_35', '25–35°'], ['35_plus', '≥35°']]
+            .map(([k, lbl]) => `<tr><td>${lbl}</td><td>${escapeHtml(formatPassportVal(tm.slope_bins_pct[k], '%'))}</td></tr>`).join('')
+        : '';
+    const terrainReportHtml = tm ? `
+        <section class="passport-report-break"><h2>Рельеф и морфометрия (Copernicus DEM GLO-30)</h2>
+            <p>Высоты (EGM2008): от ${escapeHtml(formatPassportVal(tm.elev_min_m, 'м'))} до ${escapeHtml(formatPassportVal(tm.elev_max_m, 'м'))} (средняя ${escapeHtml(formatPassportVal(tm.elev_mean_m, 'м'))}, медиана ${escapeHtml(formatPassportVal(tm.elev_median_m, 'м'))}, перепад ${escapeHtml(formatPassportVal(tm.elev_range_m, 'м'))}).</p>
+            <p>Средний уклон: ${escapeHtml(formatPassportVal(tm.slope_mean_deg, '°'))} (медиана ${escapeHtml(formatPassportVal(tm.slope_median_deg, '°'))}); средний TRI: ${escapeHtml(formatPassportVal(tm.tri_mean_m, 'м'))}; покрытие DEM: ${escapeHtml(formatPassportVal(tm.dem_coverage_pct, '%'))}.</p>
+            ${tSummary.length ? `<ul>${tSummary.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ul>` : ''}
+            ${slopeRows ? `<table><thead><tr><th>Категория крутизны склонов</th><th>Доля площади суши</th></tr></thead><tbody>${slopeRows}</tbody></table>` : ''}
+        </section>` : '';
     report.innerHTML = `<header><strong>GeoAtlas / ЮФУ</strong><span>Географический паспорт · ${escapeHtml(year)}</span></header>
         <h1>${escapeHtml(territory.name)}</h1><p>${escapeHtml(meta.region)} · ${escapeHtml(territory.type)} · ОКТМО ${escapeHtml(territory.oktmo)}</p>
         <div class="passport-report-map">${passportOutlineSvg(profile.feature && profile.feature.geojson)}</div>
@@ -10033,6 +10120,7 @@ function buildPassportReport(data, territory, profile) {
             <h2>ESA WorldCover 2021</h2><p>Валидное покрытие: ${escapeHtml(formatPassportVal(land && land.valid_area_km2, 'км²'))}; NoData: ${escapeHtml(formatPassportVal(land && land.nodata_km2, 'км²'))}. Доли от валидного покрытия.</p>
             <table><thead><tr><th>Класс</th><th>Площадь</th><th>Доля</th></tr></thead><tbody>${landRows}</tbody></table>
             <p>Соседние МО: ${escapeHtml((profile.neighbors || []).map((n) => n.name).join(', ') || 'Нет данных')}.</p></section>
+        ${terrainReportHtml}
         <section><h2>Источники и методология</h2><p>${escapeHtml(meta.attribution || '')} · ${escapeHtml(meta.license || '')}, ${escapeHtml(meta.dataset_version || '')}.</p>
             <p>Границы: OpenStreetMap, ODbL 1.0. Земной покров: ${escapeHtml(profile.land_cover_metadata && profile.land_cover_metadata.attribution || 'ESA WorldCover')}.</p>
             <p>Плотность = население / площадь; естественный прирост = родившиеся − умершие. Пропуски не интерполируются. Средние сравнения — простое среднее по доступным муниципалитетам того же года, а не официальное значение региона. Версии WorldCover 2020/2021 методологически различаются.</p>

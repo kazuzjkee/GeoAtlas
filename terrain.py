@@ -61,7 +61,7 @@ def metadata(region: str, layer: str = "dem") -> dict | None:
     try:
         with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
             data = dict(db.execute("SELECT name,value FROM metadata"))
-            if data.get("encoding") != "terrarium" or data.get("region") != region:
+            if data.get("encoding") not in ("terrarium", "quantized_uint8") or data.get("region") != region:
                 return None
             data["minzoom"] = int(data["minzoom"])
             data["maxzoom"] = int(data["maxzoom"])
@@ -76,8 +76,10 @@ def metadata(region: str, layer: str = "dem") -> dict | None:
         return None
 
 
-def tile(region: str, z: int, x: int, y: int) -> bytes | None:
-    path = archive(region)
+def tile(region: str, z: int, x: int, y: int, layer: str = "dem") -> bytes | None:
+    path = archive(region, layer=layer)
+    if not path.is_file():
+        return None
     with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
         row = db.execute("SELECT tile_data FROM tiles WHERE zoom_level=? AND tile_column=? AND tile_row=?",
                          (z, x, (1 << z) - 1 - y)).fetchone()
@@ -164,3 +166,113 @@ def profile(region: str, start: tuple[float, float], end: tuple[float, float], z
             "pixel_resolution_m": round(pixel_size, 1), "min_m": min(heights) if heights else None,
             "max_m": max(heights) if heights else None, "range_m": max(heights) - min(heights) if heights else None,
             "nodata_count": count - len(heights), "samples": samples}
+
+
+def _decode_morphometry_array(layer: str, code: "np.ndarray") -> "np.ndarray":
+    import numpy as np
+
+    arr = code.astype(np.float32)
+    out = np.full(arr.shape, np.nan, dtype=np.float32)
+    valid = arr > 0
+    if layer == "slope":
+        out[valid] = (arr[valid] - 1.0) * (90.0 / 249.0)
+    elif layer == "aspect":
+        flat = arr == 1
+        out[flat] = -1.0
+        sloped = arr >= 2
+        out[sloped] = (arr[sloped] - 2.0) * (360.0 / 253.0)
+    elif layer == "tri":
+        out[valid] = 500.0 * ((arr[valid] - 1.0) / 249.0) ** 2
+    elif layer == "relief":
+        out[valid] = 1000.0 * ((arr[valid] - 1.0) / 249.0) ** 2
+    return out
+
+
+def colorize_morphometry_png(layer: str, png: bytes) -> bytes:
+    """Color quantized uint8 morphometry tile into RGBA PNG preserving NoData transparency."""
+    import numpy as np
+
+    with Image.open(io.BytesIO(png)) as image:
+        code = np.asarray(image.convert("L"))
+    vals = _decode_morphometry_array(layer, code)
+    rgba = np.zeros((*code.shape, 4), dtype=np.uint8)
+    valid = code > 0
+    rgba[:, :, 3] = np.where(valid, 255, 0).astype(np.uint8)
+
+    if layer == "slope":
+        palette = [
+            (0.0, 5.0, (209, 250, 229)),
+            (5.0, 15.0, (253, 224, 71)),
+            (15.0, 25.0, (251, 146, 60)),
+            (25.0, 35.0, (239, 68, 68)),
+            (35.0, 91.0, (127, 29, 29)),
+        ]
+        for lo, hi, rgb in palette:
+            mask = valid & (vals >= lo) & (vals < hi)
+            for c in range(3):
+                rgba[:, :, c] = np.where(mask, rgb[c], rgba[:, :, c])
+    elif layer == "aspect":
+        flat = code == 1
+        for c, col in enumerate((148, 163, 184)):
+            rgba[:, :, c] = np.where(flat, col, rgba[:, :, c])
+        stops = [
+            (0.0, (239, 68, 68)),
+            (45.0, (249, 115, 22)),
+            (90.0, (234, 179, 8)),
+            (135.0, (34, 197, 94)),
+            (180.0, (6, 182, 212)),
+            (225.0, (59, 130, 246)),
+            (270.0, (139, 92, 246)),
+            (315.0, (236, 72, 153)),
+            (360.0, (239, 68, 68)),
+        ]
+        sloped = code >= 2
+        az = np.where(sloped, vals, 0.0)
+        for c in range(3):
+            interp = np.interp(az, [s[0] for s in stops], [s[1][c] for s in stops]).astype(np.uint8)
+            rgba[:, :, c] = np.where(sloped, interp, rgba[:, :, c])
+    elif layer == "tri":
+        stops = [(0.0, (248, 250, 252)), (5.0, (254, 215, 170)), (20.0, (249, 115, 22)),
+                 (60.0, (190, 18, 60)), (150.0, (88, 28, 135))]
+        safe = np.where(valid, vals, 0.0)
+        for c in range(3):
+            interp = np.interp(safe, [s[0] for s in stops], [s[1][c] for s in stops]).astype(np.uint8)
+            rgba[:, :, c] = np.where(valid, interp, 0)
+    elif layer == "relief":
+        stops = [(0.0, (236, 253, 245)), (15.0, (110, 231, 183)), (50.0, (250, 204, 21)),
+                 (150.0, (234, 88, 12)), (400.0, (127, 29, 29))]
+        safe = np.where(valid, vals, 0.0)
+        for c in range(3):
+            interp = np.interp(safe, [s[0] for s in stops], [s[1][c] for s in stops]).astype(np.uint8)
+            rgba[:, :, c] = np.where(valid, interp, 0)
+    else:
+        raise ValueError(f"Unsupported morphometry layer: {layer}")
+
+    result = io.BytesIO()
+    Image.fromarray(rgba, "RGBA").save(result, format="PNG", optimize=True)
+    return result.getvalue()
+
+
+def morphometry_point(region: str, lat: float, lon: float, layer: str, zoom: int | None = None) -> float | None:
+    if abs(lat) >= 85.05112878:
+        return None
+    meta = metadata(region, layer=layer)
+    if not meta:
+        return None
+    z = zoom if zoom is not None else meta["maxzoom"]
+    fraction_x = (lon + 180) / 360 * (1 << z)
+    fraction_y = (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * (1 << z)
+    x, y = math.floor(fraction_x), math.floor(fraction_y)
+    if not (0 <= x < (1 << z) and 0 <= y < (1 << z)):
+        return None
+    png = tile(region, z, x, y, layer=layer)
+    if png is None:
+        return None
+    with Image.open(io.BytesIO(png)) as image:
+        code = image.convert("L").getpixel((min(255, int((fraction_x - x) * 256)),
+                                            min(255, int((fraction_y - y) * 256))))
+    if code == 0:
+        return None
+    import numpy as np
+    val = float(_decode_morphometry_array(layer, np.array([code], dtype=np.uint8))[0])
+    return round(val, 2)

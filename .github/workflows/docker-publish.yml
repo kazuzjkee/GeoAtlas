@@ -40,11 +40,12 @@ jobs:
             python3 -m venv /tmp/terrain-etl
             /tmp/terrain-etl/bin/pip install --no-cache-dir rasterio pyproj shapely numpy Pillow
             GEOATLAS_DATA_DIR=/tmp/terrain-staging /tmp/terrain-etl/bin/python scripts/build_terrain.py both --cache /tmp/copdem-cache
+            GEOATLAS_COPDEM_CACHE=/tmp/copdem-cache GEOATLAS_TERRAIN_DIR=geodata/terrain /tmp/terrain-etl/bin/python scripts/build_terrain_metrics.py both
             cp /tmp/terrain-staging/terrain/*.mbtiles geodata/terrain/
             python3 scripts/fetch_terrain_assets.py --target-dir geodata/terrain --no-remote
             if command -v gh >/dev/null 2>&1; then
-              gh release create dem-v1 geodata/terrain/rostov.mbtiles geodata/terrain/krasnodar.mbtiles scripts/terrain_manifest.json --title "GeoAtlas DEM v1 (Copernicus GLO-30)" --notes "Prebuilt verified Terrarium MBTiles for Rostov Oblast and Krasnodar Krai." || \
-                gh release upload dem-v1 geodata/terrain/rostov.mbtiles geodata/terrain/krasnodar.mbtiles scripts/terrain_manifest.json --clobber || true
+              gh release create dem-v1 geodata/terrain/*.mbtiles scripts/terrain_manifest.json --title "GeoAtlas DEM v1 (Copernicus GLO-30)" --notes "Prebuilt verified Terrarium & morphometric MBTiles for Rostov Oblast and Krasnodar Krai." || \
+                gh release upload dem-v1 geodata/terrain/*.mbtiles scripts/terrain_manifest.json --clobber || true
             fi
           fi
 
