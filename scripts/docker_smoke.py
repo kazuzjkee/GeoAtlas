@@ -39,7 +39,7 @@ def wait_for_health(container: str, url: str) -> None:
     raise TimeoutError("Uvicorn did not pass /api/health within 60 seconds")
 
 
-def main(image: str) -> None:
+def main(image: str, require_terrain: bool = False) -> None:
     suffix = uuid.uuid4().hex[:12]
     container = "geoatlas_smoke_" + suffix
     volume = "geoatlas_smoke_data_" + suffix
@@ -90,13 +90,31 @@ def main(image: str) -> None:
         with urllib.request.urlopen(url + "/maps3d", timeout=10) as response:
             if response.status != 200 or b"maps3d.js" not in response.read():
                 raise RuntimeError("3D map page failed")
-        docker("exec", container, "python", "-c", "import terrain; assert terrain.metadata('rostov') is None")
-        try:
-            urllib.request.urlopen(url + "/api/terrain/rostov/metadata", timeout=5)
-            raise RuntimeError("Optional DEM unexpectedly bundled into the application image")
-        except urllib.error.HTTPError as error:
-            if error.code != 503:
-                raise
+        has_builtin_terrain = docker(
+            "exec", container, "python", "-c",
+            "from pathlib import Path; print('1' if Path('/app/geodata/terrain/rostov.mbtiles').is_file() else '0')"
+        ).strip() == "1"
+        if require_terrain and not has_builtin_terrain:
+            raise RuntimeError("Required DEM MBTiles missing in /app/geodata/terrain inside image")
+        if has_builtin_terrain:
+            for reg, pt in (("rostov", "lat=47.0&lon=40.0"), ("krasnodar", "lat=44.8649528&lon=38.1578189")):
+                with urllib.request.urlopen(f"{url}/api/terrain/{reg}/metadata", timeout=5) as resp:
+                    meta = json.load(resp)
+                    if resp.status != 200 or meta.get("region") != reg:
+                        raise RuntimeError(f"Terrain metadata failed for {reg}: {meta}")
+                with urllib.request.urlopen(f"{url}/api/terrain/{reg}/point?{pt}", timeout=5) as resp:
+                    pval = json.load(resp)
+                    if resp.status != 200 or pval.get("elevation_m") is None:
+                        raise RuntimeError(f"Terrain point failed for {reg}: {pval}")
+            print("Builtin DEM terrain metadata and point APIs OK (with /app/data volume mounted)", flush=True)
+        else:
+            docker("exec", container, "python", "-c", "import terrain; assert terrain.metadata('rostov') is None")
+            try:
+                urllib.request.urlopen(url + "/api/terrain/rostov/metadata", timeout=5)
+                raise RuntimeError("Optional DEM unexpectedly bundled into the application image")
+            except urllib.error.HTTPError as error:
+                if error.code != 503:
+                    raise
         with urllib.request.urlopen(url + "/api/analytics/geometry?region=rostov", timeout=10) as response:
             if response.status != 200 or len(json.load(response)["features"]) != 55:
                 raise RuntimeError("Analytics geometry API failed")
@@ -163,7 +181,8 @@ print(f'NumPy {np.__version__}; CPU baseline {sorted(baseline)}; worldcover impo
 
 if __name__ == "__main__":
     try:
-        main(sys.argv[1])
+        req_terrain = "--require-terrain" in sys.argv[2:]
+        main(sys.argv[1], require_terrain=req_terrain)
     except Exception:
         traceback.print_exc()
         sys.exit(1)

@@ -13,7 +13,7 @@ jobs:
   build-and-push:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
       packages: write
 
     steps:
@@ -21,6 +21,32 @@ jobs:
         uses: actions/checkout@v4
         with:
           persist-credentials: false
+
+      - name: Cache verified terrain MBTiles
+        id: terrain_cache
+        uses: actions/cache@v4
+        with:
+          path: geodata/terrain
+          key: terrain-${{ hashFiles('scripts/terrain_manifest.json') }}
+
+      - name: Fetch or build verified DEM MBTiles
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if python3 scripts/fetch_terrain_assets.py --target-dir geodata/terrain; then
+            echo "Terrain assets verified from cache or GitHub Release."
+          else
+            echo "Release asset not yet published; building verified DEM MBTiles from Copernicus GLO-30..."
+            python3 -m venv /tmp/terrain-etl
+            /tmp/terrain-etl/bin/pip install --no-cache-dir rasterio pyproj shapely numpy Pillow
+            GEOATLAS_DATA_DIR=/tmp/terrain-staging /tmp/terrain-etl/bin/python scripts/build_terrain.py both --cache /tmp/copdem-cache
+            cp /tmp/terrain-staging/terrain/*.mbtiles geodata/terrain/
+            python3 scripts/fetch_terrain_assets.py --target-dir geodata/terrain --no-remote
+            if command -v gh >/dev/null 2>&1; then
+              gh release create dem-v1 geodata/terrain/rostov.mbtiles geodata/terrain/krasnodar.mbtiles scripts/terrain_manifest.json --title "GeoAtlas DEM v1 (Copernicus GLO-30)" --notes "Prebuilt verified Terrarium MBTiles for Rostov Oblast and Krasnodar Krai." || \
+                gh release upload dem-v1 geodata/terrain/rostov.mbtiles geodata/terrain/krasnodar.mbtiles scripts/terrain_manifest.json --clobber || true
+            fi
+          fi
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
@@ -48,7 +74,7 @@ jobs:
       - name: Build and smoke test production image
         run: |
           docker build --build-arg VCS_REF=${{ github.sha }} --build-arg BUILD_DATE=${{ steps.build_date.outputs.date }} -t geoatlas:publish-smoke .
-          python3 scripts/docker_smoke.py geoatlas:publish-smoke
+          python3 scripts/docker_smoke.py geoatlas:publish-smoke --require-terrain
 
       - name: Build and push Docker image
         uses: docker/build-push-action@v6

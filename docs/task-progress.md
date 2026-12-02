@@ -228,3 +228,11 @@
 - В `public/maps3d.css` исправлено перекрытие кнопки `#m3d-panel-toggle` с кнопкой `#m3d-profile-export` на ширинах `<= 900 px` (включая `768 px`): добавлены `overflow: hidden` / `box-sizing: border-box` для `.m3d-profile`, выравнивание `.m3d-profile .m3d-btn` по левому краю и отступ `bottom: 274px` для `#m3d-panel-toggle` при активном профиле.
 - Целевые Playwright-тесты на изолированном сервере (`GEOATLAS_DATA_DIR` с обоими MBTiles): `tests/test_terrain_browser.py` — 12 passed, `tests/test_navigation_browser.py` — 8 passed, `tests/test_maps3d_browser.py` — 9 passed (320, 390, 768, 1366 и 1920 px, светлая/тёмная темы, рельеф, гипсометрия, точка, профиль Chart.js, CSV-экспорт, 3D-статистика и переход к паспорту).
 - Далее: финальный прогон полного `pytest`, `node --check`, `check_geodata_quality.py`, `git diff --check`, `docker compose config -q`, `docker build` и `scripts/docker_smoke.py`, затем commit и push в `origin/main`.
+
+## GeoAtlas 2.2.4 — системная доставка DEM-ресурсов в Docker-образ (02.12.2026)
+
+- В `terrain.py` разделены пользовательские данные (`GEOATLAS_DATA_DIR=/app/data`, монтируется `geoatlas_data`) и встроенные неизменяемые георесурсы (`GEOATLAS_TERRAIN_DIR=/app/geodata/terrain`), с поддержкой будущих морфометрических слоёв (`layer`, `available_layers`).
+- Добавлены `scripts/terrain_manifest.json` (версия `2.2.4-dem1`, точные `size_bytes`, `sha256` и лицензия Copernicus) и `scripts/fetch_terrain_assets.py` (кэш / GitHub Release `dem-v1` + проверка SHA-256 и `PRAGMA integrity_check`).
+- В `.github/workflows/docker-publish.yml`, `Dockerfile` и `.dockerignore` встроена автоматическая подготовка и проверка `/app/geodata/terrain/` перед сборкой образа; при отсутствии релиза `dem-v1` CI собирает архивы из Copernicus S3 и публикует их в Release Assets.
+- В `public/maps3d.js` скрыто предупреждение о недоступности рельефа в статистическом режиме.
+- Проверено на Python 3.11.18: `pytest` — 184 passed, 65 skipped; `docker build` и `scripts/docker_smoke.py --require-terrain` с подключённым volume `/app/data` подтвердили HTTP 200 для `/api/terrain/{region}/metadata` и `/api/terrain/{region}/point` без изменения SQLite.

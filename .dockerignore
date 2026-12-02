@@ -26,7 +26,7 @@ scripts/regions/
 *.sqlite*
 *.tif
 *.tiff
-**/terrain/*.mbtiles
+data/**/terrain/*.mbtiles
 .pytest_cache/
 quiz_data/
 *.bak

@@ -18,10 +18,11 @@ RUN pip install --no-cache-dir -r requirements.txt
 
 COPY . .
 
-RUN mkdir -p /app/data
+RUN mkdir -p /app/data /app/geodata/terrain
 
 ENV PORT=8000
 ENV GEOATLAS_DATA_DIR=/app/data
+ENV GEOATLAS_TERRAIN_DIR=/app/geodata/terrain
 ENV DUEL_DATA_DIR=/app/data
 ENV ENVIRONMENT=production
 

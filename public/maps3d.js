@@ -1009,7 +1009,8 @@
             state.view = 'statistics';
             updateViewUI();
             updateUrl();
-            if (el.point) { el.point.hidden = false; el.point.textContent = `Рельеф недоступен: ${error.message}`; }
+            if (el.point) { el.point.hidden = true; el.point.textContent = ''; }
+            console.warn('Terrain unavailable:', error && error.message ? error.message : error);
         }
     }
 
@@ -1027,6 +1028,10 @@
         $('m3d-view-terrain').setAttribute('aria-pressed', terrainView ? 'true' : 'false');
         document.querySelectorAll('.m3d-stat-only').forEach((item) => { item.hidden = terrainView; });
         $('m3d-terrain-options').hidden = !terrainView;
+        if (!terrainView && el.point) {
+            el.point.hidden = true;
+            el.point.textContent = '';
+        }
         $('m3d-scale-label').textContent = terrainView ? 'Преувеличение рельефа' : 'Вертикальный масштаб';
         const disclaimer = document.querySelector('.m3d-disclaimer');
         if (disclaimer) disclaimer.textContent = terrainView

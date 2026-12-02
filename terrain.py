@@ -13,15 +13,49 @@ from PIL import Image
 REGIONS = ("rostov", "krasnodar")
 HALF = 20037508.342789244
 SOURCE_RESOLUTION = "1 arc-second (about 30 m at the equator)"
+BASE_DIR = Path(__file__).resolve().parent
 
 
-def archive(region: str) -> Path:
-    root = Path(os.environ.get("GEOATLAS_DATA_DIR", Path(__file__).resolve().parent / "data"))
-    return root / "terrain" / f"{region}.mbtiles"
+def builtin_terrain_dir() -> Path:
+    env_dir = os.environ.get("GEOATLAS_TERRAIN_DIR", "").strip()
+    if env_dir:
+        return Path(env_dir)
+    return BASE_DIR / "geodata" / "terrain"
 
 
-def metadata(region: str) -> dict | None:
-    path = archive(region)
+def archive(region: str, layer: str = "dem") -> Path:
+    """Resolve regional MBTiles path: data override first, then immutable image terrain dir."""
+    filename = f"{region}.mbtiles" if layer in ("", "dem") else f"{region}_{layer}.mbtiles"
+    data_root = Path(os.environ.get("GEOATLAS_DATA_DIR", BASE_DIR / "data"))
+    data_candidate = data_root / "terrain" / filename
+    if data_candidate.is_file():
+        return data_candidate
+    builtin_candidate = builtin_terrain_dir() / filename
+    if builtin_candidate.is_file():
+        return builtin_candidate
+    return data_candidate
+
+
+def available_layers(region: str) -> list[str]:
+    """List installed terrain/morphometric layers for a region."""
+    layers: list[str] = []
+    if archive(region, "dem").is_file():
+        layers.append("dem")
+    for candidate_dir in (
+        Path(os.environ.get("GEOATLAS_DATA_DIR", BASE_DIR / "data")) / "terrain",
+        builtin_terrain_dir(),
+    ):
+        if candidate_dir.is_dir():
+            prefix = f"{region}_"
+            for item in sorted(candidate_dir.glob(f"{prefix}*.mbtiles")):
+                lname = item.stem[len(prefix):]
+                if lname and lname not in layers:
+                    layers.append(lname)
+    return layers
+
+
+def metadata(region: str, layer: str = "dem") -> dict | None:
+    path = archive(region, layer=layer)
     if not path.is_file():
         return None
     try:
@@ -35,6 +69,8 @@ def metadata(region: str) -> dict | None:
             data["size_bytes"] = stat.st_size
             data["version"] = f"{stat.st_size:x}-{stat.st_mtime_ns:x}"
             data["source_resolution"] = SOURCE_RESOLUTION
+            data["layer"] = layer
+            data["available_layers"] = available_layers(region)
             return data
     except (OSError, sqlite3.Error, ValueError, KeyError):
         return None
