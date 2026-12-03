@@ -14,9 +14,15 @@ from fastapi.testclient import TestClient
 import server
 import terrain
 import terrain_contours
-from scripts import build_contours
 
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+def _build_contours_mod():
+    pytest.importorskip("contourpy")
+    pytest.importorskip("rasterio")
+    from scripts import build_contours
+    return build_contours
 
 
 def test_contour_extraction_tilted_plane_and_negative_elevations():
@@ -28,6 +34,7 @@ def test_contour_extraction_tilted_plane_and_negative_elevations():
     x_vals = np.linspace(-25.0, 55.0, n, dtype=np.float32)
     grid = np.broadcast_to(x_vals[None, :], (n, n)).copy()
 
+    build_contours = _build_contours_mod()
     pbf = build_contours.extract_tile_contours_mvt(grid, step_m=10, pad_px=pad, extent=4096, simplify_tol=0.0)
     assert pbf is not None
     decoded = terrain_contours.decode_mvt_tile(pbf)
@@ -49,6 +56,7 @@ def test_contour_extraction_nodata_no_artificial_edge_lines():
     grid = np.full((n, n), 15.0, dtype=np.float32)
     # Right half is NoData (NaN)
     grid[:, n // 2:] = np.nan
+    build_contours = _build_contours_mod()
     pbf = build_contours.extract_tile_contours_mvt(grid, step_m=10, pad_px=pad, extent=4096)
     assert pbf is None
 
@@ -66,6 +74,7 @@ def test_adjacent_tile_contour_consistency():
     left = full_grid[:, :size + 2 * pad]
     right = full_grid[:, size:2 * size + 2 * pad]
 
+    build_contours = _build_contours_mod()
     d_left = terrain_contours.decode_mvt_tile(
         build_contours.extract_tile_contours_mvt(left, step_m=10, pad_px=pad, extent=4096, simplify_tol=0.0)
     )["layers"][0]["features"]

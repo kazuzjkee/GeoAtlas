@@ -48,6 +48,9 @@ def verify_mbtiles(path: Path, expected_sha256: str | None = None, expected_size
             if expected_layer in (None, "dem"):
                 if enc != "terrarium":
                     return False, f"invalid encoding: {enc}"
+            elif expected_layer == "contours":
+                if enc != "mvt":
+                    return False, f"invalid contour encoding: {enc}"
             elif enc not in ("quantized_uint8", "categorical_uint8", "terrarium"):
                 return False, f"invalid derived encoding: {enc}"
             if expected_region and meta.get("region") != expected_region:
