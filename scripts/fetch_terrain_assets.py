@@ -28,7 +28,7 @@ def file_sha256(path: Path) -> str:
 
 
 def verify_mbtiles(path: Path, expected_sha256: str | None = None, expected_size: int | None = None,
-                   expected_region: str | None = None) -> tuple[bool, str]:
+                   expected_region: str | None = None, expected_layer: str | None = None) -> tuple[bool, str]:
     if not path.is_file():
         return False, "missing"
     actual_size = path.stat().st_size
@@ -39,13 +39,17 @@ def verify_mbtiles(path: Path, expected_sha256: str | None = None, expected_size
         if actual_sha != expected_sha256.lower():
             return False, f"sha256 mismatch: {actual_sha} != {expected_sha256}"
     try:
-        with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
+        with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)) as db:
             ic = db.execute("PRAGMA integrity_check").fetchone()
             if not ic or str(ic[0]).lower() != "ok":
                 return False, f"integrity_check failed: {ic}"
             meta = dict(db.execute("SELECT name, value FROM metadata").fetchall())
-            if meta.get("encoding") != "terrarium":
-                return False, f"invalid encoding: {meta.get('encoding')}"
+            enc = meta.get("encoding")
+            if expected_layer in (None, "dem"):
+                if enc != "terrarium":
+                    return False, f"invalid encoding: {enc}"
+            elif enc not in ("quantized_uint8", "categorical_uint8", "terrarium"):
+                return False, f"invalid derived encoding: {enc}"
             if expected_region and meta.get("region") != expected_region:
                 return False, f"region mismatch: {meta.get('region')} != {expected_region}"
             cnt = db.execute("SELECT COUNT(*) FROM tiles").fetchone()[0]
@@ -102,8 +106,9 @@ def stage_assets(
         sha = asset.get("sha256")
         size = asset.get("size_bytes")
         region = asset.get("region")
+        layer = asset.get("layer")
 
-        ok, reason = verify_mbtiles(dest, expected_sha256=sha, expected_size=size, expected_region=region)
+        ok, reason = verify_mbtiles(dest, expected_sha256=sha, expected_size=size, expected_region=region, expected_layer=layer)
         if ok:
             results.append({"filename": filename, "status": "verified_existing", "sha256": sha})
             continue
@@ -111,7 +116,7 @@ def stage_assets(
         copied = False
         for cdir in candidates:
             src = cdir / filename
-            src_ok, _ = verify_mbtiles(src, expected_sha256=sha, expected_size=size, expected_region=region)
+            src_ok, _ = verify_mbtiles(src, expected_sha256=sha, expected_size=size, expected_region=region, expected_layer=layer)
             if src_ok:
                 tmp_copy = dest.with_suffix(dest.suffix + ".partial")
                 shutil.copy2(src, tmp_copy)

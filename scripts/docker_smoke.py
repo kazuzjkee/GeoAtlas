@@ -97,16 +97,48 @@ def main(image: str, require_terrain: bool = False) -> None:
         if require_terrain and not has_builtin_terrain:
             raise RuntimeError("Required DEM MBTiles missing in /app/geodata/terrain inside image")
         if has_builtin_terrain:
-            for reg, pt in (("rostov", "lat=47.0&lon=40.0"), ("krasnodar", "lat=44.8649528&lon=38.1578189")):
+            docker(
+                "exec", container, "python", "-c",
+                "import sqlite3; from pathlib import Path; "
+                "files = sorted(Path('/app/geodata/terrain').glob('*.mbtiles')); "
+                "assert len(files) >= 2, files; "
+                "[sqlite3.connect(f'file:{p}?mode=ro', uri=True).execute('PRAGMA integrity_check').fetchone()[0] == 'ok' or (_ for _ in ()).throw(AssertionError(p)) for p in files]",
+            )
+            for reg, pt, tile_path, prof_qs in (
+                (
+                    "rostov",
+                    "lat=47.0&lon=40.0",
+                    "/api/terrain/rostov/tiles/8/156/90.png",
+                    "start_lat=47.0&start_lon=39.8&end_lat=47.2&end_lon=40.2",
+                ),
+                (
+                    "krasnodar",
+                    "lat=44.8649528&lon=38.1578189",
+                    "/api/terrain/krasnodar/tiles/8/155/92.png",
+                    "start_lat=44.8&start_lon=38.1&end_lat=45.0&end_lon=38.3",
+                ),
+            ):
                 with urllib.request.urlopen(f"{url}/api/terrain/{reg}/metadata", timeout=5) as resp:
                     meta = json.load(resp)
                     if resp.status != 200 or meta.get("region") != reg:
                         raise RuntimeError(f"Terrain metadata failed for {reg}: {meta}")
+                with urllib.request.urlopen(f"{url}{tile_path}", timeout=5) as resp:
+                    png = resp.read()
+                    if resp.status != 200 or not png.startswith(b"\x89PNG"):
+                        raise RuntimeError(f"Terrain tile failed for {reg}: {resp.status}")
                 with urllib.request.urlopen(f"{url}/api/terrain/{reg}/point?{pt}", timeout=5) as resp:
                     pval = json.load(resp)
                     if resp.status != 200 or pval.get("elevation_m") is None:
                         raise RuntimeError(f"Terrain point failed for {reg}: {pval}")
-            print("Builtin DEM terrain metadata and point APIs OK (with /app/data volume mounted)", flush=True)
+                with urllib.request.urlopen(f"{url}/api/terrain/{reg}/profile?{prof_qs}", timeout=10) as resp:
+                    prof = json.load(resp)
+                    pts = prof.get("samples") or prof.get("points") or []
+                    if resp.status != 200 or not pts:
+                        raise RuntimeError(f"Terrain profile failed for {reg}: {prof}")
+            with urllib.request.urlopen(f"{url}/api/analytics/historical?region=rostov", timeout=10) as resp:
+                if resp.status != 200:
+                    raise RuntimeError(f"Statistical mode API failed: {resp.status}")
+            print("Builtin DEM terrain metadata, tiles, point, profile, integrity and statistical APIs OK (with /app/data volume mounted)", flush=True)
         else:
             docker("exec", container, "python", "-c", "import terrain; assert terrain.metadata('rostov') is None")
             try:

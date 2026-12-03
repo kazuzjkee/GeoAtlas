@@ -1,0 +1,88 @@
+name: Build and Publish DEM Terrain Assets
+
+on:
+  workflow_dispatch:
+    inputs:
+      upload_release:
+        description: "Upload missing/updated assets to GitHub Release dem-v1"
+        required: false
+        default: "false"
+        type: boolean
+      overwrite_existing:
+        description: "Overwrite existing assets in dem-v1 (--clobber)"
+        required: false
+        default: "false"
+        type: boolean
+
+jobs:
+  build-terrain:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Cache Copernicus GLO-30 source COGs
+        uses: actions/cache@v4
+        with:
+          path: /tmp/copdem-cache
+          key: copdem30-cog-v1
+
+      - name: Install pinned ETL dependencies
+        run: |
+          python --version
+          python -m pip install --upgrade pip
+          python -m pip install --no-cache-dir \
+            "rasterio>=1.4,<1.5" \
+            "pyproj>=3.6,<3.8" \
+            "shapely>=2.0,<3.0" \
+            "numpy>=1.26.4,<2.4" \
+            "Pillow>=10.4"
+
+      - name: Prefetch shared Copernicus DEM GLO-30 COGs
+        run: |
+          python scripts/build_terrain.py both --prefetch-only --cache /tmp/copdem-cache
+
+      - name: Build Rostov Oblast DEM MBTiles
+        run: |
+          mkdir -p geodata/terrain
+          python scripts/build_terrain.py rostov --cache /tmp/copdem-cache --output geodata/terrain/rostov.mbtiles
+
+      - name: Build Krasnodar Krai DEM MBTiles
+        run: |
+          mkdir -p geodata/terrain
+          python scripts/build_terrain.py krasnodar --cache /tmp/copdem-cache --output geodata/terrain/krasnodar.mbtiles
+
+      - name: Build morphometric layers and municipal stats
+        env:
+          GEOATLAS_COPDEM_CACHE: /tmp/copdem-cache
+          GEOATLAS_TERRAIN_DIR: geodata/terrain
+        run: |
+          python scripts/build_terrain_metrics.py both
+
+      - name: Verify built MBTiles integrity and manifest checksums
+        run: |
+          python scripts/fetch_terrain_assets.py --target-dir geodata/terrain --no-remote
+
+      - name: Upload assets to GitHub Release dem-v1
+        if: ${{ inputs.upload_release }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if ! gh release view dem-v1 >/dev/null 2>&1; then
+            gh release create dem-v1 \
+              --title "GeoAtlas DEM v1 (Copernicus DEM GLO-30)" \
+              --notes "Prebuilt verified Terrarium DEM and morphometric MBTiles. Produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved."
+          fi
+          if [ "${{ inputs.overwrite_existing }}" = "true" ]; then
+            gh release upload dem-v1 geodata/terrain/*.mbtiles scripts/terrain_manifest.json --clobber
+          else
+            gh release upload dem-v1 geodata/terrain/*.mbtiles scripts/terrain_manifest.json
+          fi
