@@ -130,7 +130,7 @@ def stage_assets(
         if allow_remote and asset.get("url"):
             try:
                 download_with_resume(asset["url"], dest, expected_size=size)
-                dl_ok, dl_reason = verify_mbtiles(dest, expected_sha256=sha, expected_size=size, expected_region=region)
+                dl_ok, dl_reason = verify_mbtiles(dest, expected_sha256=sha, expected_size=size, expected_region=region, expected_layer=layer)
                 if not dl_ok:
                     dest.unlink(missing_ok=True)
                     raise RuntimeError(f"Verification failed for {filename}: {dl_reason}")
