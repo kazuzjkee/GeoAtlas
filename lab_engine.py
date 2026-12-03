@@ -7,6 +7,7 @@ import json
 import math
 import re
 import sqlite3
+import threading
 from contextlib import closing
 from functools import lru_cache
 from pathlib import Path
@@ -64,6 +65,7 @@ _WC_NAMES = {
 }
 
 _TAG_RE = re.compile(r"<[^>]+>")
+_SPATIAL_SEMAPHORE = threading.BoundedSemaphore(4)
 
 
 def sanitize_text(value: Any, max_len: int = 200) -> str:
@@ -142,19 +144,29 @@ def load_settlements(region: str) -> list[dict[str, Any]]:
 def build_buffer(geom_dict: dict[str, Any], radius_m: float) -> dict[str, Any]:
     if not (10.0 <= float(radius_m) <= 50000.0):
         raise ValueError("Радиус буфера должен быть от 10 м до 50 000 м")
-    geom = validate_geometry(geom_dict)
-    geom_aea = shp_transform(_TO_AEA.transform, geom)
-    buf_aea = geom_aea.buffer(float(radius_m), resolution=24)
-    buf_wgs = shp_transform(_TO_WGS.transform, buf_aea)
-    area_km2 = float(buf_aea.area) / 1_000_000.0
-    perim_km = float(buf_aea.length) / 1000.0
-    return {
-        "geometry": mapping(buf_wgs),
-        "radius_m": float(radius_m),
-        "area_km2": round(area_km2, 3),
-        "perimeter_km": round(perim_km, 3),
-        "crs_note": "Буфер построен в равновеликой конической проекции Альберса (EPSG/PROJ WGS84, метры).",
-    }
+    with _SPATIAL_SEMAPHORE:
+        geom = validate_geometry(geom_dict)
+        c = geom.centroid
+        aeqd_crs = f"+proj=aeqd +lat_0={c.y:.6f} +lon_0={c.x:.6f} +datum=WGS84 +units=m +no_defs"
+        to_aeqd = Transformer.from_crs("EPSG:4326", aeqd_crs, always_xy=True)
+        to_wgs_from_aeqd = Transformer.from_crs(aeqd_crs, "EPSG:4326", always_xy=True)
+        geom_aeqd = shp_transform(to_aeqd.transform, geom)
+        buf_aeqd = geom_aeqd.buffer(float(radius_m), quad_segs=24)
+        buf_wgs = shp_transform(to_wgs_from_aeqd.transform, buf_aeqd)
+        buf_aea = shp_transform(_TO_AEA.transform, buf_wgs)
+        area_km2 = float(buf_aea.area) / 1_000_000.0
+        ring = list(buf_wgs.geoms[0].exterior.coords) if buf_wgs.geom_type == "MultiPolygon" else list(buf_wgs.exterior.coords)
+        _, perim_m = terrain_contours.geodesic_polygon_area_m2_and_perimeter_m([(p[1], p[0]) for p in ring])
+        return {
+            "geometry": mapping(buf_wgs),
+            "radius_m": float(radius_m),
+            "area_km2": round(area_km2, 3),
+            "perimeter_km": round(perim_m / 1000.0, 3),
+            "crs_note": (
+                "Буфер построен в локальной равнопромежуточной азимутальной проекции (AEQD от центроида); "
+                "площадь рассчитана в равновеликой проекции Альберса, периметр — по эллипсоиду WGS84."
+            ),
+        }
 
 
 def _rasterize_polygon_mask(poly_merc, z: int, x: int, y: int) -> np.ndarray:
@@ -224,14 +236,24 @@ def _zonal_dem_and_slope(region: str, poly_wgs, area_km2: float) -> dict[str, An
             elev = np.where(valid_px, arr[:, :, 0] * 256.0 + arr[:, :, 1] + arr[:, :, 2] / 256.0 - 32768.0, np.nan)
             elev_grid[r0:r0 + 256, c0:c0 + 256] = elev
 
+    # Row-wise cos^2(lat) area weight to correct Web Mercator area distortion
+    north_m = HALF - ty0 * span
+    px_m_step = span / 256.0
+    row_y_m = north_m - (np.arange(gh, dtype=np.float64) + 0.5) * px_m_step
+    row_lat_rad = 2.0 * np.arctan(np.exp(row_y_m / 6378137.0)) - (np.pi / 2.0)
+    row_weights = np.broadcast_to((np.cos(row_lat_rad) ** 2)[:, None], (gh, gw))
+
     total_px = int(np.sum(mask_grid))
     if total_px == 0:
         return None
     inside_valid = mask_grid & np.isfinite(elev_grid)
     valid_vals = elev_grid[inside_valid]
+    valid_w = row_weights[inside_valid]
+    total_w = float(np.sum(row_weights[mask_grid]))
+    valid_w_sum = float(np.sum(valid_w))
     valid_px = int(valid_vals.size)
     nodata_px = total_px - valid_px
-    coverage_pct = round(100.0 * valid_px / total_px, 1)
+    coverage_pct = round(100.0 * valid_w_sum / total_w, 1) if total_w > 0 else 0.0
 
     center_lat = float(poly_wgs.centroid.y)
     px_res_m = round(terrain.ground_resolution(center_lat, zoom), 1)
@@ -250,47 +272,56 @@ def _zonal_dem_and_slope(region: str, poly_wgs, area_km2: float) -> dict[str, An
             "slope_bins_pct": {},
         }
 
-    # Elevation histogram
+    # Area-weighted elevation histogram
+    def _wpct(cond: np.ndarray) -> float:
+        return round(100.0 * float(np.sum(valid_w[cond])) / valid_w_sum, 2) if valid_w_sum > 0 else 0.0
+
     e_bins = {
-        "below_0": round(100.0 * float(np.sum(valid_vals < 0.0)) / valid_px, 2),
-        "0_100": round(100.0 * float(np.sum((valid_vals >= 0.0) & (valid_vals < 100.0))) / valid_px, 2),
-        "100_200": round(100.0 * float(np.sum((valid_vals >= 100.0) & (valid_vals < 200.0))) / valid_px, 2),
-        "200_500": round(100.0 * float(np.sum((valid_vals >= 200.0) & (valid_vals < 500.0))) / valid_px, 2),
-        "500_1000": round(100.0 * float(np.sum((valid_vals >= 500.0) & (valid_vals < 1000.0))) / valid_px, 2),
-        "1000_2000": round(100.0 * float(np.sum((valid_vals >= 1000.0) & (valid_vals < 2000.0))) / valid_px, 2),
-        "2000_plus": round(100.0 * float(np.sum(valid_vals >= 2000.0)) / valid_px, 2),
+        "below_0": _wpct(valid_vals < 0.0),
+        "0_100": _wpct((valid_vals >= 0.0) & (valid_vals < 100.0)),
+        "100_200": _wpct((valid_vals >= 100.0) & (valid_vals < 200.0)),
+        "200_500": _wpct((valid_vals >= 200.0) & (valid_vals < 500.0)),
+        "500_1000": _wpct((valid_vals >= 500.0) & (valid_vals < 1000.0)),
+        "1000_2000": _wpct((valid_vals >= 1000.0) & (valid_vals < 2000.0)),
+        "2000_plus": _wpct(valid_vals >= 2000.0),
     }
 
     # Horn (1981) slope on decoded numerical DEM using local ground resolution
     slope_deg = terrain_metrics.compute_morphometry(elev_grid, px_res_m, px_res_m)["slope"]
-    s_valid = slope_deg[inside_valid & np.isfinite(slope_deg)]
+    s_mask = inside_valid & np.isfinite(slope_deg)
+    s_valid = slope_deg[s_mask]
+    s_w = row_weights[s_mask]
+    s_w_sum = float(np.sum(s_w))
     s_cnt = int(s_valid.size)
     slope_bins = {}
-    if s_cnt > 0:
+    if s_cnt > 0 and s_w_sum > 0:
         slope_bins = {
-            "0_5": round(100.0 * float(np.sum(s_valid < 5.0)) / s_cnt, 2),
-            "5_15": round(100.0 * float(np.sum((s_valid >= 5.0) & (s_valid < 15.0))) / s_cnt, 2),
-            "15_25": round(100.0 * float(np.sum((s_valid >= 15.0) & (s_valid < 25.0))) / s_cnt, 2),
-            "25_35": round(100.0 * float(np.sum((s_valid >= 25.0) & (s_valid < 35.0))) / s_cnt, 2),
-            "35_plus": round(100.0 * float(np.sum(s_valid >= 35.0)) / s_cnt, 2),
+            "0_5": round(100.0 * float(np.sum(s_w[s_valid < 5.0])) / s_w_sum, 2),
+            "5_15": round(100.0 * float(np.sum(s_w[(s_valid >= 5.0) & (s_valid < 15.0)])) / s_w_sum, 2),
+            "15_25": round(100.0 * float(np.sum(s_w[(s_valid >= 15.0) & (s_valid < 25.0)])) / s_w_sum, 2),
+            "25_35": round(100.0 * float(np.sum(s_w[(s_valid >= 25.0) & (s_valid < 35.0)])) / s_w_sum, 2),
+            "35_plus": round(100.0 * float(np.sum(s_w[s_valid >= 35.0])) / s_w_sum, 2),
         }
 
     emin = float(np.min(valid_vals))
     emax = float(np.max(valid_vals))
+    w_mean_elev = float(np.sum(valid_vals * valid_w) / valid_w_sum) if valid_w_sum > 0 else float(np.mean(valid_vals))
+    w_mean_slope = float(np.sum(s_valid * s_w) / s_w_sum) if (s_cnt > 0 and s_w_sum > 0) else None
     return {
         "available": True,
         "elev_min_m": round(emin, 1),
         "elev_max_m": round(emax, 1),
-        "elev_mean_m": round(float(np.mean(valid_vals)), 1),
+        "elev_mean_m": round(w_mean_elev, 1),
         "elev_range_m": round(emax - emin, 1),
         "coverage_pct": coverage_pct,
         "valid_pixels": valid_px,
         "nodata_pixels": nodata_px,
         "sample_zoom": zoom,
         "pixel_resolution_m": px_res_m,
+        "source_resolution": meta.get("source_resolution", "1 arc-second (~30 м)"),
         "elevation_bins_pct": e_bins,
         "slope_bins_pct": slope_bins,
-        "slope_mean_deg": round(float(np.mean(s_valid)), 2) if s_cnt > 0 else None,
+        "slope_mean_deg": round(w_mean_slope, 2) if w_mean_slope is not None else None,
     }
 
 

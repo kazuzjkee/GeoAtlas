@@ -1,0 +1,149 @@
+/* GeoAtlas 2.3.1 Unified Design System Tokens & Core Components */
+:root {
+    --ga-font-sans: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --ga-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+
+    --ga-bg: #F4F6FA;
+    --ga-surface: #FFFFFF;
+    --ga-sunken: #F8FAFC;
+    --ga-text: #0F172A;
+    --ga-text-muted: #475569;
+    --ga-text-subtle: #64748B;
+    --ga-border: #CBD5E1;
+    --ga-border-soft: #E2E8F0;
+
+    --ga-primary: #1D4ED8;
+    --ga-primary-hover: #1E40AF;
+    --ga-primary-soft: rgba(29, 78, 216, 0.10);
+    --ga-accent: #0F766E;
+    --ga-success: #15803D;
+    --ga-warning: #B45309;
+    --ga-danger: #B91C1C;
+
+    --ga-radius-sm: 6px;
+    --ga-radius-md: 10px;
+    --ga-radius-lg: 14px;
+
+    --ga-shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08);
+    --ga-shadow-md: 0 8px 24px rgba(15, 23, 42, 0.10);
+    --ga-focus-ring: 0 0 0 3px rgba(29, 78, 216, 0.35);
+}
+
+[data-theme="dark"] {
+    --ga-bg: #080E1A;
+    --ga-surface: #0F172A;
+    --ga-sunken: #162033;
+    --ga-text: #F8FAFC;
+    --ga-text-muted: #CBD5E1;
+    --ga-text-subtle: #94A3B8;
+    --ga-border: #2A3A54;
+    --ga-border-soft: #1E293B;
+
+    --ga-primary: #3B82F6;
+    --ga-primary-hover: #60A5FA;
+    --ga-primary-soft: rgba(59, 130, 246, 0.18);
+    --ga-accent: #14B8A6;
+    --ga-success: #22C55E;
+    --ga-warning: #F59E0B;
+    --ga-danger: #EF4444;
+
+    --ga-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
+    --ga-shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
+    --ga-focus-ring: 0 0 0 3px rgba(96, 165, 250, 0.45);
+}
+
+.ga-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid var(--ga-primary);
+    outline-offset: 2px;
+}
+
+.ga-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 38px;
+    padding: 8px 14px;
+    border-radius: var(--ga-radius-sm);
+    border: 1px solid var(--ga-border);
+    background: var(--ga-surface);
+    color: var(--ga-text);
+    font-family: var(--ga-font-sans);
+    font-size: 13.5px;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.ga-btn:hover { border-color: var(--ga-primary); background: var(--ga-sunken); }
+.ga-btn-primary { background: var(--ga-primary); border-color: var(--ga-primary); color: #FFFFFF; }
+.ga-btn-primary:hover { background: var(--ga-primary-hover); border-color: var(--ga-primary-hover); color: #FFFFFF; }
+.ga-btn-ghost { background: transparent; border-color: transparent; }
+
+.ga-card {
+    background: var(--ga-surface);
+    border: 1px solid var(--ga-border-soft);
+    border-radius: var(--ga-radius-md);
+    box-shadow: var(--ga-shadow-sm);
+    padding: 20px;
+}
+
+.ga-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--ga-primary-soft);
+    color: var(--ga-primary);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.ga-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13.5px;
+}
+.ga-table th, .ga-table td {
+    padding: 9px 12px;
+    border-bottom: 1px solid var(--ga-border-soft);
+    text-align: left;
+}
+.ga-table th {
+    background: var(--ga-sunken);
+    color: var(--ga-text-muted);
+    font-weight: 700;
+}
+
+.ga-notice {
+    padding: 10px 14px;
+    border-radius: var(--ga-radius-sm);
+    border: 1px solid var(--ga-border);
+    background: var(--ga-sunken);
+    color: var(--ga-text);
+    font-size: 13px;
+    line-height: 1.45;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
+}

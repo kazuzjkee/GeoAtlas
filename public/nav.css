@@ -1,4 +1,5 @@
 /* GeoAtlas 1.6 — Shared Unified Navigation & Header System */
+@import url('/public/design-system.css');
 :root {
     --ga-nav-bg: rgba(255, 255, 255, 0.90);
     --ga-nav-border: rgba(226, 232, 240, 0.90);

@@ -1229,6 +1229,11 @@ def laboratory_page():
     return HTMLResponse("<h1>Пространственная лаборатория GeoAtlas</h1>", status_code=200)
 
 
+from routers.methodology import api_methodology as _api_methodology, methodology_page as _methodology_page
+app.add_api_route("/methodology", _methodology_page, methods=["GET"], response_class=HTMLResponse, response_model=None)
+app.add_api_route("/api/methodology", _api_methodology, methods=["GET"])
+
+
 @app.get("/practicum", response_class=HTMLResponse, response_model=None)
 def practicum_page():
     html_path = os.path.join(BASE_DIR, "practicum.html")
@@ -2864,11 +2869,15 @@ def get_admin_system_health(
     return {
         "checked_at_msk": checked_at_msk,
         "app_status": "ok" if db_ok else "degraded",
-        "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "2.0.0",
+        "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "2.3.1",
         "git_commit": git_commit if git_commit and git_commit != "unknown" else None,
         "image_build_date": os.environ.get("GEOATLAS_BUILD_DATE") or None,
         "app_started_at_msk": datetime.fromtimestamp(started_at, msk).strftime("%Y-%m-%d %H:%M:%S"),
         "uptime_seconds": max(0, int(time.time() - started_at)),
+        "terrain_layers": {reg: terrain.available_layers(reg) for reg in terrain.REGIONS},
+        "worldcover_available": (Path(BASE_DIR) / "public" / "maps" / "worldcover_tiles.mbtiles").is_file(),
+        "lab_projects_count": db.get_lab_stats()["total_projects"],
+        "smtp_configured": bool(os.environ.get("SMTP_HOST", "").strip()),
         "avg_api_response_ms": avg_latency,
         "api_requests_count": api_reqs,
         "http_4xx": _http_metrics["http_4xx"],

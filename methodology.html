@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Источники данных и методология — GeoAtlas</title>
+    <link rel="icon" type="image/png" href="/public/images/logo-sfedu-on-dark.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="/public/theme.js"></script>
+    <link rel="stylesheet" href="/public/nav.css">
+    <script src="/public/nav.js" defer></script>
+    <style>
+        body { margin: 0; font-family: var(--ga-font-sans); background: var(--ga-bg); color: var(--ga-text); }
+        .meth-container { max-width: 1120px; margin: 28px auto; padding: 0 20px 48px; }
+        .meth-head { margin-bottom: 24px; }
+        .meth-head h1 { margin: 8px 0; font-size: 28px; }
+        .meth-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; margin-bottom: 28px; }
+        .meth-meta { font-size: 13px; color: var(--ga-text-muted); line-height: 1.5; margin: 6px 0 0; }
+    </style>
+</head>
+<body>
+    <header class="top-navbar" data-geoatlas-nav></header>
+    <main class="meth-container">
+        <div class="meth-head">
+            <span class="ga-badge">GeoAtlas · Южный федеральный университет</span>
+            <h1>Источники данных и методология расчётов</h1>
+            <p class="meth-meta">Открытый реестр геопространственных и статистических наборов данных, используемых проекций, растровых алгоритмов и известных ограничений точности.</p>
+        </div>
+
+        <section class="ga-card" style="margin-bottom:24px;">
+            <h2 style="margin-top:0;">Пространственные алгоритмы и различие DSM / DTM</h2>
+            <div id="meth-algorithms" class="meth-grid" style="margin-bottom:0;"></div>
+        </section>
+
+        <section class="ga-card">
+            <h2 style="margin-top:0;">Реестр наборов данных и лицензий</h2>
+            <div style="overflow-x:auto;">
+                <table class="ga-table">
+                    <thead>
+                        <tr><th>Набор данных</th><th>Источник и лицензия</th><th>Версия / охват / разрешение</th><th>Методика и ограничения</th></tr>
+                    </thead>
+                    <tbody id="meth-datasets">
+                        <tr><td colspan="4">Загрузка реестра источников…</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </main>
+    <script>
+        (async function () {
+            const esc = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+            try {
+                const res = await fetch('/api/methodology');
+                const data = await res.json();
+                document.getElementById('meth-algorithms').innerHTML = (data.algorithms || []).map((a) =>
+                    `<div class="ga-notice"><strong>${esc(a.name)}</strong><p class="meth-meta">${esc(a.method)}</p></div>`
+                ).join('');
+                document.getElementById('meth-datasets').innerHTML = (data.datasets || []).map((d) => `
+                    <tr>
+                        <td><strong>${esc(d.name || d.title || d.id)}</strong></td>
+                        <td>${esc(d.source || d.provider || '—')}<br><small>${esc(d.license || '—')}</small>${d.source_url ? `<br><a href="${esc(d.source_url)}" target="_blank" rel="noopener">Источник</a>` : ''}</td>
+                        <td>${esc(d.version || d.year || '—')}<br><small>${esc(d.coverage || d.region || '—')}</small><br><small>${esc(d.resolution || '—')}</small></td>
+                        <td>${esc(d.method || d.description || '—')}<br><small style="color:var(--ga-text-muted);">${esc(d.limitations || '—')}</small></td>
+                    </tr>`).join('');
+            } catch (err) {
+                document.getElementById('meth-datasets').innerHTML = '<tr><td colspan="4">Не удалось загрузить реестр источников.</td></tr>';
+            }
+        })();
+    </script>
+</body>
+</html>

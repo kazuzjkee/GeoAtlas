@@ -7,7 +7,7 @@
         const path = location.pathname;
         const active = path === '/' ? 'home' : path.startsWith('/dictionary') ? 'dictionary'
             : path.startsWith('/analytics') ? 'analytics' : path.startsWith('/maps3d') ? 'maps3d'
-            : path.startsWith('/laboratory') ? 'laboratory'
+            : path.startsWith('/laboratory') ? 'laboratory' : path.startsWith('/methodology') ? 'methodology'
             : path.startsWith('/practicum') ? 'practicum' : path.startsWith('/admin') ? 'admin' : '';
         const link = (href, key, label, cls = 'nav-flat-link') => `<a href="${href}" class="${cls}${active === key ? ' active' : ''}"${active === key ? ' aria-current="page"' : ''}>${label}</a>`;
         header.innerHTML = `
@@ -26,6 +26,7 @@
                     <div class="nav-more-wrap"><button type="button" id="ga-more-btn" class="nav-flat-link${active === 'practicum' ? ' active' : ''}" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Ещё ▾</button>
                         <div id="ga-more-menu" class="nav-more-menu" role="menu">
                             ${link('/practicum', 'practicum', '🎯 Практикум на карте', 'nav-more-item')}
+                            ${link('/methodology', 'methodology', '📚 Источники и методология', 'nav-more-item')}
                             <a href="/#hero-section" class="nav-more-item" role="menuitem">🏢 О комплексе</a>
                             <a href="/#sandbox-section" class="nav-more-item" role="menuitem">🎮 Песочница</a>
                             <a href="/#features-bento" class="nav-more-item" role="menuitem">⚡ Возможности</a>
@@ -43,7 +44,7 @@
                 <div class="nav-drawer-section-title">Основные разделы</div><div class="nav-drawer-grid">
                     ${link('/', 'home', '🏠 Главная', 'nav-drawer-link')}${link('/#regions-section', 'maps', '🗺️ Карты', 'nav-drawer-link')}
                     ${link('/dictionary', 'dictionary', '📖 Словарь', 'nav-drawer-link')}${link('/analytics', 'analytics', '📊 Аналитика', 'nav-drawer-link')}
-                    ${link('/maps3d', 'maps3d', '🧊 3D-карты', 'nav-drawer-link')}${link('/laboratory', 'laboratory', '🔬 Лаборатория', 'nav-drawer-link')}${link('/practicum', 'practicum', '🎯 Практикум', 'nav-drawer-link')}
+                    ${link('/maps3d', 'maps3d', '🧊 3D-карты', 'nav-drawer-link')}${link('/laboratory', 'laboratory', '🔬 Лаборатория', 'nav-drawer-link')}${link('/practicum', 'practicum', '🎯 Практикум', 'nav-drawer-link')}${link('/methodology', 'methodology', '📚 Методология', 'nav-drawer-link')}
                 </div><div class="nav-drawer-section-title">Кабинет</div><div class="nav-drawer-grid">
                     <a href="/admin" class="nav-drawer-link ga-role-admin" hidden>👨‍🏫 Кабинет преподавателя</a>
                     <button type="button" class="nav-drawer-link ga-account-link">🎓 Вход</button>

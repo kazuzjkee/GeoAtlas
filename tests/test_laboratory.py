@@ -94,3 +94,9 @@ def test_lab_projects_migration_auth_and_user_isolation(tmp_path, monkeypatch):
     # User A can update and delete
     assert db.update_lab_project(101, p1["id"], "Исследование А2", "Новое", "krasnodar") is not None
     assert db.delete_lab_project(101, p1["id"]) is True
+
+    # Enforce 25-project limit per user
+    for i in range(25):
+        db.create_lab_project(101, f"P{i}", "", "rostov", {"region": "rostov"})
+    with pytest.raises(ValueError):
+        db.create_lab_project(101, "P26", "", "rostov", {"region": "rostov"})

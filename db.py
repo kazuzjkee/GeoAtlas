@@ -280,6 +280,12 @@ def init_db():
                     updated_at REAL NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS idx_lab_projects_user ON lab_projects(user_id, updated_at DESC);
+
+                CREATE TABLE IF NOT EXISTS schema_migrations (
+                    version INTEGER PRIMARY KEY,
+                    name TEXT NOT NULL,
+                    applied_at REAL NOT NULL
+                );
             """)
             conn.commit()
             for table, column, declaration in (
@@ -295,6 +301,10 @@ def init_db():
                     conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_telemetry_actor ON telemetry_events(actor_hash, event_type, created_at)")
             conn.execute("CREATE INDEX IF NOT EXISTS idx_results_user_id ON results(user_id)")
+            conn.execute(
+                "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (1, '2.3.1_core_and_lab_projects', ?)",
+                (time.time(),),
+            )
             conn.commit()
         finally:
             conn.close()
@@ -3039,6 +3049,7 @@ def create_lab_project(user_id: int, title: str, description: str, region: str, 
         raise ValueError("Размер состояния проекта превышает 512 КБ")
     now = time.time()
     with _conn() as conn:
+        conn.execute("BEGIN IMMEDIATE")
         cnt = conn.execute("SELECT COUNT(*) FROM lab_projects WHERE user_id = ?", (int(user_id),)).fetchone()[0]
         if int(cnt) >= MAX_LAB_PROJECTS_PER_USER:
             raise ValueError(f"Достигнут лимит сохранённых исследований ({MAX_LAB_PROJECTS_PER_USER})")
@@ -3079,3 +3090,9 @@ def delete_lab_project(user_id: int, project_id: int) -> bool:
         cur = conn.execute("DELETE FROM lab_projects WHERE id = ? AND user_id = ?", (int(project_id), int(user_id)))
         conn.commit()
         return cur.rowcount > 0
+
+
+def get_lab_stats() -> Dict[str, Any]:
+    with _conn() as conn:
+        total = int(conn.execute("SELECT COUNT(*) FROM lab_projects").fetchone()[0])
+    return {"total_projects": total}
