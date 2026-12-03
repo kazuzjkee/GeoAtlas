@@ -32,12 +32,13 @@ jobs:
         uses: actions/cache@v4
         with:
           path: geodata/terrain
-          key: terrain-${{ hashFiles('scripts/terrain_manifest.json') }}
+          key: terrain-${{ hashFiles('scripts/terrain_manifest.json', 'scripts/topo_manifest.json') }}
 
-      - name: Fetch and verify DEM & morphometry MBTiles
+      - name: Fetch and verify DEM, morphometry, and contour MBTiles
         run: |
           python --version
-          python scripts/fetch_terrain_assets.py --target-dir geodata/terrain
+          python scripts/fetch_terrain_assets.py --manifest scripts/terrain_manifest.json --target-dir geodata/terrain
+          python scripts/fetch_terrain_assets.py --manifest scripts/topo_manifest.json --target-dir geodata/terrain
 
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3

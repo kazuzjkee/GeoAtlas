@@ -262,3 +262,17 @@
 - Обновлены `scripts/terrain_manifest.json` (`version: 2.2.4-morpho1`, 10 архивов: `dem` и 4 производных слоя `slope`, `aspect`, `tri`, `relief` для обоих регионов), `.github/workflows/docker-publish.yml`, `docs/terrain.md` и `tests/test_analytics.py` (`terrain_municipal_stats.json`).
 - В `tests/test_terrain_metrics.py` покрыты unit-тесты морфометрии (Horn 1981, Riley TRI, перепад, NoData, краевые эффекты, детерминированные выводы) и интеграционные проверки API производных тайлов и муниципальной морфометрии.
 - Выполнены браузерные проверки светлой/тёмной темы и адаптивности (`320, 390, 768, 1366 px`) для паспорта и `/maps3d`.
+
+## GeoAtlas 2.2.5 — Блок A: горизонтали MVT и отметки высот (03.12.2026)
+
+- Создан модуль `terrain_contours.py` (кодировщик/декодировщик MVT v2.1, геодезические вычисления WGS84 Vincenty и равновеликая сферическая площадь/периметр) и воспроизводимый генератор `scripts/build_contours.py`.
+- Из локального кэша Copernicus DEM GLO-30 (`%LOCALAPPDATA%\GeoAtlas\copdem30_cache`) с буферным заполнением тайлов (без ложных краевых линий и с сохранением NoData) построены векторные MBTiles `z8–z12`: `rostov_contours.mbtiles` (33,61 МиБ, 3 922 тайла) и `krasnodar_contours.mbtiles` (68,54 МиБ, 2 782 тайла).
+- Сформирован `public/maps/terrain_spot_heights.json` (59 309 байт): минимумы и максимумы 55 МО Ростовской области и 44 МО Краснодарского края, а также по 55 локальных максимумов DSM без вымышленных названий вершин.
+- В `terrain.py` и `server.py` добавлены `/api/terrain/{region}/contours/{z}/{x}/{y}.pbf` и `/api/terrain/{region}/spot-heights`. Тесты `tests/test_contours.py`: 5 passed. Далее: Блок B (топографический режим и оформление на `/maps3d`).
+
+## GeoAtlas 2.2.5 — Блоки B, C, D: топографический режим, измерения, экспорт и доставка (03.12.2026)
+
+- В `maps3d.html`, `public/maps3d.css` и `public/maps3d.js` добавлен топографический режим (`Топография` / `?view=topo`): векторные горизонтали MVT (`z8–z12`) поверх 2D и 3D DEM/отмывки с автоподбором сечения, ручным выбором (`10/20/50/100/200 м`), утолщёнными основными горизонталями, подписями высот, отметками высот DSM, масштабной линейкой, компасом, гидрографией и поддержкой светлой/тёмной темы.
+- Добавлена панель картографических измерений WGS84 (расстояние, ломаная, площадь/периметр, азимут, координаты, отмена/завершение/очистка, экспорт GeoJSON и CSV) и различение горизонтального расстояния и длины по поверхности в профиле рельефа.
+- Добавлен экспорт карт в PNG и PDF A4 (`preserveDrawingBuffer: true`, заголовок, легенда, стрелка севера, дата, атрибуция Copernicus, масштабная линейка в 2D и явная пометка перспективы в 3D).
+- Создан отдельный релиз `topo-v1` и манифест `scripts/topo_manifest.json` (`rostov_contours.mbtiles`, `krasnodar_contours.mbtiles`); обновлены `.github/workflows/docker-publish.yml`, `scripts/docker_smoke.py`, `docs/terrain.md` и `tests/test_analytics.py`.

@@ -630,3 +630,109 @@ body.m3d-body {
     .m3d-panel, .m3d-btn { transition: none; }
     .m3d-spinner { animation-duration: 1.6s; }
 }
+
+.m3d-compass {
+    position: absolute;
+    top: 16px;
+    right: 146px;
+    z-index: 12;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+    border: 1px solid var(--m3d-border);
+    background: var(--m3d-surface);
+    color: var(--m3d-text);
+    box-shadow: var(--m3d-shadow);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+}
+
+.m3d-compass svg { transition: transform 0.12s linear; }
+
+@media (max-width: 900px) {
+    .m3d-compass { top: auto; bottom: 120px; right: 16px; }
+}
+
+.m3d-topo-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px;
+    border-radius: 10px;
+    background: var(--m3d-sunken);
+    border: 1px solid var(--m3d-border);
+}
+
+.m3d-measure-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.m3d-measure-btn.active {
+    background: var(--m3d-primary);
+    color: #fff;
+    border-color: var(--m3d-primary);
+}
+
+.m3d-measure-result {
+    padding: 8px 10px;
+    border-radius: 9px;
+    background: var(--m3d-sunken);
+    border: 1px solid var(--m3d-border);
+    font-size: 12px;
+    line-height: 1.45;
+    color: var(--m3d-text);
+}
+
+.m3d-contour-label {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #5C3317;
+    background: rgba(255, 255, 255, 0.86);
+    padding: 1px 4px;
+    border-radius: 4px;
+    pointer-events: none;
+    white-space: nowrap;
+}
+
+[data-theme="dark"] .m3d-contour-label {
+    color: #FDE68A;
+    background: rgba(15, 23, 42, 0.86);
+}
+
+.m3d-spot-marker {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #0F172A;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid #B45309;
+    border-radius: 5px;
+    padding: 1px 5px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+[data-theme="dark"] .m3d-spot-marker {
+    color: #F8FAFC;
+    background: rgba(15, 23, 42, 0.92);
+    border-color: #F59E0B;
+}
+
+.maplibregl-ctrl-scale {
+    background: var(--m3d-surface) !important;
+    color: var(--m3d-text) !important;
+    border-color: var(--m3d-text) !important;
+    font-size: 11px !important;
+    font-weight: 600 !important;
+    border-radius: 0 0 4px 4px;
+}

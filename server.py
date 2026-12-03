@@ -1471,7 +1471,7 @@ def _terrain_metadata(region: str) -> Dict[str, Any]:
     if data is None:
         raise HTTPException(status_code=503, detail="Рельеф региона ещё не подготовлен")
     derived: Dict[str, Any] = {}
-    for lyr in ("slope", "aspect", "tri", "relief"):
+    for lyr in ("slope", "aspect", "tri", "relief", "contours"):
         lmeta = terrain.metadata(region, layer=lyr)
         if lmeta is not None:
             derived[lyr] = {
@@ -1481,6 +1481,50 @@ def _terrain_metadata(region: str) -> Dict[str, Any]:
             }
     data["derived_layers"] = derived
     return data
+
+
+@lru_cache(maxsize=1)
+def _load_terrain_spot_heights() -> Dict[str, Any]:
+    path = Path(BASE_DIR) / "public" / "maps" / "terrain_spot_heights.json"
+    if not path.is_file():
+        return {}
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+@app.get("/api/terrain/{region}/contours/{z}/{x}/{y}.pbf")
+def api_terrain_contour_tile(region: str, z: int, x: int, y: int) -> Response:
+    if region not in terrain.REGIONS:
+        raise HTTPException(status_code=400, detail="Поддерживаются регионы: rostov, krasnodar")
+    cmeta = terrain.metadata(region, layer="contours")
+    if cmeta is None:
+        raise HTTPException(status_code=503, detail="Векторные горизонтали для региона ещё не установлены")
+    if not cmeta["minzoom"] <= z <= cmeta["maxzoom"] or not (0 <= x < 2 ** z and 0 <= y < 2 ** z):
+        raise HTTPException(status_code=400, detail="Недопустимые координаты тайла горизонталей")
+    pbf = terrain.tile(region, z, x, y, layer="contours")
+    if not pbf:
+        return Response(status_code=204, headers={"Cache-Control": "public, max-age=3600"})
+    return Response(
+        content=pbf,
+        media_type="application/vnd.mapbox-vector-tile",
+        headers={"Content-Encoding": "gzip", "Cache-Control": "public, max-age=86400"},
+    )
+
+
+@app.get("/api/terrain/{region}/spot-heights")
+def api_terrain_spot_heights(region: str) -> Dict[str, Any]:
+    if region not in terrain.REGIONS:
+        raise HTTPException(status_code=400, detail="Поддерживаются регионы: rostov, krasnodar")
+    payload = _load_terrain_spot_heights()
+    reg_data = (payload.get("regions") or {}).get(region)
+    if reg_data is None:
+        raise HTTPException(status_code=503, detail="Отметки высот для региона недоступны")
+    return {
+        "region": region,
+        "source": payload.get("source"),
+        "notice": payload.get("notice"),
+        "methodology": payload.get("methodology"),
+        **reg_data,
+    }
 
 
 @app.get("/api/terrain/{region}/metadata")

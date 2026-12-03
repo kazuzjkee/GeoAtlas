@@ -135,6 +135,19 @@ def main(image: str, require_terrain: bool = False) -> None:
                     pts = prof.get("samples") or prof.get("points") or []
                     if resp.status != 200 or not pts:
                         raise RuntimeError(f"Terrain profile failed for {reg}: {prof}")
+                with urllib.request.urlopen(f"{url}/api/terrain/{reg}/spot-heights", timeout=5) as resp:
+                    sh = json.load(resp)
+                    if resp.status != 200 or not sh.get("municipal_extremes"):
+                        raise RuntimeError(f"Spot heights failed for {reg}: {sh}")
+                c_path = docker(
+                    "exec", container, "python", "-c",
+                    f"import sqlite3; db=sqlite3.connect('file:/app/geodata/terrain/{reg}_contours.mbtiles?mode=ro', uri=True); "
+                    "z,c,r=db.execute('SELECT zoom_level,tile_column,tile_row FROM tiles WHERE zoom_level=10 LIMIT 1').fetchone(); "
+                    "print(f'{z}/{c}/{(1<<z)-1-r}')",
+                ).strip()
+                with urllib.request.urlopen(f"{url}/api/terrain/{reg}/contours/{c_path}.pbf", timeout=5) as resp:
+                    if resp.status != 200 or not resp.read():
+                        raise RuntimeError(f"Contour MVT tile failed for {reg}")
             with urllib.request.urlopen(f"{url}/api/analytics/historical?region=rostov", timeout=10) as resp:
                 if resp.status != 200:
                     raise RuntimeError(f"Statistical mode API failed: {resp.status}")

@@ -29,6 +29,7 @@
             <div class="m3d-view-switch" role="group" aria-label="Режим карты">
                 <button type="button" id="m3d-view-stat" class="m3d-view-btn active" aria-pressed="true">Статистика</button>
                 <button type="button" id="m3d-view-terrain" class="m3d-view-btn" aria-pressed="false">Рельеф</button>
+                <button type="button" id="m3d-view-topo" class="m3d-view-btn" aria-pressed="false">Топография</button>
             </div>
             <div class="m3d-toolbar-meta">
                 <strong id="m3d-toolbar-region">Ростовская область</strong>
@@ -37,6 +38,14 @@
             </div>
             <p class="m3d-disclaimer">Высота столбцов — выбранный статистический показатель, а не высота рельефа.</p>
         </div>
+
+        <button type="button" id="m3d-compass" class="m3d-compass" title="Сбросить ориентацию на север" aria-label="Компас: повернуть на север">
+            <svg viewBox="0 0 32 32" width="24" height="24" aria-hidden="true">
+                <polygon points="16,3 20,16 16,13 12,16" fill="#EF4444"/>
+                <polygon points="16,29 20,16 16,19 12,16" fill="#94A3B8"/>
+                <text x="16" y="10" text-anchor="middle" font-size="7" font-weight="700" fill="#FFFFFF">С</text>
+            </svg>
+        </button>
 
         <button type="button" id="m3d-panel-toggle" class="m3d-panel-toggle" aria-expanded="false" aria-controls="m3d-panel">⚙️ Настройки</button>
 
@@ -80,6 +89,7 @@
                     <label for="m3d-terrain-style">Тематический слой</label>
                     <select id="m3d-terrain-style">
                         <option value="map">Картографическая подложка и отмывка</option>
+                        <option value="topo">Топографическая основа (горизонтали)</option>
                         <option value="hypsometric">Абсолютная высота (гипсометрия)</option>
                         <option value="slope">Крутизна склонов (°)</option>
                         <option value="aspect">Экспозиция склонов (румбы)</option>
@@ -87,6 +97,20 @@
                         <option value="relief">Локальный перепад высот (5×5, м)</option>
                         <option value="worldcover">Земной покров ESA WorldCover</option>
                     </select>
+                    <div id="m3d-topo-controls" class="m3d-topo-controls" hidden>
+                        <label for="m3d-contour-interval">Сечение горизонталей</label>
+                        <select id="m3d-contour-interval">
+                            <option value="auto" selected>Авто по масштабу</option>
+                            <option value="10">10 м (детально, z10–z12)</option>
+                            <option value="20">20 м (средне, z10–z12)</option>
+                            <option value="50">50 м (обзорно, z9–z12)</option>
+                            <option value="100">100 м (мелкий масштаб, z8–z12)</option>
+                            <option value="200">200 м (горный обзор, z8–z12)</option>
+                        </select>
+                        <label><input id="m3d-contour-labels" type="checkbox" checked> Подписи высот горизонталей</label>
+                        <label><input id="m3d-spot-heights" type="checkbox" checked> Отметки высот (DSM)</label>
+                        <label><input id="m3d-topo-hypso" type="checkbox"> Гипсометрическая подложка</label>
+                    </div>
                     <div id="m3d-wc-year-wrap" class="m3d-range-row" hidden>
                         <label for="m3d-wc-year">Набор ESA WorldCover</label>
                         <select id="m3d-wc-year">
@@ -128,6 +152,35 @@
                     <button type="button" id="m3d-mode" class="m3d-btn m3d-btn-wide" aria-pressed="false">2D / 3D</button>
                     <button type="button" id="m3d-reset" class="m3d-btn m3d-btn-wide">Сбросить камеру</button>
                     <button type="button" id="m3d-fullscreen" class="m3d-btn m3d-btn-wide">Полный экран</button>
+                </div>
+            </div>
+
+            <div class="m3d-group">
+                <label>Картографические измерения (WGS84)</label>
+                <div class="m3d-measure-grid">
+                    <button type="button" class="m3d-btn m3d-measure-btn" data-measure="distance">Расстояние</button>
+                    <button type="button" class="m3d-btn m3d-measure-btn" data-measure="polyline">Ломаная</button>
+                    <button type="button" class="m3d-btn m3d-measure-btn" data-measure="polygon">Площадь</button>
+                    <button type="button" class="m3d-btn m3d-measure-btn" data-measure="azimuth">Азимут</button>
+                    <button type="button" class="m3d-btn m3d-measure-btn" data-measure="coords">Координаты</button>
+                </div>
+                <div id="m3d-measure-actions" class="m3d-actions-row" hidden>
+                    <button type="button" id="m3d-measure-undo" class="m3d-btn">Назад</button>
+                    <button type="button" id="m3d-measure-finish" class="m3d-btn">Завершить</button>
+                    <button type="button" id="m3d-measure-clear" class="m3d-btn">Очистить</button>
+                </div>
+                <div id="m3d-measure-result" class="m3d-measure-result" hidden aria-live="polite"></div>
+                <div id="m3d-measure-export-row" class="m3d-actions-row" hidden>
+                    <button type="button" id="m3d-measure-geojson" class="m3d-btn">GeoJSON</button>
+                    <button type="button" id="m3d-measure-csv" class="m3d-btn">CSV</button>
+                </div>
+            </div>
+
+            <div class="m3d-group">
+                <label>Экспорт карты</label>
+                <div class="m3d-actions-row">
+                    <button type="button" id="m3d-export-png" class="m3d-btn m3d-btn-primary">🖼️ PNG</button>
+                    <button type="button" id="m3d-export-pdf" class="m3d-btn">📄 PDF (A4)</button>
                 </div>
             </div>
 

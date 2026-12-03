@@ -61,7 +61,7 @@ def metadata(region: str, layer: str = "dem") -> dict | None:
     try:
         with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
             data = dict(db.execute("SELECT name,value FROM metadata"))
-            if data.get("encoding") not in ("terrarium", "quantized_uint8") or data.get("region") != region:
+            if data.get("encoding") not in ("terrarium", "quantized_uint8", "mvt") or data.get("region") != region:
                 return None
             data["minzoom"] = int(data["minzoom"])
             data["maxzoom"] = int(data["maxzoom"])

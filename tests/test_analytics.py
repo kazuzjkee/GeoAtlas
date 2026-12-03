@@ -181,6 +181,7 @@ def test_analytics_page_catalog_and_cleanup_integrity(anon_client):
         "russia_quiz_map.html",
         "land_cover_summary.json",
         "terrain_municipal_stats.json",
+        "terrain_spot_heights.json",
         "worldcover_tiles.mbtiles",
         "worldcover_boundaries.json.gz",
     }

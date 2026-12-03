@@ -76,6 +76,17 @@
         terrainStyle: 'map',
         terrainOpacity: 0.75,
         worldcoverYear: '2021',
+        contourInterval: 'auto',
+        contourLabels: true,
+        spotHeights: true,
+        topoHypso: false,
+        contourMarkers: [],
+        spotMarkers: [],
+        spotData: null,
+        measureMode: 'none',
+        measurePoints: [],
+        measureFinished: false,
+        measureMarkers: [],
         pendingOktmo: null,
         terrainToken: 0,
         profilePicking: false,
@@ -400,6 +411,7 @@
                 dragRotate: true,
                 attributionControl: false,
                 antialias: true,
+                preserveDrawingBuffer: true,
             });
         } catch (error) {
             showFallback('Не удалось создать WebGL-контекст.');
@@ -410,6 +422,7 @@
             compact: false,
             customAttribution: 'Данные: Росстат / «Если быть точным», CC BY 4.0 · Границы: OpenStreetMap, ODbL 1.0',
         }), 'bottom-right');
+        state.map.addControl(new maplibregl.ScaleControl({ maxWidth: 110, unit: 'metric' }), 'bottom-right');
 
         state.popup = new maplibregl.Popup({
             closeButton: false,
@@ -436,9 +449,10 @@
             showError('WebGL-контекст потерян. Перезагрузите страницу или откройте аналитическую 2D-карту.');
         });
 
-        state.map.on('rotate', syncCameraInputs);
+        state.map.on('rotate', () => { syncCameraInputs(); syncCompass(); });
         state.map.on('pitch', syncCameraInputs);
-        state.map.on('zoom', syncCenterLabels);
+        state.map.on('zoom', () => { syncCenterLabels(); applyContourFilter(); });
+        state.map.on('moveend', syncContourLabels);
 
         return true;
     }
@@ -460,6 +474,10 @@
         map.on('mouseout', () => setHovered(null, null));
 
         map.on('click', (event) => {
+            if (state.measureMode !== 'none') {
+                addMeasurePoint(event.lngLat);
+                return;
+            }
             if (state.view === 'terrain') {
                 if (state.profilePicking) chooseProfilePoint(event.lngLat);
                 else inspectTerrainPoint(event.lngLat);
@@ -869,13 +887,61 @@
         }
 
         on('m3d-view-stat', () => switchView('statistics'));
-        on('m3d-view-terrain', () => switchView('terrain'));
+        on('m3d-view-terrain', () => {
+            if (state.terrainStyle === 'topo') {
+                state.terrainStyle = 'map';
+                if ($('m3d-terrain-style')) $('m3d-terrain-style').value = 'map';
+            }
+            switchView('terrain');
+        });
+        on('m3d-view-topo', () => {
+            state.terrainStyle = 'topo';
+            if ($('m3d-terrain-style')) $('m3d-terrain-style').value = 'topo';
+            switchView('terrain', true);
+        });
         const terrainStyleSelect = $('m3d-terrain-style');
         if (terrainStyleSelect) terrainStyleSelect.addEventListener('change', () => {
             state.terrainStyle = terrainStyleSelect.value;
             applyViewVisibility();
             updateViewUI();
+            syncContourLabels();
+            syncSpotMarkers();
         });
+        const contourIntervalSelect = $('m3d-contour-interval');
+        if (contourIntervalSelect) contourIntervalSelect.addEventListener('change', () => {
+            state.contourInterval = contourIntervalSelect.value || 'auto';
+            applyContourFilter();
+            updateViewUI();
+            syncContourLabels();
+        });
+        const contourLabelsCb = $('m3d-contour-labels');
+        if (contourLabelsCb) contourLabelsCb.addEventListener('change', () => {
+            state.contourLabels = !!contourLabelsCb.checked;
+            syncContourLabels();
+        });
+        const spotHeightsCb = $('m3d-spot-heights');
+        if (spotHeightsCb) spotHeightsCb.addEventListener('change', () => {
+            state.spotHeights = !!spotHeightsCb.checked;
+            syncSpotMarkers();
+        });
+        const topoHypsoCb = $('m3d-topo-hypso');
+        if (topoHypsoCb) topoHypsoCb.addEventListener('change', () => {
+            state.topoHypso = !!topoHypsoCb.checked;
+            applyViewVisibility();
+        });
+        on('m3d-compass', () => {
+            if (state.map) state.map.easeTo({ bearing: 0, duration: 220 });
+        });
+        document.querySelectorAll('.m3d-measure-btn').forEach((btn) => {
+            btn.addEventListener('click', () => setMeasureMode(btn.getAttribute('data-measure') || 'none'));
+        });
+        on('m3d-measure-undo', undoMeasurePoint);
+        on('m3d-measure-finish', finishMeasure);
+        on('m3d-measure-clear', () => setMeasureMode('none', true));
+        on('m3d-measure-geojson', () => exportMeasurements('geojson'));
+        on('m3d-measure-csv', () => exportMeasurements('csv'));
+        on('m3d-export-png', () => exportMap('png'));
+        on('m3d-export-pdf', () => exportMap('pdf'));
         const wcYearSelect = $('m3d-wc-year');
         if (wcYearSelect) wcYearSelect.addEventListener('change', () => {
             state.worldcoverYear = wcYearSelect.value === '2020' ? '2020' : '2021';
@@ -1007,9 +1073,14 @@
         if (!state.map) return;
         state.centerMarkers.forEach((marker) => marker.remove());
         state.centerMarkers = [];
+        state.contourMarkers.forEach((marker) => marker.remove());
+        state.contourMarkers = [];
+        state.spotMarkers.forEach((marker) => marker.remove());
+        state.spotMarkers = [];
+        state.spotData = null;
         state.map.setTerrain(null);
-        const layerIds = ['m3d-profile-line', 'm3d-hillshade', 'm3d-hypsometric', 'm3d-worldcover', 'm3d-water', 'm3d-rivers', 'm3d-centers'];
-        const sourceIds = ['m3d-profile-data', 'm3d-dem', 'm3d-hypsometric-data', 'm3d-worldcover-data', 'm3d-water-data', 'm3d-rivers-data', 'm3d-centers-data'];
+        const layerIds = ['m3d-profile-line', 'm3d-hillshade', 'm3d-hypsometric', 'm3d-contours-minor', 'm3d-contours-major', 'm3d-worldcover', 'm3d-water', 'm3d-rivers', 'm3d-centers'];
+        const sourceIds = ['m3d-profile-data', 'm3d-dem', 'm3d-hypsometric-data', 'm3d-contours-data', 'm3d-worldcover-data', 'm3d-water-data', 'm3d-rivers-data', 'm3d-centers-data'];
         for (const lyr of DERIVED_TERRAIN_LAYERS) {
             layerIds.push(`m3d-${lyr}`);
             sourceIds.push(`m3d-${lyr}-data`);
@@ -1031,11 +1102,23 @@
         for (const st of rasterStyles) {
             const lid = `m3d-${st}`;
             if (state.map.getLayer(lid)) {
-                state.map.setLayoutProperty(lid, 'visibility', terrainView && state.terrainStyle === st ? 'visible' : 'none');
-                state.map.setPaintProperty(lid, 'raster-opacity', state.terrainOpacity);
+                const showHypsoInTopo = st === 'hypsometric' && state.terrainStyle === 'topo' && state.topoHypso;
+                const vis = terrainView && (state.terrainStyle === st || showHypsoInTopo);
+                state.map.setLayoutProperty(lid, 'visibility', vis ? 'visible' : 'none');
+                state.map.setPaintProperty(lid, 'raster-opacity', showHypsoInTopo ? Math.min(0.6, state.terrainOpacity) : state.terrainOpacity);
             }
         }
-        const dimBasemap = terrainView && state.terrainStyle !== 'map';
+        const isTopo = terrainView && state.terrainStyle === 'topo';
+        for (const cid of ['m3d-contours-minor', 'm3d-contours-major']) {
+            if (state.map.getLayer(cid)) {
+                state.map.setLayoutProperty(cid, 'visibility', isTopo ? 'visible' : 'none');
+                state.map.setPaintProperty(cid, 'line-opacity', cid === 'm3d-contours-major'
+                    ? Math.min(1, state.terrainOpacity + 0.15)
+                    : Math.max(0.25, state.terrainOpacity * 0.8));
+            }
+        }
+        applyContourFilter();
+        const dimBasemap = terrainView && state.terrainStyle !== 'map' && !(isTopo && !state.topoHypso);
         state.map.setPaintProperty('basemap', 'raster-opacity', dimBasemap ? 0.16 : 0.94);
         for (const [layer, checkbox] of [['m3d-rivers', 'm3d-layer-rivers'], ['m3d-water', 'm3d-layer-water'],
                                         ['m3d-centers', 'm3d-layer-centers'], ['m3d-outline', 'm3d-layer-boundaries']]) {
@@ -1043,6 +1126,8 @@
                 terrainView && $(checkbox) && !$(checkbox).checked ? 'none' : 'visible');
         }
         syncCenterLabels();
+        syncContourLabels();
+        syncSpotMarkers();
     }
 
     function syncCenterLabels() {
@@ -1129,8 +1214,44 @@
                 id: 'm3d-worldcover', type: 'raster', source: 'm3d-worldcover-data',
                 layout: { visibility: 'none' }, paint: { 'raster-opacity': state.terrainOpacity },
             }, 'm3d-flat');
+            if (derived.contours) {
+                const cmeta = derived.contours;
+                const dark = currentTheme() === 'dark';
+                state.map.addSource('m3d-contours-data', {
+                    type: 'vector',
+                    minzoom: cmeta.minzoom,
+                    maxzoom: cmeta.maxzoom,
+                    tiles: [`${window.location.origin}/api/terrain/${region}/contours/{z}/{x}/{y}.pbf?v=${encodeURIComponent(cmeta.version)}`],
+                    attribution: metadata.notice,
+                });
+                state.map.addLayer({
+                    id: 'm3d-contours-minor',
+                    type: 'line',
+                    source: 'm3d-contours-data',
+                    'source-layer': 'contours',
+                    layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' },
+                    paint: {
+                        'line-color': dark ? '#D99B66' : '#7C4A2D',
+                        'line-width': ['interpolate', ['linear'], ['zoom'], 8, 0.65, 12, 1.15],
+                        'line-opacity': 0.65,
+                    },
+                }, 'm3d-flat');
+                state.map.addLayer({
+                    id: 'm3d-contours-major',
+                    type: 'line',
+                    source: 'm3d-contours-data',
+                    'source-layer': 'contours',
+                    layout: { visibility: 'none', 'line-cap': 'round', 'line-join': 'round' },
+                    paint: {
+                        'line-color': dark ? '#FDE68A' : '#4A2511',
+                        'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.35, 12, 2.25],
+                        'line-opacity': 0.9,
+                    },
+                }, 'm3d-flat');
+            }
             if (state.mode === '3d') state.map.setTerrain({ source: 'm3d-dem', exaggeration: state.verticalScale });
             addTerrainLayers(region, token);
+            loadSpotHeights(region, token);
             applyViewVisibility();
             setText($('m3d-terrain-resolution'), `Источник: ${metadata.source_resolution}; веб-тайл z${metadata.maxzoom} ≈ ${formatNumber(terrainPixelSize(metadata.maxzoom), 0)} м/пиксель в центре региона. Высоты EGM2008.`);
             updateViewUI();
@@ -1154,10 +1275,19 @@
 
     function updateViewUI() {
         const terrainView = state.view === 'terrain';
-        $('m3d-view-stat').classList.toggle('active', !terrainView);
-        $('m3d-view-stat').setAttribute('aria-pressed', terrainView ? 'false' : 'true');
-        $('m3d-view-terrain').classList.toggle('active', terrainView);
-        $('m3d-view-terrain').setAttribute('aria-pressed', terrainView ? 'true' : 'false');
+        const isTopo = terrainView && state.terrainStyle === 'topo';
+        if ($('m3d-view-stat')) {
+            $('m3d-view-stat').classList.toggle('active', !terrainView);
+            $('m3d-view-stat').setAttribute('aria-pressed', terrainView ? 'false' : 'true');
+        }
+        if ($('m3d-view-terrain')) {
+            $('m3d-view-terrain').classList.toggle('active', terrainView && !isTopo);
+            $('m3d-view-terrain').setAttribute('aria-pressed', terrainView && !isTopo ? 'true' : 'false');
+        }
+        if ($('m3d-view-topo')) {
+            $('m3d-view-topo').classList.toggle('active', isTopo);
+            $('m3d-view-topo').setAttribute('aria-pressed', isTopo ? 'true' : 'false');
+        }
         document.querySelectorAll('.m3d-stat-only').forEach((item) => { item.hidden = terrainView; });
         $('m3d-terrain-options').hidden = !terrainView;
         if (!terrainView && el.point) {
@@ -1166,10 +1296,14 @@
         }
         $('m3d-scale-label').textContent = terrainView ? 'Преувеличение рельефа' : 'Вертикальный масштаб';
         const disclaimer = document.querySelector('.m3d-disclaimer');
-        if (disclaimer) disclaimer.textContent = terrainView
-            ? 'Реальная цифровая модель поверхности: включает здания и растительность.'
-            : 'Высота столбцов — выбранный статистический показатель, а не высота рельефа.';
+        if (disclaimer) disclaimer.textContent = isTopo
+            ? 'Топографическая основа на базе Copernicus GLO-30 (DSM, EGM2008). Не является официальной гос. картой.'
+            : (terrainView
+                ? 'Реальная цифровая модель поверхности: включает здания и растительность.'
+                : 'Высота столбцов — выбранный статистический показатель, а не высота рельефа.');
         if (el.scale) el.scale.min = terrainView ? '1' : '0.2';
+        const topoControls = $('m3d-topo-controls');
+        if (topoControls) topoControls.hidden = !isTopo;
         const wcWrap = $('m3d-wc-year-wrap');
         if (wcWrap) wcWrap.hidden = !(terrainView && state.terrainStyle === 'worldcover');
         const opWrap = $('m3d-terrain-opacity-wrap');
@@ -1191,7 +1325,24 @@
             const derived = (state.terrainMeta && state.terrainMeta.derived_layers) || {};
             const missingDerived = DERIVED_TERRAIN_LAYERS.includes(st) && !derived[st];
 
-            if (st === 'slope') {
+            if (st === 'topo') {
+                const eff = effectiveContourInterval();
+                const maj = majorStepFor(eff);
+                setText(el.legendTitle, 'Топографическая основа');
+                setText(el.legendYear, `Сечение ${eff} м`);
+                if (el.legendBar) el.legendBar.hidden = true;
+                if (el.legendMin) el.legendMin.hidden = true;
+                if (el.legendMax) el.legendMax.hidden = true;
+                renderClasses([
+                    [currentTheme() === 'dark' ? '#FDE68A' : '#4A2511', `Основные (${maj} м)`],
+                    [currentTheme() === 'dark' ? '#D99B66' : '#7C4A2D', `Промежуточные (${eff} м)`],
+                    ['#B45309', 'Отметки высот (DSM)'],
+                ]);
+                setText(el.legendUnit, 'Горизонтали EGM2008 · векторные тайлы z8–z12');
+                setText(el.legendNote, 'Изолинии из исходного DEM GLO-30 (без сглаживания NoData). В 2D работает масштабная линейка; в 3D — перспективный вид.');
+                setText(el.legendMissing, 'Отметки DSM не являются официальными геодезическими пунктами.');
+                setText(el.source, state.terrainMeta ? state.terrainMeta.notice : 'Copernicus DEM GLO-30 Public.');
+            } else if (st === 'slope') {
                 setText(el.legendTitle, 'Крутизна склонов');
                 setText(el.legendYear, 'Horn 1981');
                 if (el.legendBar) el.legendBar.hidden = true;
@@ -1289,8 +1440,15 @@
         applyViewVisibility();
     }
 
-    async function switchView(view) {
-        if (view === state.view) return;
+    async function switchView(view, forceUpdate) {
+        if (view === state.view) {
+            if (forceUpdate) {
+                applyViewVisibility();
+                updateViewUI();
+                updateUrl();
+            }
+            return;
+        }
         state.view = view;
         if (view === 'terrain') {
             state.verticalScale = Math.max(1, state.verticalScale);
@@ -1427,7 +1585,19 @@
         await loadChartJs();
         const panel = $('m3d-profile');
         panel.hidden = false;
-        setText($('m3d-profile-summary'), `${formatNumber(data.length_m / 1000, 1)} км · минимум ${formatNumber(data.min_m, 1)} м · максимум ${formatNumber(data.max_m, 1)} м · перепад ${formatNumber(data.range_m, 1)} м · NoData: ${data.nodata_count}`);
+        let surfaceLen = 0;
+        let prev = null;
+        for (const s of data.samples || []) {
+            if (prev && s.elevation_m !== null && s.elevation_m !== undefined && prev.elevation_m !== null && prev.elevation_m !== undefined) {
+                const dx = s.distance_m - prev.distance_m;
+                const dz = s.elevation_m - prev.elevation_m;
+                surfaceLen += Math.hypot(dx, dz);
+            } else if (prev) {
+                surfaceLen += (s.distance_m - prev.distance_m);
+            }
+            prev = s;
+        }
+        setText($('m3d-profile-summary'), `Горизонт.: ${formatNumber(data.length_m / 1000, 2)} км · По поверхности: ${formatNumber(surfaceLen / 1000, 2)} км · мин ${formatNumber(data.min_m, 1)} м · макс ${formatNumber(data.max_m, 1)} м · перепад ${formatNumber(data.range_m, 1)} м · NoData: ${data.nodata_count}`);
         if (state.profileChart) state.profileChart.destroy();
         state.profileChart = new window.Chart($('m3d-profile-chart'), {
             type: 'line', data: { datasets: [{ label: 'Высота поверхности, м',
@@ -1504,7 +1674,465 @@
             if (source && source.setTiles) source.setTiles([url]);
             state.map.setPaintProperty('m3d-outline', 'line-color', theme === 'dark' ? 'rgba(226,232,240,0.55)' : 'rgba(255,255,255,0.78)');
             state.map.setPaintProperty('basemap', 'raster-saturation', theme === 'dark' ? -0.35 : -0.18);
+            if (state.map.getLayer('m3d-contours-minor')) {
+                state.map.setPaintProperty('m3d-contours-minor', 'line-color', theme === 'dark' ? '#D99B66' : '#7C4A2D');
+            }
+            if (state.map.getLayer('m3d-contours-major')) {
+                state.map.setPaintProperty('m3d-contours-major', 'line-color', theme === 'dark' ? '#FDE68A' : '#4A2511');
+            }
+            if (state.view === 'terrain' && state.terrainStyle === 'topo') updateViewUI();
         } catch (error) {}
+    }
+
+    function syncCompass() {
+        const btn = $('m3d-compass');
+        if (!btn || !state.map) return;
+        const svg = btn.querySelector('svg');
+        if (svg) svg.style.transform = `rotate(${-state.map.getBearing()}deg)`;
+    }
+
+    function effectiveContourInterval() {
+        if (state.contourInterval !== 'auto') return Number(state.contourInterval) || 20;
+        const z = state.map ? state.map.getZoom() : 8;
+        if (z < 9) return 100;
+        if (z < 10) return 50;
+        if (z < 11) return state.region === 'krasnodar' ? 20 : 10;
+        return 10;
+    }
+
+    function majorStepFor(interval) {
+        if (interval === 10) return 50;
+        if (interval === 20) return 100;
+        if (interval === 50) return 250;
+        if (interval === 100) return 500;
+        return 1000;
+    }
+
+    function applyContourFilter() {
+        if (!state.map || !state.map.getLayer('m3d-contours-minor')) return;
+        const step = effectiveContourInterval();
+        const maj = majorStepFor(step);
+        const shiftElev = ['+', ['get', 'elev_m'], 10000];
+        state.map.setFilter('m3d-contours-minor', ['all',
+            ['==', ['%', shiftElev, step], 0],
+            ['!=', ['%', shiftElev, maj], 0],
+        ]);
+        state.map.setFilter('m3d-contours-major', ['==', ['%', shiftElev, maj], 0]);
+    }
+
+    function syncContourLabels() {
+        state.contourMarkers.forEach((m) => m.remove());
+        state.contourMarkers = [];
+        if (!state.map || state.view !== 'terrain' || state.terrainStyle !== 'topo' || !state.contourLabels) return;
+        if (!state.map.getSource('m3d-contours-data') || state.map.getZoom() < 8.5) return;
+        try {
+            const step = effectiveContourInterval();
+            const maj = majorStepFor(step);
+            const feats = state.map.queryRenderedFeatures({ layers: ['m3d-contours-major'] });
+            const placed = [];
+            for (const f of feats) {
+                const elev = f.properties && f.properties.elev_m;
+                if (elev === undefined || (elev + 10000) % maj !== 0) continue;
+                const coords = f.geometry && f.geometry.type === 'LineString'
+                    ? f.geometry.coordinates
+                    : (f.geometry && f.geometry.type === 'MultiLineString' ? f.geometry.coordinates[0] : null);
+                if (!coords || coords.length < 2) continue;
+                const mid = coords[Math.floor(coords.length / 2)];
+                const px = state.map.project(mid);
+                if (placed.some((p) => Math.hypot(p.x - px.x, p.y - px.y) < 120)) continue;
+                placed.push(px);
+                const elLbl = document.createElement('span');
+                elLbl.className = 'm3d-contour-label';
+                elLbl.textContent = `${elev} м`;
+                state.contourMarkers.push(new maplibregl.Marker({ element: elLbl, anchor: 'center' }).setLngLat(mid).addTo(state.map));
+                if (placed.length >= 16) break;
+            }
+        } catch (_) {}
+    }
+
+    async function loadSpotHeights(region, token) {
+        try {
+            const res = await fetch(`/api/terrain/${region}/spot-heights`);
+            if (!res.ok) return;
+            const data = await res.json();
+            if (token !== state.terrainToken || state.region !== region) return;
+            state.spotData = data;
+            syncSpotMarkers();
+        } catch (_) {}
+    }
+
+    function syncSpotMarkers() {
+        state.spotMarkers.forEach((m) => m.remove());
+        state.spotMarkers = [];
+        if (!state.map || state.view !== 'terrain' || state.terrainStyle !== 'topo' || !state.spotHeights || !state.spotData) return;
+        const points = [];
+        for (const lm of (state.spotData.local_maxima || []).slice(0, 28)) {
+            points.push({ lat: lm.lat, lon: lm.lon, text: `▲ ${Math.round(lm.elev_m)} м`, title: `Локальный максимум DSM: ${lm.elev_m} м (Copernicus GLO-30, не официальная отметка)` });
+        }
+        const placed = [];
+        for (const pt of points) {
+            const px = state.map.project([pt.lon, pt.lat]);
+            if (placed.some((p) => Math.hypot(p.x - px.x, p.y - px.y) < 70)) continue;
+            placed.push(px);
+            const node = document.createElement('span');
+            node.className = 'm3d-spot-marker';
+            node.textContent = pt.text;
+            node.title = pt.title;
+            state.spotMarkers.push(new maplibregl.Marker({ element: node, anchor: 'bottom', offset: [0, -2] })
+                .setLngLat([pt.lon, pt.lat]).addTo(state.map));
+        }
+    }
+
+    // --- Geodesic WGS84 math (Vincenty + authalic sphere) ---
+    function geodesicDistAz(lat1, lon1, lat2, lon2) {
+        const a = 6378137.0, f = 1 / 298.257223563, b = a * (1 - f);
+        if (Math.abs(lat1 - lat2) < 1e-12 && Math.abs(lon1 - lon2) < 1e-12) return { dist: 0, az1: 0, az2: 180 };
+        const toRad = (d) => d * Math.PI / 180;
+        const U1 = Math.atan((1 - f) * Math.tan(toRad(lat1)));
+        const U2 = Math.atan((1 - f) * Math.tan(toRad(lat2)));
+        const L = toRad(lon2 - lon1);
+        const sinU1 = Math.sin(U1), cosU1 = Math.cos(U1), sinU2 = Math.sin(U2), cosU2 = Math.cos(U2);
+        let lam = L, sinSig = 0, cosSig = 0, sig = 0, cos2Alpha = 0, cos2SigM = 0;
+        for (let i = 0; i < 80; i++) {
+            const sinLam = Math.sin(lam), cosLam = Math.cos(lam);
+            sinSig = Math.hypot(cosU2 * sinLam, cosU1 * sinU2 - sinU1 * cosU2 * cosLam);
+            if (sinSig === 0) return { dist: 0, az1: 0, az2: 180 };
+            cosSig = sinU1 * sinU2 + cosU1 * cosU2 * cosLam;
+            sig = Math.atan2(sinSig, cosSig);
+            const sinAlpha = cosU1 * cosU2 * sinLam / sinSig;
+            cos2Alpha = 1 - sinAlpha * sinAlpha;
+            cos2SigM = cos2Alpha !== 0 ? cosSig - 2 * sinU1 * sinU2 / cos2Alpha : 0;
+            const C = (f / 16) * cos2Alpha * (4 + f * (4 - 3 * cos2Alpha));
+            const prev = lam;
+            lam = L + (1 - C) * f * sinAlpha * (sig + C * sinSig * (cos2SigM + C * cosSig * (-1 + 2 * cos2SigM * cos2SigM)));
+            if (Math.abs(lam - prev) < 1e-12) break;
+        }
+        const u2 = cos2Alpha * (a * a - b * b) / (b * b);
+        const A = 1 + (u2 / 16384) * (4096 + u2 * (-768 + u2 * (320 - 175 * u2)));
+        const B = (u2 / 1024) * (256 + u2 * (-128 + u2 * (74 - 47 * u2)));
+        const dSig = B * sinSig * (cos2SigM + (B / 4) * (cosSig * (-1 + 2 * cos2SigM * cos2SigM) - (B / 6) * cos2SigM * (-3 + 4 * sinSig * sinSig) * (-3 + 4 * cos2SigM * cos2SigM)));
+        const dist = b * A * (sig - dSig);
+        const az1 = ((Math.atan2(cosU2 * Math.sin(lam), cosU1 * sinU2 - sinU1 * cosU2 * Math.cos(lam)) * 180 / Math.PI) + 360) % 360;
+        const az2 = ((Math.atan2(cosU1 * Math.sin(lam), -sinU1 * cosU2 + cosU1 * sinU2 * Math.cos(lam)) * 180 / Math.PI) + 540) % 360;
+        return { dist, az1, az2 };
+    }
+
+    function geodesicPolygonAreaPerimeter(pts) {
+        if (pts.length < 3) return { areaM2: 0, perimM: 0 };
+        const ring = [...pts, pts[0]];
+        let perimM = 0;
+        for (let i = 0; i < ring.length - 1; i++) {
+            perimM += geodesicDistAz(ring[i][1], ring[i][0], ring[i + 1][1], ring[i + 1][0]).dist;
+        }
+        const f = 1 / 298.257223563, e2 = f * (2 - f), Rq = 6371007.1809;
+        const authLat = (deg) => {
+            const p = deg * Math.PI / 180;
+            return p - (e2 / 3 + 31 * e2 * e2 / 180) * Math.sin(2 * p);
+        };
+        let sum = 0;
+        for (let i = 0; i < ring.length - 1; i++) {
+            const lat1 = authLat(ring[i][1]), lon1 = ring[i][0] * Math.PI / 180;
+            const lat2 = authLat(ring[i + 1][1]), lon2 = ring[i + 1][0] * Math.PI / 180;
+            sum += (lon2 - lon1) * (2 + Math.sin(lat1) + Math.sin(lat2));
+        }
+        return { areaM2: Math.abs(sum * Rq * Rq / 2), perimM };
+    }
+
+    function formatDist(m) {
+        return m >= 1000 ? `${formatNumber(m / 1000, 2)} км` : `${formatNumber(m, 1)} м`;
+    }
+
+    function setMeasureMode(mode, clearOnly) {
+        state.measureMode = clearOnly || state.measureMode === mode ? 'none' : mode;
+        state.measurePoints = [];
+        state.measureFinished = false;
+        document.querySelectorAll('.m3d-measure-btn').forEach((b) => {
+            b.classList.toggle('active', b.getAttribute('data-measure') === state.measureMode);
+        });
+        if ($('m3d-measure-actions')) $('m3d-measure-actions').hidden = state.measureMode === 'none';
+        if ($('m3d-measure-result')) {
+            $('m3d-measure-result').hidden = state.measureMode === 'none';
+            if (state.measureMode !== 'none') $('m3d-measure-result').textContent = 'Нажмите на карту для постановки точек.';
+        }
+        if ($('m3d-measure-export-row')) $('m3d-measure-export-row').hidden = true;
+        if (state.map) state.map.getCanvas().style.cursor = state.measureMode !== 'none' ? 'crosshair' : '';
+        renderMeasurements();
+    }
+
+    function addMeasurePoint(lngLat) {
+        if (state.measureFinished) {
+            state.measurePoints = [];
+            state.measureFinished = false;
+        }
+        state.measurePoints.push([lngLat.lng, lngLat.lat]);
+        if ((state.measureMode === 'distance' || state.measureMode === 'azimuth') && state.measurePoints.length >= 2) {
+            state.measurePoints = state.measurePoints.slice(0, 2);
+            state.measureFinished = true;
+        }
+        if (state.measureMode === 'coords') {
+            state.measurePoints = [[lngLat.lng, lngLat.lat]];
+        }
+        renderMeasurements();
+    }
+
+    function undoMeasurePoint() {
+        if (!state.measurePoints.length) return;
+        state.measurePoints.pop();
+        state.measureFinished = false;
+        renderMeasurements();
+    }
+
+    function finishMeasure() {
+        if (state.measurePoints.length >= 2) {
+            state.measureFinished = true;
+            renderMeasurements();
+        }
+    }
+
+    async function renderMeasurements() {
+        if (!state.map) return;
+        state.measureMarkers.forEach((m) => m.remove());
+        state.measureMarkers = [];
+        const pts = state.measurePoints;
+        const features = [];
+        if (pts.length >= 2) {
+            if (state.measureMode === 'polygon' && pts.length >= 3) {
+                features.push({ type: 'Feature', properties: {}, geometry: { type: 'Polygon', coordinates: [[...pts, pts[0]]] } });
+            } else {
+                features.push({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: pts } });
+            }
+        }
+        for (const p of pts) {
+            features.push({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: p } });
+        }
+        if (!state.map.getSource('m3d-measure-data')) {
+            state.map.addSource('m3d-measure-data', { type: 'geojson', data: EMPTY_FC });
+            state.map.addLayer({ id: 'm3d-measure-fill', type: 'fill', source: 'm3d-measure-data', filter: ['==', '$type', 'Polygon'], paint: { 'fill-color': '#2563EB', 'fill-opacity': 0.18 } });
+            state.map.addLayer({ id: 'm3d-measure-line', type: 'line', source: 'm3d-measure-data', paint: { 'line-color': '#2563EB', 'line-width': 2.8 } });
+            state.map.addLayer({ id: 'm3d-measure-pts', type: 'circle', source: 'm3d-measure-data', filter: ['==', '$type', 'Point'], paint: { 'circle-radius': 5, 'circle-color': '#FFFFFF', 'circle-stroke-color': '#2563EB', 'circle-stroke-width': 2 } });
+        }
+        state.map.getSource('m3d-measure-data').setData({ type: 'FeatureCollection', features });
+
+        const box = $('m3d-measure-result');
+        const expRow = $('m3d-measure-export-row');
+        if (!box || state.measureMode === 'none') return;
+        if (!pts.length) {
+            box.textContent = 'Нажмите на карту для постановки точек.';
+            if (expRow) expRow.hidden = true;
+            return;
+        }
+        if (expRow) expRow.hidden = false;
+
+        if (state.measureMode === 'coords') {
+            const [lon, lat] = pts[0];
+            box.textContent = `Координаты: ${lat.toFixed(5)}° с. ш., ${lon.toFixed(5)}° в. д.`;
+            if (state.terrainMeta) {
+                try {
+                    const r = await fetch(`/api/terrain/${state.region}/point?lat=${lat}&lon=${lon}`);
+                    if (r.ok) {
+                        const d = await r.json();
+                        box.textContent += d.nodata ? ' · Высота: NoData' : ` · Высота DSM: ${formatNumber(d.elevation_m, 1)} м`;
+                    }
+                } catch (_) {}
+            }
+            return;
+        }
+        if ((state.measureMode === 'distance' || state.measureMode === 'azimuth') && pts.length === 2) {
+            const { dist, az1, az2 } = geodesicDistAz(pts[0][1], pts[0][0], pts[1][1], pts[1][0]);
+            box.textContent = state.measureMode === 'azimuth'
+                ? `Прямой азимут: ${formatNumber(az1, 1)}° · Обратный: ${formatNumber(az2, 1)}° · Расстояние: ${formatDist(dist)}`
+                : `Геодезическое расстояние (WGS84): ${formatDist(dist)}`;
+            return;
+        }
+        if (state.measureMode === 'polyline' && pts.length >= 2) {
+            let total = 0;
+            for (let i = 0; i < pts.length - 1; i++) {
+                total += geodesicDistAz(pts[i][1], pts[i][0], pts[i + 1][1], pts[i + 1][0]).dist;
+            }
+            box.textContent = `Длина ломаной (${pts.length} т.): ${formatDist(total)}`;
+            return;
+        }
+        if (state.measureMode === 'polygon' && pts.length >= 3) {
+            const { areaM2, perimM } = geodesicPolygonAreaPerimeter(pts);
+            const areaText = areaM2 >= 1e6 ? `${formatNumber(areaM2 / 1e6, 2)} км²` : `${formatNumber(areaM2 / 1e4, 2)} га`;
+            box.textContent = `Площадь (WGS84): ${areaText} · Периметр: ${formatDist(perimM)}`;
+            return;
+        }
+        box.textContent = `Точек выбрано: ${pts.length}. Добавьте ещё точку.`;
+    }
+
+    function exportMeasurements(fmt) {
+        const pts = state.measurePoints;
+        if (!pts.length) return;
+        let blob, filename;
+        if (fmt === 'geojson') {
+            const geom = state.measureMode === 'polygon' && pts.length >= 3
+                ? { type: 'Polygon', coordinates: [[...pts, pts[0]]] }
+                : (pts.length >= 2 ? { type: 'LineString', coordinates: pts } : { type: 'Point', coordinates: pts[0] });
+            const fc = {
+                type: 'FeatureCollection',
+                features: [{ type: 'Feature', properties: { mode: state.measureMode, region: state.region, crs: 'EPSG:4326 (WGS84)' }, geometry: geom }],
+            };
+            blob = new Blob([JSON.stringify(fc, null, 2)], { type: 'application/geo+json;charset=utf-8' });
+            filename = `geoatlas-measure-${state.region}.geojson`;
+        } else {
+            const rows = ['index,lat,lon', ...pts.map((p, idx) => `${idx + 1},${p[1].toFixed(6)},${p[0].toFixed(6)}`)];
+            blob = new Blob(['\ufeff', rows.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+            filename = `geoatlas-measure-${state.region}.csv`;
+        }
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        a.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    function buildPdfFromJpeg(jpegBytes, widthPx, heightPx) {
+        // Minimal valid PDF 1.4 A4 landscape (842 x 595 pt) embedding a single DCTDecode JPEG XObject
+        const enc = new TextEncoder();
+        const chunks = [];
+        const offsets = [];
+        let pos = 0;
+        const push = (val) => {
+            const bytes = typeof val === 'string' ? enc.encode(val) : val;
+            chunks.push(bytes);
+            pos += bytes.length;
+        };
+        const obj = (id, body) => {
+            offsets[id] = pos;
+            push(`${id} 0 obj\n`);
+            push(body);
+            push('\nendobj\n');
+        };
+        push('%PDF-1.4\n%\xFF\xFF\xFF\xFF\n');
+        obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+        obj(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+        obj(3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>');
+        offsets[4] = pos;
+        push(`4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${widthPx} /Height ${heightPx} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${jpegBytes.length} >>\nstream\n`);
+        push(jpegBytes);
+        push('\nendstream\nendobj\n');
+        const stream = 'q 842 0 0 595 0 0 cm /Im0 Do Q';
+        obj(5, `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+        const xrefPos = pos;
+        push(`xref\n0 6\n0000000000 65535 f \n`);
+        for (let i = 1; i <= 5; i++) push(`${String(offsets[i]).padStart(10, '0')} 00000 n \n`);
+        push(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF`);
+        return new Blob(chunks, { type: 'application/pdf' });
+    }
+
+    function exportMap(fmt) {
+        if (!state.map) return;
+        const glCanvas = state.map.getCanvas();
+        if (!glCanvas || !glCanvas.width || !glCanvas.height) {
+            showError('Карта ещё не готова для экспорта.');
+            return;
+        }
+        try {
+            // Probe CORS/taint before composing
+            glCanvas.toDataURL('image/png');
+        } catch (err) {
+            showError('Экспорт невозможен из-за ограничений CORS внешней подложки.');
+            return;
+        }
+        const outW = 1684, outH = 1190; // A4 landscape @ ~144 dpi
+        const out = document.createElement('canvas');
+        out.width = outW;
+        out.height = outH;
+        const ctx = out.getContext('2d');
+        ctx.fillStyle = currentTheme() === 'dark' ? '#0F172A' : '#FFFFFF';
+        ctx.fillRect(0, 0, outW, outH);
+
+        // Header bar
+        ctx.fillStyle = currentTheme() === 'dark' ? '#1E293B' : '#F8FAFC';
+        ctx.fillRect(0, 0, outW, 92);
+        ctx.fillStyle = currentTheme() === 'dark' ? '#F8FAFC' : '#0F172A';
+        ctx.font = 'bold 28px Inter, Arial, sans-serif';
+        const titleText = `GeoAtlas · ${REGION_TITLES[state.region] || state.region} · ${el.legendTitle ? el.legendTitle.textContent : ''}`;
+        ctx.fillText(titleText, 36, 44);
+        ctx.font = '18px Inter, Arial, sans-serif';
+        ctx.fillStyle = currentTheme() === 'dark' ? '#CBD5E1' : '#475569';
+        const pitch = state.map.getPitch();
+        const bearing = state.map.getBearing();
+        const viewNote = pitch > 10
+            ? `Перспективная 3D-визуализация (наклон ${Math.round(pitch)}°, азимут ${Math.round(bearing)}°, единый масштаб отсутствует)`
+            : `Ортографический вид (2D, зум ${state.map.getZoom().toFixed(1)})`;
+        ctx.fillText(`${viewNote} · Сформировано: ${new Date().toLocaleDateString('ru-RU')}`, 36, 74);
+
+        // Map viewport image
+        const mapY = 104, mapH = outH - 210, mapW = outW - 72;
+        ctx.drawImage(glCanvas, 36, mapY, mapW, mapH);
+        ctx.strokeStyle = '#94A3B8';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(36, mapY, mapW, mapH);
+
+        // North arrow (for 2D / low-pitch or rotated view)
+        ctx.save();
+        ctx.translate(outW - 86, mapY + 52);
+        ctx.rotate(-bearing * Math.PI / 180);
+        ctx.fillStyle = 'rgba(255,255,255,0.9)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 28, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#EF4444';
+        ctx.beginPath();
+        ctx.moveTo(0, -20); ctx.lineTo(10, 12); ctx.lineTo(0, 4); ctx.lineTo(-10, 12); ctx.closePath(); ctx.fill();
+        ctx.fillStyle = '#0F172A';
+        ctx.font = 'bold 12px Arial, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('С', 0, -22);
+        ctx.restore();
+
+        // Metric scale bar ONLY when orthographic (pitch <= 10)
+        if (pitch <= 10) {
+            const centerLat = state.map.getCenter().lat;
+            const mPerPx = (2 * 20037508.34 * Math.cos(centerLat * Math.PI / 180)) / (512 * Math.pow(2, state.map.getZoom()));
+            const canvasScale = mapW / glCanvas.width;
+            const targetM = 160 * (mPerPx / canvasScale);
+            const pow10 = Math.pow(10, Math.floor(Math.log10(Math.max(1, targetM))));
+            const niceM = [1, 2, 5, 10].find((f) => f * pow10 >= targetM * 0.6) * pow10;
+            const barPx = Math.max(40, Math.min(280, (niceM / mPerPx) * canvasScale));
+            const bx = 56, by = mapY + mapH - 28;
+            ctx.fillStyle = 'rgba(255,255,255,0.92)';
+            ctx.fillRect(bx - 8, by - 26, barPx + 16, 36);
+            ctx.fillStyle = '#0F172A';
+            ctx.fillRect(bx, by - 6, barPx, 6);
+            ctx.font = 'bold 14px Arial, sans-serif';
+            ctx.fillText(niceM >= 1000 ? `${niceM / 1000} км` : `${niceM} м`, bx, by - 11);
+        }
+
+        // Footer with legend & attribution
+        ctx.fillStyle = currentTheme() === 'dark' ? '#CBD5E1' : '#334155';
+        ctx.font = '15px Inter, Arial, sans-serif';
+        const attrText = el.source ? el.source.textContent : 'Copernicus DEM GLO-30 · OpenStreetMap · Росстат';
+        ctx.fillText(`Легенда: ${el.legendTitle ? el.legendTitle.textContent : ''} (${el.legendUnit ? el.legendUnit.textContent : ''})`, 36, outH - 64);
+        ctx.fillText(`Источники и атрибуция: ${attrText.slice(0, 145)}`, 36, outH - 36);
+
+        if (fmt === 'pdf') {
+            const dataUrl = out.toDataURL('image/jpeg', 0.92);
+            const b64 = dataUrl.split(',')[1];
+            const bin = atob(b64);
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            const blob = buildPdfFromJpeg(bytes, outW, outH);
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `geoatlas-map-${state.region}-${state.terrainStyle}.pdf`;
+            a.click();
+            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+        } else {
+            out.toBlob((blob) => {
+                if (!blob) return;
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `geoatlas-map-${state.region}-${state.terrainStyle}.png`;
+                a.click();
+                window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+            }, 'image/png');
+        }
     }
 
     function showLoading() {
@@ -1619,8 +2247,13 @@
         const requestedRegion = (params.get('region') || '').trim().toLowerCase();
         if (REGION_TITLES[requestedRegion]) state.region = requestedRegion;
         if (params.get('view') === 'terrain') state.view = 'terrain';
+        if (params.get('view') === 'topo') {
+            state.view = 'terrain';
+            state.terrainStyle = 'topo';
+            if ($('m3d-terrain-style')) $('m3d-terrain-style').value = 'topo';
+        }
         const requestedLayer = (params.get('layer') || '').trim();
-        if (['map', 'hypsometric', 'worldcover', ...DERIVED_TERRAIN_LAYERS].includes(requestedLayer)) {
+        if (['map', 'topo', 'hypsometric', 'worldcover', ...DERIVED_TERRAIN_LAYERS].includes(requestedLayer)) {
             state.terrainStyle = requestedLayer;
             if ($('m3d-terrain-style')) $('m3d-terrain-style').value = requestedLayer;
         }
