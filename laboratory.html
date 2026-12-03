@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#2563EB">
+    <title>Пространственная лаборатория — GeoAtlas</title>
+    <link rel="icon" type="image/png" href="/public/images/logo-sfedu-on-dark.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+    <script src="/public/theme.js"></script>
+    <link rel="stylesheet" href="/public/nav.css">
+    <script src="/public/nav.js" defer></script>
+    <link rel="stylesheet" href="/public/laboratory.css">
+    <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+    <script src="/public/laboratory.js" defer></script>
+</head>
+<body class="lab-body">
+    <header class="top-navbar" data-geoatlas-nav></header>
+
+    <div id="lab-shell" class="lab-shell">
+        <!-- Top GIS Toolbar -->
+        <div class="lab-toolbar" role="toolbar" aria-label="Инструменты пространственной лаборатории">
+            <div class="lab-tb-group">
+                <button type="button" id="lab-toggle-layers" class="lab-btn" aria-expanded="true" aria-controls="lab-layers-panel" title="Слои">🗂️ Слои</button>
+                <select id="lab-region" class="lab-select" aria-label="Регион">
+                    <option value="rostov">Ростовская область</option>
+                    <option value="krasnodar">Краснодарский край</option>
+                </select>
+            </div>
+            <div class="lab-tb-group" role="group" aria-label="Рисование объектов">
+                <button type="button" class="lab-btn lab-tool-btn" data-tool="point" title="Точка">📍 Точка</button>
+                <button type="button" class="lab-btn lab-tool-btn" data-tool="line" title="Линия">📏 Линия</button>
+                <button type="button" class="lab-btn lab-tool-btn" data-tool="polygon" title="Полигон">⬟ Полигон</button>
+                <button type="button" class="lab-btn lab-tool-btn" data-tool="rect" title="Прямоугольник">▭ Прямоуг.</button>
+                <button type="button" class="lab-btn lab-tool-btn" data-tool="circle" title="Окружность (геодезическая)">◯ Окружн.</button>
+                <button type="button" id="lab-edit-vertices" class="lab-btn" title="Редактировать вершины">✏️ Вершины</button>
+                <button type="button" id="lab-draw-undo" class="lab-btn" title="Отменить действие">↩️</button>
+                <button type="button" id="lab-draw-finish" class="lab-btn" hidden>✓ Завершить</button>
+            </div>
+            <div class="lab-tb-group">
+                <button type="button" id="lab-btn-buffer" class="lab-btn">⭕ Буфер</button>
+                <button type="button" id="lab-btn-analyze" class="lab-btn lab-btn-primary">📊 Анализ территории</button>
+                <button type="button" id="lab-btn-2d3d" class="lab-btn">2D / 3D</button>
+                <button type="button" id="lab-btn-fullscreen" class="lab-btn" title="Полный экран">⛶</button>
+                <button type="button" id="lab-toggle-results" class="lab-btn" aria-expanded="true" aria-controls="lab-results-panel">📋 Панель</button>
+            </div>
+        </div>
+
+        <div class="lab-workspace">
+            <!-- Left Collapsible Layer Manager -->
+            <aside id="lab-layers-panel" class="lab-sidebar lab-layers-panel" aria-label="Менеджер картографических слоёв">
+                <div class="lab-panel-head">
+                    <h2>Слои карты</h2>
+                    <button type="button" id="lab-layers-close" class="lab-icon-btn" aria-label="Свернуть слои">✕</button>
+                </div>
+                <div id="lab-layers-notice" class="lab-notice" hidden></div>
+                <div id="lab-layers-list" class="lab-layers-list"></div>
+                <div id="lab-legend-box" class="lab-legend-box" aria-live="polite">
+                    <strong id="lab-legend-title">Легенда активных слоёв</strong>
+                    <div id="lab-legend-items" class="lab-legend-items"></div>
+                    <p id="lab-legend-attr" class="lab-legend-attr">Источники: OpenStreetMap (ODbL 1.0) · Copernicus DEM GLO-30 · ESA WorldCover · Росстат</p>
+                </div>
+            </aside>
+
+            <!-- Center Map Canvas -->
+            <main class="lab-map-wrap">
+                <div id="lab-map" class="lab-map" role="application" aria-label="Интерактивная карта пространственной лаборатории"></div>
+                <div id="lab-draw-hint" class="lab-draw-hint" hidden aria-live="polite"></div>
+            </main>
+
+            <!-- Right Analysis, Objects, Comparison, Projects, Scenarios Panel -->
+            <aside id="lab-results-panel" class="lab-sidebar lab-results-panel" aria-label="Результаты и инструменты лаборатории">
+                <div class="lab-tabs" role="tablist">
+                    <button type="button" class="lab-tab active" data-tab="objects" role="tab" aria-selected="true">Объекты</button>
+                    <button type="button" class="lab-tab" data-tab="analysis" role="tab" aria-selected="false">Анализ</button>
+                    <button type="button" class="lab-tab" data-tab="compare" role="tab" aria-selected="false">Сравнение</button>
+                    <button type="button" class="lab-tab" data-tab="projects" role="tab" aria-selected="false">Мои иссл.</button>
+                    <button type="button" class="lab-tab" data-tab="scenarios" role="tab" aria-selected="false">Сценарии</button>
+                </div>
+
+                <!-- Tab: Objects & GeoJSON -->
+                <section id="lab-tab-objects" class="lab-tab-pane">
+                    <div class="lab-row-actions">
+                        <label class="lab-btn lab-file-btn">📥 Импорт GeoJSON<input id="lab-import-geojson" type="file" accept=".geojson,.json" hidden></label>
+                        <button type="button" id="lab-export-geojson" class="lab-btn">📤 GeoJSON</button>
+                        <button type="button" id="lab-clear-objects" class="lab-btn">🗑️ Очистить</button>
+                    </div>
+                    <div id="lab-circle-radius-box" class="lab-card-sub" hidden>
+                        <label for="lab-circle-radius">Радиус окружности (м): <input id="lab-circle-radius" type="number" min="100" max="50000" step="100" value="5000" class="lab-input-sm"></label>
+                    </div>
+                    <div id="lab-objects-list" class="lab-objects-list"></div>
+                    <div id="lab-object-editor" class="lab-card-sub" hidden>
+                        <h3>Свойства объекта</h3>
+                        <label>Название <input id="lab-obj-name" type="text" maxlength="120" class="lab-input"></label>
+                        <label>Описание <textarea id="lab-obj-desc" rows="2" maxlength="400" class="lab-input"></textarea></label>
+                        <label>Цвет <input id="lab-obj-color" type="color" value="#2563EB"></label>
+                        <p id="lab-obj-geom-info" class="lab-muted"></p>
+                        <div class="lab-row-actions">
+                            <button type="button" id="lab-obj-save" class="lab-btn lab-btn-primary">Применить</button>
+                            <button type="button" id="lab-obj-delete" class="lab-btn">Удалить</button>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Tab: Spatial & Territory Analysis -->
+                <section id="lab-tab-analysis" class="lab-tab-pane" hidden>
+                    <div class="lab-card-sub">
+                        <label for="lab-buffer-radius">Радиус буфера (м):
+                            <input id="lab-buffer-radius" type="number" min="10" max="50000" step="100" value="3000" class="lab-input-sm">
+                        </label>
+                        <div class="lab-row-actions" style="margin-top:6px;">
+                            <button type="button" id="lab-run-buffer" class="lab-btn">Построить буфер</button>
+                            <button type="button" id="lab-run-analyze" class="lab-btn lab-btn-primary">Анализировать полигон</button>
+                        </div>
+                    </div>
+                    <div id="lab-analysis-output" class="lab-analysis-output">
+                        <p class="lab-muted">Выберите или нарисуйте объект и нажмите «Анализировать полигон» или «Построить буфер».</p>
+                    </div>
+                    <div class="lab-row-actions" style="margin-top:10px;">
+                        <button type="button" id="lab-report-png" class="lab-btn">🖼️ Карта PNG</button>
+                        <button type="button" id="lab-report-pdf" class="lab-btn lab-btn-primary">📄 Отчёт PDF</button>
+                        <button type="button" id="lab-report-csv" class="lab-btn">📊 Таблица CSV</button>
+                    </div>
+                </section>
+
+                <!-- Tab: Municipality Comparison (2-5) -->
+                <section id="lab-tab-compare" class="lab-tab-pane" hidden>
+                    <div class="lab-card-sub">
+                        <label for="lab-cmp-select">Добавить МО (2–5, в т.ч. из разных регионов):</label>
+                        <div class="lab-row-actions">
+                            <select id="lab-cmp-select" class="lab-select" style="flex:1;"></select>
+                            <button type="button" id="lab-cmp-add" class="lab-btn">Добавить</button>
+                        </div>
+                        <div id="lab-cmp-chips" class="lab-chips"></div>
+                        <button type="button" id="lab-cmp-run" class="lab-btn lab-btn-primary" style="width:100%;margin-top:6px;">Сравнить выбранные МО</button>
+                    </div>
+                    <div id="lab-cmp-output" class="lab-analysis-output"></div>
+                </section>
+
+                <!-- Tab: My Research Projects -->
+                <section id="lab-tab-projects" class="lab-tab-pane" hidden>
+                    <div id="lab-projects-auth-note" class="lab-notice" hidden>Войдите в аккаунт для сохранения и повторного открытия исследований.</div>
+                    <div id="lab-projects-controls" class="lab-card-sub">
+                        <label>Название исследования <input id="lab-proj-title" type="text" maxlength="120" class="lab-input" placeholder="Например: Анализ бассейна р. Миус"></label>
+                        <label>Описание <textarea id="lab-proj-desc" rows="2" maxlength="500" class="lab-input" placeholder="Цель и параметры исследования"></textarea></label>
+                        <div class="lab-row-actions" style="margin-top:6px;">
+                            <button type="button" id="lab-proj-save" class="lab-btn lab-btn-primary">💾 Сохранить новое</button>
+                            <button type="button" id="lab-proj-update" class="lab-btn" hidden>Обновить текущее</button>
+                        </div>
+                    </div>
+                    <div id="lab-projects-list" class="lab-objects-list"></div>
+                </section>
+
+                <!-- Tab: 3 Educational Scenarios -->
+                <section id="lab-tab-scenarios" class="lab-tab-pane" hidden>
+                    <div id="lab-scenarios-list" class="lab-scenarios-list"></div>
+                </section>
+            </aside>
+        </div>
+
+        <!-- Bottom Status Bar -->
+        <footer id="lab-statusbar" class="lab-statusbar" aria-live="polite">
+            <span id="lab-status-coords">Курсор: —</span>
+            <span id="lab-status-zoom">Масштаб: z—</span>
+            <span id="lab-status-crs">Отображение: Web Mercator (EPSG:3857) · Расчёты: Albers / WGS84 Винсенти</span>
+        </footer>
+    </div>
+</body>
+</html>

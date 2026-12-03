@@ -1,0 +1,1110 @@
+(function () {
+    'use strict';
+
+    const REGION_TITLES = { rostov: 'Ростовская область', krasnodar: 'Краснодарский край' };
+    const REGION_CENTERS = { rostov: [41.0, 47.4], krasnodar: [39.1, 45.2] };
+    const BASEMAP_LIGHT = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}';
+    const BASEMAP_DARK = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
+    const EMPTY_FC = { type: 'FeatureCollection', features: [] };
+
+    const LAYER_DEFS = [
+        { id: 'boundaries', title: 'Муниципальные границы', kind: 'vector', defaultOn: true, opacity: 0.85, legend: [['#1D4ED8', 'Границы МО (OSM ODbL 1.0)']] },
+        { id: 'centers', title: 'Административные центры', kind: 'vector', defaultOn: true, opacity: 1.0, legend: [['#FFFFFF', 'Административные центры']] },
+        { id: 'settlements', title: 'Населённые пункты', kind: 'lazy-geo', defaultOn: false, opacity: 0.9, legend: [['#0F766E', 'Населённые пункты (OSM)']] },
+        { id: 'rivers', title: 'Реки', kind: 'lazy-hydro', defaultOn: true, opacity: 0.85, legend: [['#0284C7', 'Речная сеть']] },
+        { id: 'water', title: 'Водоёмы', kind: 'lazy-hydro', defaultOn: true, opacity: 0.65, legend: [['#3B82F6', 'Водоёмы']] },
+        { id: 'stats', title: 'Муниципальная статистика (население)', kind: 'stat', defaultOn: false, opacity: 0.65, legend: [['#1E3A8A', 'Меньше'], ['#0EA5E9', 'Средне'], ['#F59E0B', 'Больше']] },
+        { id: 'hypsometric', title: 'Абсолютные высоты (гипсометрия)', kind: 'terrain-raster', defaultOn: false, opacity: 0.75, legend: [['#1a528f', '<0 м'], ['#71a873', '100–300 м'], ['#b47d56', '1000+ м'], ['#eeefeb', '3000+ м']] },
+        { id: 'slope', title: 'Крутизна склонов (°)', kind: 'terrain-derived', defaultOn: false, opacity: 0.75, legend: [['#d1fae5', '0–5°'], ['#fde047', '5–15°'], ['#fb923c', '15–25°'], ['#ef4444', '≥25°']] },
+        { id: 'aspect', title: 'Экспозиция склонов', kind: 'terrain-derived', defaultOn: false, opacity: 0.75, legend: [['#ef4444', 'С'], ['#eab308', 'В'], ['#06b6d4', 'Ю'], ['#8b5cf6', 'З'], ['#94a3b8', 'Плоские']] },
+        { id: 'tri', title: 'Неоднородность рельефа (TRI)', kind: 'terrain-derived', defaultOn: false, opacity: 0.75, legend: [['#f8fafc', '0 м'], ['#f97316', '50 м'], ['#581c87', '≥150 м']] },
+        { id: 'relief', title: 'Локальный перепад высот (5×5)', kind: 'terrain-derived', defaultOn: false, opacity: 0.75, legend: [['#ecfdf5', '0 м'], ['#facc15', '150 м'], ['#7f1d1d', '≥400 м']] },
+        { id: 'worldcover', title: 'Земной покров ESA WorldCover 2021', kind: 'wc', defaultOn: false, opacity: 0.75, legend: [['#006400', 'Деревья'], ['#ffff4c', 'Травы'], ['#f096ff', 'Пашня'], ['#fa0000', 'Застройка'], ['#0064c8', 'Водоёмы']] },
+        { id: 'contours', title: 'Горизонтали (MVT z8–z12)', kind: 'contours', defaultOn: false, opacity: 0.85, legend: [['#4A2511', 'Основные горизонтали'], ['#7C4A2D', 'Промежуточные']] },
+        { id: 'spotHeights', title: 'Высотные отметки (DSM)', kind: 'spots', defaultOn: false, opacity: 1.0, legend: [['#B45309', 'Отметки высот DSM (м)']] },
+    ];
+
+    const SCENARIOS = [
+        {
+            id: 'compare_plain_mountain',
+            title: '1. Равнинный и горный муниципалитеты',
+            goal: 'Сравнить природные условия, земной покров и социально-экономические показатели Азовского района (Ростовская обл.) и г.-к. Сочи (Краснодарский край).',
+            steps: ['Нажмите «Запустить сценарий» — оба МО добавятся в панель сравнения.', 'Изучите разницу средней высоты, уклонов и структуры WorldCover 2021.', 'Откройте полные паспорта МО для проверки демографии и экономики.'],
+            explain: 'Равнинный Азовский район характеризуется преобладанием пашни (~69%) и пологих склонов (<1°), тогда как горный Сочи — высокой лесистостью, крутыми склонами (>15°) и значительным перепадом высот.',
+            action: 'compare',
+        },
+        {
+            id: 'territory_dem_wc',
+            title: '2. Земной покров и рельеф участка',
+            goal: 'Выполнить зональный анализ произвольного полигона на стыке предгорий Краснодарского края по численным DEM-тайлам и ESA WorldCover 2021.',
+            steps: ['Сценарий включит слои «Абсолютные высоты» и «Земной покров», переключится на Краснодарский край.', 'Добавится учебный полигон и запустится его зональный анализ.', 'Проверьте распределение высот, крутизны склонов и долю классов покрова.'],
+            explain: 'Все высотные показатели декодируются напрямую из численных Terrarium PNG, а уклоны вычисляются по формуле Хорна (1981), без оценки по цветам иллюстративных карт.',
+            action: 'analyze',
+        },
+        {
+            id: 'settlements_buffer',
+            title: '3. Населённые пункты и буферная зона',
+            goal: 'Оценить размещение населённых пунктов и расстояние до административных центров вокруг выбранного объекта в пределах буфера 10 км.',
+            steps: ['Включаются слои «Населённые пункты» и «Реки» в Ростовской области.', 'Создаётся точка и метрический буфер радиусом 10 000 м в проекции Альберса.', 'Выполняется пространственный анализ охвата населённых пунктов.'],
+            explain: 'Буфер строится в равновеликой проекции Альберса без искажений Web Mercator, а расстояния до ближайших центров считаются по эллипсоиду WGS84 (Винсенти).',
+            action: 'buffer',
+        },
+    ];
+
+    const state = {
+        region: 'rostov',
+        mode: '2d',
+        map: null,
+        ready: false,
+        layers: LAYER_DEFS.map((d) => ({ ...d, visible: d.defaultOn })),
+        bundles: {},
+        terrainMeta: {},
+        spotMarkers: [],
+        drawTool: null,
+        drawCoords: [],
+        vertexEdit: false,
+        vertexMarkers: [],
+        objects: [],
+        history: [],
+        selectedObjId: null,
+        lastAnalysis: null,
+        compareItems: [],
+        lastCompare: null,
+        charts: [],
+        user: null,
+        activeProjectId: null,
+        abortCtrl: null,
+    };
+
+    const $ = (id) => document.getElementById(id);
+
+    function escapeHtml(v) {
+        return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+
+    function currentTheme() {
+        return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+    }
+
+    function fmtNum(v, d = 2) {
+        if (v === null || v === undefined || !Number.isFinite(Number(v))) return 'Нет данных';
+        return new Intl.NumberFormat('ru-RU', { maximumFractionDigits: d }).format(Number(v));
+    }
+
+    function geodesicDest(latDeg, lonDeg, bearingDeg, distM) {
+        const R = 6371007.18;
+        const dr = distM / R;
+        const br = bearingDeg * Math.PI / 180;
+        const lat1 = latDeg * Math.PI / 180;
+        const lon1 = lonDeg * Math.PI / 180;
+        const lat2 = Math.asin(Math.sin(lat1) * Math.cos(dr) + Math.cos(lat1) * Math.sin(dr) * Math.cos(br));
+        const lon2 = lon1 + Math.atan2(Math.sin(br) * Math.sin(dr) * Math.cos(lat1), Math.cos(dr) - Math.sin(lat1) * Math.sin(lat2));
+        return [lon2 * 180 / Math.PI, lat2 * 180 / Math.PI];
+    }
+
+    function makeCirclePolygon(lon, lat, radiusM, steps = 48) {
+        const ring = [];
+        for (let i = 0; i <= steps; i++) {
+            ring.push(geodesicDest(lat, lon, (i * 360) / steps, radiusM));
+        }
+        return { type: 'Polygon', coordinates: [ring] };
+    }
+
+    function loadChartJs() {
+        if (window.Chart) return Promise.resolve();
+        return new Promise((resolve, reject) => {
+            const s = document.createElement('script');
+            s.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js';
+            s.onload = resolve;
+            s.onerror = () => reject(new Error('Chart.js не загрузился'));
+            document.head.appendChild(s);
+        });
+    }
+
+    function destroyCharts() {
+        state.charts.forEach((c) => { try { c.destroy(); } catch (_) {} });
+        state.charts = [];
+    }
+
+    function setNotice(msg) {
+        const box = $('lab-layers-notice');
+        if (!box) return;
+        box.textContent = msg || '';
+        box.hidden = !msg;
+    }
+
+    function initMap() {
+        const theme = currentTheme();
+        state.map = new maplibregl.Map({
+            container: 'lab-map',
+            style: {
+                version: 8,
+                sources: {
+                    basemap: {
+                        type: 'raster',
+                        tiles: [theme === 'dark' ? BASEMAP_DARK : BASEMAP_LIGHT],
+                        tileSize: 256,
+                        attribution: 'Tiles © Esri',
+                    },
+                    'lab-muni-data': { type: 'geojson', data: EMPTY_FC },
+                    'lab-centers-data': { type: 'geojson', data: EMPTY_FC },
+                    'lab-user-data': { type: 'geojson', data: EMPTY_FC },
+                    'lab-draw-preview': { type: 'geojson', data: EMPTY_FC },
+                },
+                layers: [
+                    { id: 'basemap', type: 'raster', source: 'basemap' },
+                    { id: 'lab-stats', type: 'fill', source: 'lab-muni-data', layout: { visibility: 'none' }, paint: { 'fill-color': '#3B82F6', 'fill-opacity': 0.55 } },
+                    { id: 'lab-boundaries', type: 'line', source: 'lab-muni-data', paint: { 'line-color': '#1D4ED8', 'line-width': 1.3, 'line-opacity': 0.85 } },
+                    { id: 'lab-centers', type: 'circle', source: 'lab-centers-data', paint: { 'circle-radius': 4, 'circle-color': '#FFFFFF', 'circle-stroke-color': '#1D4ED8', 'circle-stroke-width': 1.6 } },
+                    { id: 'lab-user-fill', type: 'fill', source: 'lab-user-data', filter: ['==', '$type', 'Polygon'], paint: { 'fill-color': ['coalesce', ['get', 'color'], '#2563EB'], 'fill-opacity': 0.25 } },
+                    { id: 'lab-user-line', type: 'line', source: 'lab-user-data', filter: ['!=', '$type', 'Point'], paint: { 'line-color': ['coalesce', ['get', 'color'], '#2563EB'], 'line-width': 2.6 } },
+                    { id: 'lab-user-pts', type: 'circle', source: 'lab-user-data', filter: ['==', '$type', 'Point'], paint: { 'circle-radius': 6, 'circle-color': ['coalesce', ['get', 'color'], '#2563EB'], 'circle-stroke-color': '#FFFFFF', 'circle-stroke-width': 2 } },
+                    { id: 'lab-draw-line', type: 'line', source: 'lab-draw-preview', paint: { 'line-color': '#F59E0B', 'line-width': 2, 'line-dasharray': [2, 2] } },
+                ],
+            },
+            center: REGION_CENTERS[state.region],
+            zoom: 6.7,
+            pitch: 0,
+            minZoom: 4,
+            maxZoom: 13,
+            preserveDrawingBuffer: true,
+            attributionControl: false,
+        });
+        state.map.addControl(new maplibregl.AttributionControl({
+            compact: false,
+            customAttribution: 'OpenStreetMap, ODbL 1.0 · Copernicus DEM GLO-30 · ESA WorldCover · Росстат',
+        }), 'bottom-right');
+        state.map.addControl(new maplibregl.ScaleControl({ maxWidth: 110, unit: 'metric' }), 'bottom-right');
+
+        state.map.on('load', async () => {
+            await loadRegion(state.region);
+            state.ready = true;
+            window._labReady = true;
+            updateStatusBar();
+        });
+        state.map.on('mousemove', (e) => {
+            const c = $('lab-status-coords');
+            if (c) c.textContent = `Курсор: ${e.lngLat.lat.toFixed(5)}° с. ш., ${e.lngLat.lng.toFixed(5)}° в. д.`;
+        });
+        state.map.on('zoom', updateStatusBar);
+        state.map.on('click', onMapClick);
+    }
+
+    function updateStatusBar() {
+        const zEl = $('lab-status-zoom');
+        if (zEl && state.map) zEl.textContent = `Масштаб: z${state.map.getZoom().toFixed(1)} · Наклон: ${Math.round(state.map.getPitch())}°`;
+    }
+
+    async function ensureBundle(region) {
+        if (state.bundles[region]) return state.bundles[region];
+        const res = await fetch(`/api/analytics/historical?region=${encodeURIComponent(region)}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        state.bundles[region] = data;
+        return data;
+    }
+
+    async function loadRegion(region) {
+        state.region = region;
+        if ($('lab-region')) $('lab-region').value = region;
+        setNotice('');
+        clearTerrainSources();
+        const bundle = await ensureBundle(region);
+        const fc = {
+            type: 'FeatureCollection',
+            features: (bundle.features || []).map((f) => {
+                const popSeries = (((bundle.territories || {})[f.oktmo] || {}).indicators || {}).population_avg?.series || {};
+                const yrs = Object.keys(popSeries).filter((y) => popSeries[y] != null).sort();
+                const pop = yrs.length ? Number(popSeries[yrs[yrs.length - 1]]) : null;
+                return { type: 'Feature', properties: { oktmo: f.oktmo, name: f.name, pop }, geometry: f.geojson };
+            }),
+        };
+        state.map.getSource('lab-muni-data')?.setData(fc);
+        const centersFc = {
+            type: 'FeatureCollection',
+            features: (bundle.centers || []).filter((c) => c.lat != null && c.lon != null).map((c) => ({
+                type: 'Feature',
+                properties: { name: c.name },
+                geometry: { type: 'Point', coordinates: [c.lon, c.lat] },
+            })),
+        };
+        state.map.getSource('lab-centers-data')?.setData(centersFc);
+        state.map.setPaintProperty('lab-stats', 'fill-color', [
+            'case',
+            ['==', ['get', 'pop'], null], '#9CA3AF',
+            ['interpolate', ['linear'], ['get', 'pop'], 10000, '#1E3A8A', 60000, '#0EA5E9', 250000, '#F59E0B'],
+        ]);
+        if (bundle.bounds) {
+            state.map.fitBounds([[bundle.bounds[0][1], bundle.bounds[0][0]], [bundle.bounds[1][1], bundle.bounds[1][0]]], { padding: 40, duration: 400 });
+        }
+        await syncActiveLayers();
+        populateCompareSelect();
+    }
+
+    function clearTerrainSources() {
+        if (!state.map) return;
+        state.spotMarkers.forEach((m) => m.remove());
+        state.spotMarkers = [];
+        try { state.map.setTerrain(null); } catch (_) {}
+        for (const id of ['lab-rivers', 'lab-water', 'lab-settlements', 'lab-hypsometric', 'lab-slope', 'lab-aspect', 'lab-tri', 'lab-relief', 'lab-worldcover', 'lab-contours-minor', 'lab-contours-major']) {
+            if (state.map.getLayer(id)) state.map.removeLayer(id);
+        }
+        for (const id of ['lab-rivers-data', 'lab-water-data', 'lab-settlements-data', 'lab-dem', 'lab-hypsometric-data', 'lab-slope-data', 'lab-aspect-data', 'lab-tri-data', 'lab-relief-data', 'lab-worldcover-data', 'lab-contours-data']) {
+            if (state.map.getSource(id)) state.map.removeSource(id);
+        }
+    }
+
+    async function ensureTerrainMeta(region) {
+        if (state.terrainMeta[region] !== undefined) return state.terrainMeta[region];
+        try {
+            const r = await fetch(`/api/terrain/${region}/metadata`, { cache: 'no-store' });
+            state.terrainMeta[region] = r.ok ? await r.json() : null;
+        } catch (_) {
+            state.terrainMeta[region] = null;
+        }
+        return state.terrainMeta[region];
+    }
+
+    async function syncActiveLayers() {
+        if (!state.map) return;
+        const reg = state.region;
+        const bundle = state.bundles[reg];
+        setNotice('');
+
+        for (const lyr of state.layers) {
+            if (lyr.id === 'boundaries' && state.map.getLayer('lab-boundaries')) {
+                state.map.setLayoutProperty('lab-boundaries', 'visibility', lyr.visible ? 'visible' : 'none');
+                state.map.setPaintProperty('lab-boundaries', 'line-opacity', lyr.opacity);
+            } else if (lyr.id === 'centers' && state.map.getLayer('lab-centers')) {
+                state.map.setLayoutProperty('lab-centers', 'visibility', lyr.visible ? 'visible' : 'none');
+                state.map.setPaintProperty('lab-centers', 'circle-opacity', lyr.opacity);
+            } else if (lyr.id === 'stats' && state.map.getLayer('lab-stats')) {
+                state.map.setLayoutProperty('lab-stats', 'visibility', lyr.visible ? 'visible' : 'none');
+                state.map.setPaintProperty('lab-stats', 'fill-opacity', lyr.opacity);
+            } else if ((lyr.id === 'rivers' || lyr.id === 'water') && lyr.visible) {
+                const srcId = `lab-${lyr.id}-data`;
+                const lid = `lab-${lyr.id}`;
+                if (!state.map.getSource(srcId) && bundle?.hydro_urls) {
+                    const url = lyr.id === 'rivers' ? bundle.hydro_urls.rivers : bundle.hydro_urls.water_bodies;
+                    if (url) {
+                        const gj = await (await fetch(url)).json();
+                        state.map.addSource(srcId, { type: 'geojson', data: gj });
+                        if (lyr.id === 'water') {
+                            state.map.addLayer({ id: lid, type: 'fill', source: srcId, paint: { 'fill-color': '#3B82F6', 'fill-opacity': lyr.opacity } }, 'lab-boundaries');
+                        } else {
+                            state.map.addLayer({ id: lid, type: 'line', source: srcId, paint: { 'line-color': '#0284C7', 'line-width': 1.2, 'line-opacity': lyr.opacity } }, 'lab-boundaries');
+                        }
+                    }
+                } else if (state.map.getLayer(lid)) {
+                    state.map.setLayoutProperty(lid, 'visibility', 'visible');
+                    state.map.setPaintProperty(lid, lyr.id === 'water' ? 'fill-opacity' : 'line-opacity', lyr.opacity);
+                }
+            } else if ((lyr.id === 'rivers' || lyr.id === 'water') && !lyr.visible && state.map.getLayer(`lab-${lyr.id}`)) {
+                state.map.setLayoutProperty(`lab-${lyr.id}`, 'visibility', 'none');
+            } else if (lyr.id === 'settlements') {
+                if (lyr.visible && !state.map.getSource('lab-settlements-data')) {
+                    const d = await (await fetch(`/api/laboratory/settlements?region=${reg}`)).json();
+                    const sfc = {
+                        type: 'FeatureCollection',
+                        features: (d.settlements || []).map((s) => ({
+                            type: 'Feature', properties: { name: s.name, place: s.place }, geometry: { type: 'Point', coordinates: [s.lon, s.lat] },
+                        })),
+                    };
+                    state.map.addSource('lab-settlements-data', { type: 'geojson', data: sfc });
+                    state.map.addLayer({ id: 'lab-settlements', type: 'circle', source: 'lab-settlements-data', paint: { 'circle-radius': 2.5, 'circle-color': '#0F766E', 'circle-opacity': lyr.opacity } }, 'lab-centers');
+                } else if (state.map.getLayer('lab-settlements')) {
+                    state.map.setLayoutProperty('lab-settlements', 'visibility', lyr.visible ? 'visible' : 'none');
+                    state.map.setPaintProperty('lab-settlements', 'circle-opacity', lyr.opacity);
+                }
+            } else if (lyr.id === 'worldcover') {
+                if (lyr.visible && !state.map.getSource('lab-worldcover-data')) {
+                    state.map.addSource('lab-worldcover-data', {
+                        type: 'raster', tileSize: 256, minzoom: 6, maxzoom: 11,
+                        tiles: [`/api/analytics/land-cover/tiles/${reg}/2021/{z}/{x}/{y}.png`],
+                    });
+                    state.map.addLayer({ id: 'lab-worldcover', type: 'raster', source: 'lab-worldcover-data', paint: { 'raster-opacity': lyr.opacity } }, 'lab-boundaries');
+                } else if (state.map.getLayer('lab-worldcover')) {
+                    state.map.setLayoutProperty('lab-worldcover', 'visibility', lyr.visible ? 'visible' : 'none');
+                    state.map.setPaintProperty('lab-worldcover', 'raster-opacity', lyr.opacity);
+                }
+            } else if (['hypsometric', 'slope', 'aspect', 'tri', 'relief'].includes(lyr.id)) {
+                if (lyr.visible) {
+                    const meta = await ensureTerrainMeta(reg);
+                    const okDerived = lyr.id === 'hypsometric' ? !!meta : !!(meta && meta.derived_layers && meta.derived_layers[lyr.id]);
+                    if (!okDerived) {
+                        setNotice(`Слой «${lyr.title}» недоступен на сервере (отсутствуют тайлы).`);
+                        continue;
+                    }
+                    const srcId = `lab-${lyr.id}-data`;
+                    const lid = `lab-${lyr.id}`;
+                    if (!state.map.getSource(srcId)) {
+                        const url = lyr.id === 'hypsometric'
+                            ? `/api/terrain/${reg}/hypsometric/{z}/{x}/{y}.png?v=${encodeURIComponent(meta.version)}`
+                            : `/api/terrain/${reg}/layers/${lyr.id}/{z}/{x}/{y}.png?v=${encodeURIComponent(meta.derived_layers[lyr.id].version)}`;
+                        const zm = lyr.id === 'hypsometric' ? meta : meta.derived_layers[lyr.id];
+                        state.map.addSource(srcId, { type: 'raster', tileSize: 256, minzoom: zm.minzoom, maxzoom: zm.maxzoom, tiles: [url] });
+                        state.map.addLayer({ id: lid, type: 'raster', source: srcId, paint: { 'raster-opacity': lyr.opacity } }, 'lab-boundaries');
+                    } else {
+                        state.map.setLayoutProperty(lid, 'visibility', 'visible');
+                        state.map.setPaintProperty(lid, 'raster-opacity', lyr.opacity);
+                    }
+                } else if (state.map.getLayer(`lab-${lyr.id}`)) {
+                    state.map.setLayoutProperty(`lab-${lyr.id}`, 'visibility', 'none');
+                }
+            } else if (lyr.id === 'contours') {
+                if (lyr.visible) {
+                    const meta = await ensureTerrainMeta(reg);
+                    const cmeta = meta && meta.derived_layers && meta.derived_layers.contours;
+                    if (!cmeta) {
+                        setNotice('Векторные горизонтали не установлены на сервере.');
+                        continue;
+                    }
+                    if (!state.map.getSource('lab-contours-data')) {
+                        state.map.addSource('lab-contours-data', {
+                            type: 'vector', minzoom: cmeta.minzoom, maxzoom: cmeta.maxzoom,
+                            tiles: [`${window.location.origin}/api/terrain/${reg}/contours/{z}/{x}/{y}.pbf?v=${encodeURIComponent(cmeta.version)}`],
+                        });
+                        state.map.addLayer({ id: 'lab-contours-minor', type: 'line', source: 'lab-contours-data', 'source-layer': 'contours',
+                            filter: ['!=', ['%', ['+', ['get', 'elev_m'], 10000], 50], 0],
+                            paint: { 'line-color': '#7C4A2D', 'line-width': 0.8, 'line-opacity': lyr.opacity * 0.7 } }, 'lab-boundaries');
+                        state.map.addLayer({ id: 'lab-contours-major', type: 'line', source: 'lab-contours-data', 'source-layer': 'contours',
+                            filter: ['==', ['%', ['+', ['get', 'elev_m'], 10000], 50], 0],
+                            paint: { 'line-color': '#4A2511', 'line-width': 1.7, 'line-opacity': lyr.opacity } }, 'lab-boundaries');
+                    } else {
+                        state.map.setLayoutProperty('lab-contours-minor', 'visibility', 'visible');
+                        state.map.setLayoutProperty('lab-contours-major', 'visibility', 'visible');
+                    }
+                } else if (state.map.getLayer('lab-contours-minor')) {
+                    state.map.setLayoutProperty('lab-contours-minor', 'visibility', 'none');
+                    state.map.setLayoutProperty('lab-contours-major', 'visibility', 'none');
+                }
+            } else if (lyr.id === 'spotHeights') {
+                state.spotMarkers.forEach((m) => m.remove());
+                state.spotMarkers = [];
+                if (lyr.visible) {
+                    const res = await fetch(`/api/terrain/${reg}/spot-heights`);
+                    if (res.ok) {
+                        const sd = await res.json();
+                        (sd.local_maxima || []).slice(0, 20).forEach((pt) => {
+                            const node = document.createElement('span');
+                            node.style.cssText = 'font-size:10px;font-weight:700;background:rgba(255,255,255,0.9);color:#0F172A;border:1px solid #B45309;border-radius:4px;padding:1px 4px;';
+                            node.textContent = `▲ ${Math.round(pt.elev_m)} м`;
+                            state.spotMarkers.push(new maplibregl.Marker({ element: node }).setLngLat([pt.lon, pt.lat]).addTo(state.map));
+                        });
+                    }
+                }
+            }
+        }
+        renderLegend();
+    }
+
+    function renderLayerManager() {
+        const list = $('lab-layers-list');
+        if (!list) return;
+        list.innerHTML = '';
+        state.layers.forEach((lyr, idx) => {
+            const row = document.createElement('div');
+            row.className = 'lab-layer-row';
+            row.innerHTML = `
+                <div class="lab-layer-top">
+                    <label><input type="checkbox" ${lyr.visible ? 'checked' : ''} data-lid="${lyr.id}"> ${escapeHtml(lyr.title)}</label>
+                    <div>
+                        <button type="button" class="lab-icon-btn" data-up="${idx}" title="Выше">↑</button>
+                        <button type="button" class="lab-icon-btn" data-dn="${idx}" title="Ниже">↓</button>
+                    </div>
+                </div>
+                <div class="lab-layer-controls">
+                    <span class="lab-muted">Прозрачн.</span>
+                    <input type="range" min="15" max="100" step="5" value="${Math.round(lyr.opacity * 100)}" data-op="${lyr.id}">
+                </div>
+            `;
+            row.querySelector(`input[data-lid="${lyr.id}"]`).addEventListener('change', (e) => {
+                lyr.visible = !!e.target.checked;
+                syncActiveLayers();
+            });
+            row.querySelector(`input[data-op="${lyr.id}"]`).addEventListener('input', (e) => {
+                lyr.opacity = Number(e.target.value) / 100;
+                syncActiveLayers();
+            });
+            row.querySelector(`button[data-up="${idx}"]`).addEventListener('click', () => moveLayerOrder(idx, -1));
+            row.querySelector(`button[data-dn="${idx}"]`).addEventListener('click', () => moveLayerOrder(idx, 1));
+            list.appendChild(row);
+        });
+    }
+
+    function moveLayerOrder(idx, delta) {
+        const target = idx + delta;
+        if (target < 0 || target >= state.layers.length) return;
+        const [item] = state.layers.splice(idx, 1);
+        state.layers.splice(target, 0, item);
+        renderLayerManager();
+        // Sync compatible MapLibre raster/vector layer z-order above basemap
+        if (state.map) {
+            const orderIds = ['lab-worldcover', 'lab-hypsometric', 'lab-slope', 'lab-aspect', 'lab-tri', 'lab-relief', 'lab-stats', 'lab-water', 'lab-rivers', 'lab-contours-minor', 'lab-contours-major', 'lab-boundaries', 'lab-settlements', 'lab-centers'];
+            for (const lid of orderIds) {
+                if (state.map.getLayer(lid)) {
+                    try { state.map.moveLayer(lid, 'lab-user-fill'); } catch (_) {}
+                }
+            }
+        }
+    }
+
+    function renderLegend() {
+        const box = $('lab-legend-items');
+        if (!box) return;
+        const chips = [];
+        state.layers.filter((l) => l.visible && l.legend).forEach((l) => {
+            l.legend.forEach(([col, lbl]) => {
+                chips.push(`<span class="lab-legend-chip"><span class="lab-legend-swatch" style="background:${col}"></span>${escapeHtml(lbl)}</span>`);
+            });
+        });
+        box.innerHTML = chips.join('') || '<span class="lab-muted">Включите слой для отображения легенды.</span>';
+    }
+
+    // --- Drawing, Vertex Editing & User Objects ---
+    function setDrawTool(tool) {
+        state.drawTool = state.drawTool === tool ? null : tool;
+        state.drawCoords = [];
+        document.querySelectorAll('.lab-tool-btn').forEach((b) => b.classList.toggle('active', b.getAttribute('data-tool') === state.drawTool));
+        $('lab-circle-radius-box').hidden = state.drawTool !== 'circle';
+        $('lab-draw-finish').hidden = !(state.drawTool === 'line' || state.drawTool === 'polygon');
+        const hint = $('lab-draw-hint');
+        if (hint) {
+            hint.hidden = !state.drawTool;
+            if (state.drawTool) {
+                hint.textContent = state.drawTool === 'point' || state.drawTool === 'circle'
+                    ? 'Нажмите на карту для создания объекта.'
+                    : 'Ставьте вершины кликом; нажмите «✓ Завершить» для сохранения.';
+            }
+        }
+        if (state.map) state.map.getCanvas().style.cursor = state.drawTool ? 'crosshair' : '';
+        updateDrawPreview();
+    }
+
+    function pushHistory() {
+        state.history.push(JSON.stringify(state.objects));
+        if (state.history.length > 20) state.history.shift();
+    }
+
+    function addObject(geometry, name, color = '#2563EB', desc = '') {
+        pushHistory();
+        const id = 'obj_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+        state.objects.push({
+            type: 'Feature',
+            id,
+            properties: { id, name: name || `Объект ${state.objects.length + 1}`, description: desc, color },
+            geometry,
+        });
+        state.selectedObjId = id;
+        renderUserObjects();
+        switchTab('objects');
+    }
+
+    function onMapClick(e) {
+        if (!state.drawTool) {
+            const feats = state.map.queryRenderedFeatures(e.point, { layers: ['lab-user-fill', 'lab-user-line', 'lab-user-pts'] });
+            if (feats.length && feats[0].properties && feats[0].properties.id) {
+                state.selectedObjId = feats[0].properties.id;
+                renderUserObjects();
+            }
+            return;
+        }
+        const pt = [Number(e.lngLat.lng.toFixed(6)), Number(e.lngLat.lat.toFixed(6))];
+        if (state.drawTool === 'point') {
+            addObject({ type: 'Point', coordinates: pt }, `Точка ${state.objects.length + 1}`);
+            setDrawTool(null);
+            return;
+        }
+        if (state.drawTool === 'circle') {
+            const rad = Math.max(100, Math.min(50000, Number($('lab-circle-radius')?.value || 5000)));
+            addObject(makeCirclePolygon(pt[0], pt[1], rad), `Окружность (${(rad / 1000).toFixed(1)} км)`);
+            setDrawTool(null);
+            return;
+        }
+        state.drawCoords.push(pt);
+        if (state.drawTool === 'rect' && state.drawCoords.length === 2) {
+            const [[x1, y1], [x2, y2]] = state.drawCoords;
+            const ring = [[x1, y1], [x2, y1], [x2, y2], [x1, y2], [x1, y1]];
+            addObject({ type: 'Polygon', coordinates: [ring] }, `Прямоугольник ${state.objects.length + 1}`);
+            setDrawTool(null);
+            return;
+        }
+        updateDrawPreview();
+    }
+
+    function finishDraw() {
+        if (state.drawTool === 'line' && state.drawCoords.length >= 2) {
+            addObject({ type: 'LineString', coordinates: [...state.drawCoords] }, `Линия ${state.objects.length + 1}`);
+            setDrawTool(null);
+        } else if (state.drawTool === 'polygon' && state.drawCoords.length >= 3) {
+            addObject({ type: 'Polygon', coordinates: [[...state.drawCoords, state.drawCoords[0]]] }, `Полигон ${state.objects.length + 1}`);
+            setDrawTool(null);
+        }
+    }
+
+    function updateDrawPreview() {
+        const src = state.map && state.map.getSource('lab-draw-preview');
+        if (!src) return;
+        if (state.drawCoords.length < 2) { src.setData(EMPTY_FC); return; }
+        src.setData({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: state.drawCoords } }] });
+    }
+
+    function renderUserObjects() {
+        state.map?.getSource('lab-user-data')?.setData({ type: 'FeatureCollection', features: state.objects });
+        const list = $('lab-objects-list');
+        const editor = $('lab-object-editor');
+        if (!list) return;
+        list.innerHTML = state.objects.length ? '' : '<p class="lab-muted">Нет пользовательских объектов. Используйте панель рисования или импорт GeoJSON.</p>';
+        state.objects.forEach((obj) => {
+            const row = document.createElement('div');
+            row.className = 'lab-obj-item' + (obj.id === state.selectedObjId ? ' selected' : '');
+            row.innerHTML = `<span><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${escapeHtml(obj.properties.color)};margin-right:6px;"></span><strong>${escapeHtml(obj.properties.name)}</strong> (${escapeHtml(obj.geometry.type)})</span>`;
+            row.addEventListener('click', () => {
+                state.selectedObjId = obj.id;
+                renderUserObjects();
+            });
+            list.appendChild(row);
+        });
+        const sel = state.objects.find((o) => o.id === state.selectedObjId);
+        if (editor) {
+            editor.hidden = !sel;
+            if (sel) {
+                $('lab-obj-name').value = sel.properties.name || '';
+                $('lab-obj-desc').value = sel.properties.description || '';
+                $('lab-obj-color').value = sel.properties.color || '#2563EB';
+                $('lab-obj-geom-info').textContent = `Тип: ${sel.geometry.type}`;
+            }
+        }
+        renderVertexHandles();
+    }
+
+    function renderVertexHandles() {
+        state.vertexMarkers.forEach((m) => m.remove());
+        state.vertexMarkers = [];
+        if (!state.vertexEdit || !state.map) return;
+        const sel = state.objects.find((o) => o.id === state.selectedObjId);
+        if (!sel) return;
+        let pts = [];
+        if (sel.geometry.type === 'Point') pts = [sel.geometry.coordinates];
+        else if (sel.geometry.type === 'LineString') pts = sel.geometry.coordinates;
+        else if (sel.geometry.type === 'Polygon') pts = sel.geometry.coordinates[0].slice(0, -1);
+        pts.forEach((coord, idx) => {
+            const el = document.createElement('div');
+            el.style.cssText = 'width:11px;height:11px;border-radius:50%;background:#FFFFFF;border:2px solid #F59E0B;cursor:grab;';
+            const marker = new maplibregl.Marker({ element: el, draggable: true }).setLngLat(coord).addTo(state.map);
+            marker.on('dragend', () => {
+                const ll = marker.getLngLat();
+                const np = [Number(ll.lng.toFixed(6)), Number(ll.lat.toFixed(6))];
+                if (sel.geometry.type === 'Point') sel.geometry.coordinates = np;
+                else if (sel.geometry.type === 'LineString') sel.geometry.coordinates[idx] = np;
+                else if (sel.geometry.type === 'Polygon') {
+                    sel.geometry.coordinates[0][idx] = np;
+                    if (idx === 0) sel.geometry.coordinates[0][sel.geometry.coordinates[0].length - 1] = np;
+                }
+                state.map.getSource('lab-user-data')?.setData({ type: 'FeatureCollection', features: state.objects });
+            });
+            state.vertexMarkers.push(marker);
+        });
+    }
+
+    // --- Spatial Operations & Analysis ---
+    async function runBuffer() {
+        const sel = state.objects.find((o) => o.id === state.selectedObjId);
+        if (!sel) { alert('Сначала выберите или нарисуйте объект.'); return; }
+        const radius = Number($('lab-buffer-radius')?.value || 3000);
+        const res = await fetch('/api/laboratory/spatial/buffer', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ geometry: sel.geometry, radius_m: radius }),
+        });
+        const data = await res.json();
+        if (!res.ok) { alert(data.detail || 'Ошибка построения буфера'); return; }
+        addObject(data.geometry, `Буфер ${Math.round(radius)} м (${sel.properties.name})`, '#0EA5E9', data.crs_note);
+    }
+
+    async function runTerritoryAnalysis() {
+        const sel = state.objects.find((o) => o.id === state.selectedObjId);
+        if (!sel) { alert('Сначала выберите или нарисуйте объект для анализа.'); return; }
+        if (state.abortCtrl) state.abortCtrl.abort();
+        state.abortCtrl = new AbortController();
+        switchTab('analysis');
+        $('lab-analysis-output').innerHTML = '<p class="lab-muted">Выполняется пространственный и зональный анализ…</p>';
+        const res = await fetch('/api/laboratory/spatial/analyze', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: state.abortCtrl.signal,
+            body: JSON.stringify({ region: state.region, geometry: sel.geometry }),
+        });
+        const data = await res.json();
+        if (!res.ok) { $('lab-analysis-output').innerHTML = `<p class="lab-notice">${escapeHtml(data.detail || 'Ошибка анализа')}</p>`; return; }
+        state.lastAnalysis = data;
+        await renderAnalysisOutput(data);
+    }
+
+    async function renderAnalysisOutput(d) {
+        destroyCharts();
+        const out = $('lab-analysis-output');
+        const muniRows = (d.intersected_municipalities || []).slice(0, 8).map((m) =>
+            `<tr><td>${escapeHtml(m.name)}</td><td>${fmtNum(m.intersection_area_km2, 2)} км²</td><td>${fmtNum(m.share_of_polygon_pct, 1)}%</td></tr>`).join('');
+        const nearSt = (d.nearest_settlements || []).map((s) => `${escapeHtml(s.name)} (${fmtNum(s.distance_km, 1)} км)`).join(', ');
+        const nearC = (d.nearest_centers || []).slice(0, 3).map((c) => `${escapeHtml(c.name)} (${fmtNum(c.distance_km, 1)} км, ${fmtNum(c.azimuth_deg, 0)}°)`).join(', ');
+        const t = d.terrain;
+        const wc = d.worldcover;
+
+        out.innerHTML = `
+            <div class="lab-kpi-grid">
+                <div class="lab-kpi"><span>Площадь (Albers)</span><strong>${fmtNum(d.area_km2, 2)} км²</strong></div>
+                <div class="lab-kpi"><span>Периметр / длина (WGS84)</span><strong>${fmtNum(d.perimeter_or_length_km, 2)} км</strong></div>
+                <div class="lab-kpi"><span>Населённых пунктов внутри</span><strong>${d.settlements_inside_count}</strong></div>
+                <div class="lab-kpi"><span>Высоты DSM (мин/ср/макс)</span><strong>${t && t.elev_mean_m != null ? `${fmtNum(t.elev_min_m, 0)} / ${fmtNum(t.elev_mean_m, 0)} / ${fmtNum(t.elev_max_m, 0)} м` : 'Нет данных'}</strong></div>
+            </div>
+            ${muniRows ? `<strong>Пересекаемые МО:</strong><table class="lab-table"><thead><tr><th>МО</th><th>Площадь</th><th>Доля</th></tr></thead><tbody>${muniRows}</tbody></table>` : ''}
+            <p class="lab-muted"><strong>Ближайшие НП:</strong> ${nearSt || '—'}</p>
+            <p class="lab-muted"><strong>Ближайшие центры:</strong> ${nearC || '—'}</p>
+            ${t && t.elev_mean_m != null ? `<p class="lab-muted">Рельеф: перепад ${fmtNum(t.elev_range_m, 1)} м · ср. уклон ${fmtNum(t.slope_mean_deg, 1)}° · покрытие ${fmtNum(t.coverage_pct, 1)}% (z${t.sample_zoom}, ~${t.pixel_resolution_m} м/пкс)</p>
+            <div class="lab-chart-wrap"><canvas id="lab-chart-elev"></canvas></div>
+            <div class="lab-chart-wrap"><canvas id="lab-chart-slope"></canvas></div>` : ''}
+            ${wc && wc.classes && wc.classes.length ? `<p class="lab-muted">ESA WorldCover 2021: покрытие ${fmtNum(wc.coverage_pct, 1)}% (${escapeHtml(wc.source_resolution)})</p><div class="lab-chart-wrap"><canvas id="lab-chart-wc"></canvas></div>` : ''}
+            <p class="lab-muted" style="margin-top:6px;">${escapeHtml(d.limitations)}</p>
+        `;
+
+        if (typeof window.Chart === 'undefined') await loadChartJs();
+        if (t && t.elevation_bins_pct && $('lab-chart-elev')) {
+            const eb = t.elevation_bins_pct;
+            const keys = [['below_0', '<0'], ['0_100', '0–100'], ['100_200', '100–200'], ['200_500', '200–500'], ['500_1000', '500–1k'], ['1000_2000', '1k–2k'], ['2000_plus', '≥2k']];
+            state.charts.push(new window.Chart($('lab-chart-elev'), {
+                type: 'bar', data: { labels: keys.map((k) => k[1]), datasets: [{ label: 'Высоты, %', data: keys.map((k) => eb[k[0]] || 0), backgroundColor: '#2563EB' }] },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } },
+            }));
+        }
+        if (t && t.slope_bins_pct && $('lab-chart-slope')) {
+            const sb = t.slope_bins_pct;
+            const keys = [['0_5', '0–5°'], ['5_15', '5–15°'], ['15_25', '15–25°'], ['25_35', '25–35°'], ['35_plus', '≥35°']];
+            state.charts.push(new window.Chart($('lab-chart-slope'), {
+                type: 'bar', data: { labels: keys.map((k) => k[1]), datasets: [{ label: 'Уклоны, %', data: keys.map((k) => sb[k[0]] || 0), backgroundColor: ['#10B981', '#FACC15', '#FB923C', '#EF4444', '#7F1D1D'] }] },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } },
+            }));
+        }
+        if (wc && wc.classes && wc.classes.length && $('lab-chart-wc')) {
+            state.charts.push(new window.Chart($('lab-chart-wc'), {
+                type: 'doughnut', data: { labels: wc.classes.map((c) => c.name), datasets: [{ data: wc.classes.map((c) => c.share_pct), backgroundColor: ['#006400', '#f096ff', '#ffff4c', '#fa0000', '#0064c8', '#b4b4b4', '#ffbb22', '#0096a0'] }] },
+                options: { responsive: true, maintainAspectRatio: false },
+            }));
+        }
+    }
+
+    // --- Municipality Comparison (2-5) ---
+    async function populateCompareSelect() {
+        const sel = $('lab-cmp-select');
+        if (!sel) return;
+        await Promise.all([ensureBundle('rostov'), ensureBundle('krasnodar')]);
+        const opts = [];
+        for (const reg of ['rostov', 'krasnodar']) {
+            const b = state.bundles[reg];
+            if (!b) continue;
+            Object.entries(b.territories || {}).forEach(([oktmo, t]) => {
+                opts.push({ val: `${reg}:${oktmo}`, label: `${t.name} (${reg === 'rostov' ? 'РО' : 'КК'})` });
+            });
+        }
+        opts.sort((a, b) => a.label.localeCompare(b.label, 'ru'));
+        sel.innerHTML = opts.map((o) => `<option value="${o.val}">${escapeHtml(o.label)}</option>`).join('');
+    }
+
+    function renderCompareChips() {
+        const box = $('lab-cmp-chips');
+        if (!box) return;
+        box.innerHTML = '';
+        state.compareItems.forEach((item, i) => {
+            const chip = document.createElement('span');
+            chip.className = 'lab-chip';
+            chip.innerHTML = `${escapeHtml(item.label)} <button type="button" aria-label="Удалить">×</button>`;
+            chip.querySelector('button').addEventListener('click', () => { state.compareItems.splice(i, 1); renderCompareChips(); });
+            box.appendChild(chip);
+        });
+    }
+
+    async function runCompare() {
+        if (state.compareItems.length < 2) { $('lab-cmp-output').innerHTML = '<p class="lab-notice">Выберите от 2 до 5 муниципальных образований.</p>'; return; }
+        const q = state.compareItems.map((x) => x.val).join(',');
+        const res = await fetch(`/api/laboratory/compare?items=${encodeURIComponent(q)}`);
+        const data = await res.json();
+        if (!res.ok) { $('lab-cmp-output').innerHTML = `<p class="lab-notice">${escapeHtml(data.detail || 'Ошибка сравнения')}</p>`; return; }
+        state.lastCompare = data;
+        destroyCharts();
+        const ms = data.municipalities || [];
+        const rows = ms.map((m) => {
+            const pop = m.indicators?.population_avg?.value;
+            const dens = m.indicators?.population_density?.value;
+            const wage = m.indicators?.average_wage?.value;
+            const tm = m.terrain_morphometry || {};
+            return `<tr>
+                <td><a href="/map/${m.region}?passport=${encodeURIComponent(m.oktmo)}" target="_blank">${escapeHtml(m.name)}</a></td>
+                <td>${fmtNum(m.area_km2, 1)}</td>
+                <td>${fmtNum(pop, 0)}</td>
+                <td>${fmtNum(dens, 1)}</td>
+                <td>${fmtNum(wage, 0)}</td>
+                <td>${tm.elev_mean_m != null ? fmtNum(tm.elev_mean_m, 1) : '—'}</td>
+                <td>${tm.slope_mean_deg != null ? fmtNum(tm.slope_mean_deg, 1) + '°' : '—'}</td>
+            </tr>`;
+        }).join('');
+        $('lab-cmp-output').innerHTML = `
+            <div style="overflow-x:auto;"><table class="lab-table">
+                <thead><tr><th>МО (паспорт)</th><th>S, км²</th><th>Насел.</th><th>Плотн.</th><th>Зарпл.</th><th>Ср. H, м</th><th>Уклон</th></tr></thead>
+                <tbody>${rows}</tbody>
+            </table></div>
+            <div class="lab-chart-wrap"><canvas id="lab-chart-cmp"></canvas></div>
+        `;
+        await loadChartJs();
+        if ($('lab-chart-cmp')) {
+            state.charts.push(new window.Chart($('lab-chart-cmp'), {
+                type: 'bar',
+                data: {
+                    labels: ms.map((m) => m.name),
+                    datasets: [
+                        { label: 'Средняя высота, м', data: ms.map((m) => m.terrain_morphometry?.elev_mean_m || 0), backgroundColor: '#2563EB' },
+                        { label: 'Средний уклон × 10°', data: ms.map((m) => (m.terrain_morphometry?.slope_mean_deg || 0) * 10), backgroundColor: '#F59E0B' },
+                    ],
+                },
+                options: { responsive: true, maintainAspectRatio: false },
+            }));
+        }
+    }
+
+    // --- Saved Projects ("Мои исследования") ---
+    async function initProjects() {
+        try {
+            const r = await fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store' });
+            if (r.ok) {
+                const d = await r.json();
+                state.user = d.user || null;
+            }
+        } catch (_) {}
+        $('lab-projects-auth-note').hidden = !!state.user;
+        $('lab-projects-controls').hidden = !state.user;
+        if (state.user) await refreshProjectsList();
+    }
+
+    function serializeWorkspaceState() {
+        return {
+            region: state.region,
+            center: state.map ? [state.map.getCenter().lng, state.map.getCenter().lat] : REGION_CENTERS[state.region],
+            zoom: state.map ? state.map.getZoom() : 6.7,
+            layers: state.layers.map((l) => ({ id: l.id, visible: l.visible, opacity: l.opacity })),
+            objects: state.objects,
+            compareItems: state.compareItems,
+        };
+    }
+
+    async function refreshProjectsList() {
+        if (!state.user) return;
+        const r = await fetch('/api/laboratory/projects', { credentials: 'same-origin' });
+        if (!r.ok) return;
+        const d = await r.json();
+        const box = $('lab-projects-list');
+        box.innerHTML = (d.projects || []).length ? '' : '<p class="lab-muted">У вас пока нет сохранённых исследований.</p>';
+        (d.projects || []).forEach((p) => {
+            const row = document.createElement('div');
+            row.className = 'lab-obj-item' + (state.activeProjectId === p.id ? ' selected' : '');
+            row.innerHTML = `<div><strong>${escapeHtml(p.title)}</strong><div class="lab-muted">${escapeHtml(REGION_TITLES[p.region] || p.region)}</div></div>
+                <div class="lab-row-actions">
+                    <button type="button" class="lab-btn" data-open="${p.id}">Открыть</button>
+                    <button type="button" class="lab-btn" data-del="${p.id}">✕</button>
+                </div>`;
+            row.querySelector(`button[data-open="${p.id}"]`).addEventListener('click', () => openProject(p.id));
+            row.querySelector(`button[data-del="${p.id}"]`).addEventListener('click', () => deleteProject(p.id));
+            box.appendChild(row);
+        });
+    }
+
+    async function saveProject(isUpdate) {
+        const title = ($('lab-proj-title')?.value || '').trim();
+        if (!title) { alert('Введите название исследования.'); return; }
+        const body = {
+            title,
+            description: ($('lab-proj-desc')?.value || '').trim(),
+            region: state.region,
+            state: serializeWorkspaceState(),
+        };
+        const url = isUpdate && state.activeProjectId ? `/api/laboratory/projects/${state.activeProjectId}` : '/api/laboratory/projects';
+        const method = isUpdate && state.activeProjectId ? 'PUT' : 'POST';
+        const res = await fetch(url, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        const d = await res.json();
+        if (!res.ok) { alert(d.detail || 'Ошибка сохранения'); return; }
+        state.activeProjectId = d.project.id;
+        $('lab-proj-update').hidden = false;
+        await refreshProjectsList();
+    }
+
+    async function openProject(id) {
+        const res = await fetch(`/api/laboratory/projects/${id}`, { credentials: 'same-origin' });
+        if (!res.ok) return;
+        const { project } = await res.json();
+        const st = project.state || {};
+        state.activeProjectId = project.id;
+        $('lab-proj-title').value = project.title || '';
+        $('lab-proj-desc').value = project.description || '';
+        $('lab-proj-update').hidden = false;
+        if (st.region && REGION_TITLES[st.region] && st.region !== state.region) await loadRegion(st.region);
+        if (Array.isArray(st.layers)) {
+            st.layers.forEach((sl) => {
+                const target = state.layers.find((l) => l.id === sl.id);
+                if (target) { target.visible = !!sl.visible; target.opacity = Number(sl.opacity || 0.75); }
+            });
+            renderLayerManager();
+            await syncActiveLayers();
+        }
+        if (Array.isArray(st.objects)) { state.objects = st.objects; renderUserObjects(); }
+        if (Array.isArray(st.compareItems)) { state.compareItems = st.compareItems; renderCompareChips(); }
+        if (st.center && st.zoom) state.map.jumpTo({ center: st.center, zoom: st.zoom });
+        await refreshProjectsList();
+    }
+
+    async function deleteProject(id) {
+        await fetch(`/api/laboratory/projects/${id}`, { method: 'DELETE', credentials: 'same-origin' });
+        if (state.activeProjectId === id) { state.activeProjectId = null; $('lab-proj-update').hidden = true; }
+        await refreshProjectsList();
+    }
+
+    // --- Educational Scenarios ---
+    function renderScenarios() {
+        const box = $('lab-scenarios-list');
+        if (!box) return;
+        box.innerHTML = '';
+        SCENARIOS.forEach((sc) => {
+            const card = document.createElement('div');
+            card.className = 'lab-card-sub';
+            card.innerHTML = `
+                <h3>${escapeHtml(sc.title)}</h3>
+                <p><strong>Цель:</strong> ${escapeHtml(sc.goal)}</p>
+                <ol style="margin:4px 0;padding-left:18px;">${sc.steps.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ol>
+                <p class="lab-muted"><strong>Пояснение:</strong> ${escapeHtml(sc.explain)}</p>
+                <button type="button" class="lab-btn lab-btn-primary">▶ Запустить сценарий</button>
+            `;
+            card.querySelector('button').addEventListener('click', () => runScenario(sc.action));
+            box.appendChild(card);
+        });
+    }
+
+    async function runScenario(action) {
+        if (action === 'compare') {
+            state.compareItems = [
+                { val: 'rostov:60601000', label: 'Азовский район (РО)' },
+                { val: 'krasnodar:03726000', label: 'Сочи (КК)' },
+            ];
+            renderCompareChips();
+            switchTab('compare');
+            await runCompare();
+        } else if (action === 'analyze') {
+            if (state.region !== 'krasnodar') await loadRegion('krasnodar');
+            state.layers.forEach((l) => { if (l.id === 'hypsometric' || l.id === 'worldcover') l.visible = true; });
+            renderLayerManager();
+            await syncActiveLayers();
+            addObject({ type: 'Polygon', coordinates: [[[39.8, 44.1], [40.1, 44.1], [40.1, 44.3], [39.8, 44.3], [39.8, 44.1]]] }, 'Учебный участок (предгорья КК)');
+            state.map.jumpTo({ center: [39.95, 44.2], zoom: 10 });
+            await runTerritoryAnalysis();
+        } else if (action === 'buffer') {
+            if (state.region !== 'rostov') await loadRegion('rostov');
+            state.layers.forEach((l) => { if (l.id === 'settlements' || l.id === 'rivers') l.visible = true; });
+            renderLayerManager();
+            await syncActiveLayers();
+            addObject({ type: 'Point', coordinates: [39.7187, 47.2225] }, 'Опорная точка (Ростов-на-Дону)');
+            $('lab-buffer-radius').value = '10000';
+            await runBuffer();
+            await runTerritoryAnalysis();
+        }
+    }
+
+    // --- Export (PNG, PDF, CSV, GeoJSON) ---
+    function exportReport(fmt) {
+        if (fmt === 'csv') {
+            const rows = [];
+            if (state.lastAnalysis) {
+                rows.push('metric,value');
+                rows.push(`area_km2,${state.lastAnalysis.area_km2}`);
+                rows.push(`perimeter_km,${state.lastAnalysis.perimeter_or_length_km}`);
+                rows.push(`settlements_inside,${state.lastAnalysis.settlements_inside_count}`);
+                if (state.lastAnalysis.terrain) {
+                    rows.push(`elev_min_m,${state.lastAnalysis.terrain.elev_min_m ?? ''}`);
+                    rows.push(`elev_mean_m,${state.lastAnalysis.terrain.elev_mean_m ?? ''}`);
+                    rows.push(`elev_max_m,${state.lastAnalysis.terrain.elev_max_m ?? ''}`);
+                }
+            } else if (state.lastCompare) {
+                rows.push('name,region,oktmo,area_km2,elev_mean_m,slope_mean_deg');
+                state.lastCompare.municipalities.forEach((m) => {
+                    rows.push(`"${m.name}",${m.region},${m.oktmo},${m.area_km2 ?? ''},${m.terrain_morphometry?.elev_mean_m ?? ''},${m.terrain_morphometry?.slope_mean_deg ?? ''}`);
+                });
+            }
+            if (!rows.length) { alert('Сначала выполните анализ или сравнение.'); return; }
+            const blob = new Blob(['\ufeff', rows.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+            const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `geoatlas-lab-${state.region}.csv`; a.click();
+            return;
+        }
+        const gl = state.map && state.map.getCanvas();
+        if (!gl) return;
+        try { gl.toDataURL('image/png'); } catch (_) { alert('Экспорт недоступен из-за ограничений CORS.'); return; }
+
+        const out = document.createElement('canvas');
+        out.width = 1684; out.height = 1190;
+        const ctx = out.getContext('2d');
+        ctx.fillStyle = '#FFFFFF'; ctx.fillRect(0, 0, out.width, out.height);
+        ctx.fillStyle = '#0F172A'; ctx.font = 'bold 28px Inter, Arial, sans-serif';
+        ctx.fillText(`GeoAtlas Лаборатория · ${REGION_TITLES[state.region]}`, 36, 44);
+        ctx.font = '18px Inter, Arial, sans-serif'; ctx.fillStyle = '#475569';
+        const pitch = state.map.getPitch();
+        const note = pitch > 10 ? `Перспективная 3D-визуализация (наклон ${Math.round(pitch)}°, без единого масштаба)` : `Ортографический вид (2D, зум ${state.map.getZoom().toFixed(1)})`;
+        ctx.fillText(`${note} · ${new Date().toLocaleDateString('ru-RU')}`, 36, 74);
+        ctx.drawImage(gl, 36, 98, 1612, 960);
+        ctx.strokeStyle = '#94A3B8'; ctx.strokeRect(36, 98, 1612, 960);
+        ctx.fillStyle = '#334155'; ctx.font = '15px Inter, Arial, sans-serif';
+        ctx.fillText('Источники: OpenStreetMap (ODbL 1.0) · Copernicus DEM GLO-30 · ESA WorldCover 2021 · Росстат', 36, 1105);
+        if (state.lastAnalysis) {
+            ctx.fillText(`Анализ: площадь ${state.lastAnalysis.area_km2} км², периметр ${state.lastAnalysis.perimeter_or_length_km} км, НП внутри: ${state.lastAnalysis.settlements_inside_count}`, 36, 1135);
+        }
+
+        if (fmt === 'png') {
+            out.toBlob((blob) => {
+                if (!blob) return;
+                const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `geoatlas-lab-${state.region}.png`; a.click();
+            }, 'image/png');
+        } else {
+            const b64 = out.toDataURL('image/jpeg', 0.92).split(',')[1];
+            const bin = atob(b64);
+            const bytes = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+            const enc = new TextEncoder(), chunks = [], offs = [];
+            let pos = 0;
+            const push = (v) => { const b = typeof v === 'string' ? enc.encode(v) : v; chunks.push(b); pos += b.length; };
+            const obj = (id, b) => { offs[id] = pos; push(`${id} 0 obj\n`); push(b); push('\nendobj\n'); };
+            push('%PDF-1.4\n%\xFF\xFF\xFF\xFF\n');
+            obj(1, '<< /Type /Catalog /Pages 2 0 R >>');
+            obj(2, '<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+            obj(3, '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] /Resources << /XObject << /Im0 4 0 R >> >> /Contents 5 0 R >>');
+            offs[4] = pos;
+            push(`4 0 obj\n<< /Type /XObject /Subtype /Image /Width ${out.width} /Height ${out.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${bytes.length} >>\nstream\n`);
+            push(bytes); push('\nendstream\nendobj\n');
+            const st = 'q 842 0 0 595 0 0 cm /Im0 Do Q';
+            obj(5, `<< /Length ${st.length} >>\nstream\n${st}\nendstream`);
+            const xp = pos;
+            push('xref\n0 6\n0000000000 65535 f \n');
+            for (let i = 1; i <= 5; i++) push(`${String(offs[i]).padStart(10, '0')} 00000 n \n`);
+            push(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xp}\n%%EOF`);
+            const blob = new Blob(chunks, { type: 'application/pdf' });
+            const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `geoatlas-lab-report-${state.region}.pdf`; a.click();
+        }
+    }
+
+    function switchTab(name) {
+        document.querySelectorAll('.lab-tab').forEach((t) => {
+            const on = t.getAttribute('data-tab') === name;
+            t.classList.toggle('active', on);
+            t.setAttribute('aria-selected', on ? 'true' : 'false');
+        });
+        document.querySelectorAll('.lab-tab-pane').forEach((p) => { p.hidden = p.id !== `lab-tab-${name}`; });
+    }
+
+    function bindEvents() {
+        $('lab-toggle-layers')?.addEventListener('click', () => {
+            $('lab-layers-panel').classList.toggle('collapsed');
+            window.setTimeout(() => state.map && state.map.resize(), 120);
+        });
+        $('lab-layers-close')?.addEventListener('click', () => $('lab-layers-panel').classList.add('collapsed'));
+        $('lab-toggle-results')?.addEventListener('click', () => {
+            $('lab-results-panel').classList.toggle('collapsed');
+            window.setTimeout(() => state.map && state.map.resize(), 120);
+        });
+        $('lab-region')?.addEventListener('change', (e) => loadRegion(e.target.value));
+        document.querySelectorAll('.lab-tool-btn').forEach((b) => b.addEventListener('click', () => setDrawTool(b.getAttribute('data-tool'))));
+        $('lab-draw-finish')?.addEventListener('click', finishDraw);
+        $('lab-draw-undo')?.addEventListener('click', () => {
+            if (state.drawTool && state.drawCoords.length) { state.drawCoords.pop(); updateDrawPreview(); }
+            else if (state.history.length) { state.objects = JSON.parse(state.history.pop()); renderUserObjects(); }
+        });
+        $('lab-edit-vertices')?.addEventListener('click', (e) => {
+            state.vertexEdit = !state.vertexEdit;
+            e.currentTarget.classList.toggle('active', state.vertexEdit);
+            renderVertexHandles();
+        });
+        $('lab-obj-save')?.addEventListener('click', () => {
+            const sel = state.objects.find((o) => o.id === state.selectedObjId);
+            if (!sel) return;
+            sel.properties.name = ($('lab-obj-name').value || '').trim() || sel.properties.name;
+            sel.properties.description = ($('lab-obj-desc').value || '').trim();
+            sel.properties.color = $('lab-obj-color').value || '#2563EB';
+            renderUserObjects();
+        });
+        $('lab-obj-delete')?.addEventListener('click', () => {
+            pushHistory();
+            state.objects = state.objects.filter((o) => o.id !== state.selectedObjId);
+            state.selectedObjId = null;
+            renderUserObjects();
+        });
+        $('lab-clear-objects')?.addEventListener('click', () => { pushHistory(); state.objects = []; state.selectedObjId = null; renderUserObjects(); });
+        $('lab-export-geojson')?.addEventListener('click', () => {
+            const blob = new Blob([JSON.stringify({ type: 'FeatureCollection', features: state.objects }, null, 2)], { type: 'application/geo+json;charset=utf-8' });
+            const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `geoatlas-objects-${state.region}.geojson`; a.click();
+        });
+        $('lab-import-geojson')?.addEventListener('change', async (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+            if (file.size > 512 * 1024) { alert('Файл GeoJSON превышает 512 КБ.'); return; }
+            try {
+                const parsed = JSON.parse(await file.text());
+                const feats = parsed.type === 'FeatureCollection' ? parsed.features : (parsed.type === 'Feature' ? [parsed] : []);
+                if (!Array.isArray(feats) || feats.length > 200) { alert('Некорректный GeoJSON или > 200 объектов.'); return; }
+                pushHistory();
+                feats.forEach((f) => {
+                    if (!f || !f.geometry || !['Point', 'LineString', 'Polygon', 'MultiPolygon'].includes(f.geometry.type)) return;
+                    const name = String(f.properties?.name || 'Импортированный объект').replace(/<[^>]+>/g, '').slice(0, 120);
+                    const desc = String(f.properties?.description || '').replace(/<[^>]+>/g, '').slice(0, 400);
+                    addObject(f.geometry, name, '#10B981', desc);
+                });
+            } catch (_) { alert('Ошибка чтения JSON.'); }
+            e.target.value = '';
+        });
+
+        $('lab-btn-buffer')?.addEventListener('click', runBuffer);
+        $('lab-run-buffer')?.addEventListener('click', runBuffer);
+        $('lab-btn-analyze')?.addEventListener('click', runTerritoryAnalysis);
+        $('lab-run-analyze')?.addEventListener('click', runTerritoryAnalysis);
+        $('lab-btn-2d3d')?.addEventListener('click', () => {
+            state.mode = state.mode === '3d' ? '2d' : '3d';
+            state.map?.easeTo({ pitch: state.mode === '3d' ? 45 : 0, duration: 300 });
+        });
+        $('lab-btn-fullscreen')?.addEventListener('click', () => {
+            if (document.fullscreenElement) document.exitFullscreen();
+            else $('lab-shell')?.requestFullscreen();
+        });
+        $('lab-cmp-add')?.addEventListener('click', () => {
+            const sel = $('lab-cmp-select');
+            if (!sel || !sel.value || state.compareItems.length >= 5) return;
+            if (state.compareItems.some((x) => x.val === sel.value)) return;
+            state.compareItems.push({ val: sel.value, label: sel.options[sel.selectedIndex].textContent });
+            renderCompareChips();
+        });
+        $('lab-cmp-run')?.addEventListener('click', runCompare);
+        $('lab-proj-save')?.addEventListener('click', () => saveProject(false));
+        $('lab-proj-update')?.addEventListener('click', () => saveProject(true));
+        $('lab-report-png')?.addEventListener('click', () => exportReport('png'));
+        $('lab-report-pdf')?.addEventListener('click', () => exportReport('pdf'));
+        $('lab-report-csv')?.addEventListener('click', () => exportReport('csv'));
+        document.querySelectorAll('.lab-tab').forEach((t) => t.addEventListener('click', () => switchTab(t.getAttribute('data-tab'))));
+        window.addEventListener('geoatlas:theme-change', (e) => {
+            const theme = e?.detail?.theme || currentTheme();
+            state.map?.getSource('basemap')?.setTiles?.([theme === 'dark' ? BASEMAP_DARK : BASEMAP_LIGHT]);
+        });
+        window.addEventListener('pagehide', () => { destroyCharts(); try { state.map?.remove(); } catch (_) {} }, { once: true });
+    }
+
+    function init() {
+        if (window.innerWidth <= 960) {
+            $('lab-layers-panel')?.classList.add('collapsed');
+            $('lab-results-panel')?.classList.add('collapsed');
+        }
+        renderLayerManager();
+        renderUserObjects();
+        renderScenarios();
+        bindEvents();
+        initMap();
+        initProjects();
+    }
+
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init, { once: true });
+    else init();
+})();

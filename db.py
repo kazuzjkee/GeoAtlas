@@ -268,6 +268,18 @@ def init_db():
                     created_at REAL NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS idx_app_errors_time ON app_error_events(created_at);
+
+                CREATE TABLE IF NOT EXISTS lab_projects (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL,
+                    title TEXT NOT NULL,
+                    description TEXT NOT NULL DEFAULT '',
+                    region TEXT NOT NULL DEFAULT 'rostov',
+                    state_json TEXT NOT NULL,
+                    created_at REAL NOT NULL,
+                    updated_at REAL NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS idx_lab_projects_user ON lab_projects(user_id, updated_at DESC);
             """)
             conn.commit()
             for table, column, declaration in (
@@ -2993,3 +3005,77 @@ def get_student_practice_summary(user_id: int) -> Dict[str, Any]:
         "by_type": by_type,
         "recent_attempts": recent,
     }
+
+
+MAX_LAB_PROJECTS_PER_USER = 25
+MAX_LAB_STATE_BYTES = 512 * 1024
+
+
+def list_lab_projects(user_id: int) -> List[Dict[str, Any]]:
+    with _conn() as conn:
+        rows = conn.execute(
+            "SELECT id, title, description, region, created_at, updated_at FROM lab_projects WHERE user_id = ? ORDER BY updated_at DESC",
+            (int(user_id),),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_lab_project(user_id: int, project_id: int) -> Optional[Dict[str, Any]]:
+    with _conn() as conn:
+        row = conn.execute(
+            "SELECT id, user_id, title, description, region, state_json, created_at, updated_at FROM lab_projects WHERE id = ? AND user_id = ?",
+            (int(project_id), int(user_id)),
+        ).fetchone()
+    if not row:
+        return None
+    d = dict(row)
+    d["state"] = json.loads(d.pop("state_json"))
+    return d
+
+
+def create_lab_project(user_id: int, title: str, description: str, region: str, state: Dict[str, Any]) -> Dict[str, Any]:
+    state_json = json.dumps(state, ensure_ascii=False)
+    if len(state_json.encode("utf-8")) > MAX_LAB_STATE_BYTES:
+        raise ValueError("Размер состояния проекта превышает 512 КБ")
+    now = time.time()
+    with _conn() as conn:
+        cnt = conn.execute("SELECT COUNT(*) FROM lab_projects WHERE user_id = ?", (int(user_id),)).fetchone()[0]
+        if int(cnt) >= MAX_LAB_PROJECTS_PER_USER:
+            raise ValueError(f"Достигнут лимит сохранённых исследований ({MAX_LAB_PROJECTS_PER_USER})")
+        cur = conn.execute(
+            "INSERT INTO lab_projects (user_id, title, description, region, state_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (int(user_id), title, description, region, state_json, now, now),
+        )
+        conn.commit()
+        pid = int(cur.lastrowid)
+    return {"id": pid, "title": title, "description": description, "region": region, "created_at": now, "updated_at": now}
+
+
+def update_lab_project(user_id: int, project_id: int, title: str, description: str, region: str, state: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    now = time.time()
+    with _conn() as conn:
+        existing = conn.execute("SELECT id FROM lab_projects WHERE id = ? AND user_id = ?", (int(project_id), int(user_id))).fetchone()
+        if not existing:
+            return None
+        if state is not None:
+            state_json = json.dumps(state, ensure_ascii=False)
+            if len(state_json.encode("utf-8")) > MAX_LAB_STATE_BYTES:
+                raise ValueError("Размер состояния проекта превышает 512 КБ")
+            conn.execute(
+                "UPDATE lab_projects SET title = ?, description = ?, region = ?, state_json = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+                (title, description, region, state_json, now, int(project_id), int(user_id)),
+            )
+        else:
+            conn.execute(
+                "UPDATE lab_projects SET title = ?, description = ?, region = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+                (title, description, region, now, int(project_id), int(user_id)),
+            )
+        conn.commit()
+    return {"id": int(project_id), "title": title, "description": description, "region": region, "updated_at": now}
+
+
+def delete_lab_project(user_id: int, project_id: int) -> bool:
+    with _conn() as conn:
+        cur = conn.execute("DELETE FROM lab_projects WHERE id = ? AND user_id = ?", (int(project_id), int(user_id)))
+        conn.commit()
+        return cur.rowcount > 0
