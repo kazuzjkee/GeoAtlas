@@ -1708,18 +1708,24 @@ let allResults = [];
 
             const a = d.activity || {};
             _renderMiniCardGrid('ov-activity-grid', [
-                { label: 'ВХОДОВ / УНИК. СЕГОДНЯ', value: `${a.logins_today ?? 0} / ${a.unique_users_today ?? 0}`, sub: 'Успешные входы (МСК)', color: '#2563EB' },
+                { label: 'ПОСЕЩАЕМОСТЬ (СЕГОДНЯ)', value: `${a.logins_today ?? 0} / ${a.unique_users_today ?? 0}`, sub: 'Успешные входы / уник. пользователи (МСК)', color: '#2563EB' },
                 { label: 'ОТКРЫТИЙ КАРТ / ПАСПОРТОВ', value: `${a.map_opens ?? 0} / ${a.passport_opens ?? 0}`, sub: 'Реальные события телеметрии', color: '#0284C7' },
-                { label: 'ТЕСТОВ / ПРАКТИКУМ', value: `${a.completed_tests ?? 0} / ${a.practicum_attempts ?? 0}`, sub: 'Завершённые проверки', color: '#059669' },
-                { label: 'ЗАВЕРШЕНО ДУЭЛЕЙ', value: a.duels_finished ?? 0, sub: `Всего комнат: ${a.duels_created ?? 0}`, color: '#D97706' },
+                { label: 'ЛАБОРАТОРИЯ (ПРОЕКТЫ)', value: a.lab_projects_count ?? 0, sub: `За 7 дн.: ${a.lab_projects_7d ?? 0} • Авторов: ${a.lab_users_count ?? 0}`, color: '#0EA5E9' },
+                { label: 'ТЕСТЫ / ПРАКТИКУМ / ДУЭЛИ', value: `${a.completed_tests ?? 0} / ${a.practicum_attempts ?? 0} / ${a.duels_finished ?? 0}`, sub: `Комнат дуэлей: ${a.duels_created ?? 0}`, color: '#059669' },
             ]);
 
             const s = d.system || {};
+            const terrainMap = s.terrain_layers || {};
+            const terrainCount = Object.values(terrainMap).filter(Boolean).length;
+            const terrainTotal = Object.keys(terrainMap).length;
+            const backupSub = s.backup_status === 'verified_copy'
+                ? `Последняя: ${s.latest_backup_at || '—'} (${s.backup_integrity_status || 'ok'})`
+                : 'Копии не подтверждены';
             _renderMiniCardGrid('ov-system-grid', [
-                { label: 'ПРИЛОЖЕНИЕ', value: s.app_status === 'ok' ? 'Доступно' : 'Деградация', sub: `Проверка: ${s.checked_at_msk || '—'}`, color: s.app_status === 'ok' ? '#059669' : '#DC2626' },
-                { label: 'БАЗА SQLITE', value: s.sqlite_ok ? 'Доступна' : 'Ошибка', sub: `Проверка: ${s.checked_at_msk || '—'}`, color: s.sqlite_ok ? '#059669' : '#DC2626' },
-                { label: 'ГЕОДАННЫЕ И WORLDCOVER', value: s.geodata_available && s.worldcover_mbtiles_ok ? 'OK' : 'Внимание', sub: `Проверка: ${s.last_quality_check || 'не запускалась'}`, color: s.geodata_available ? '#059669' : '#D97706' },
-                { label: 'ОШИБКИ ЗА 24Ч / 5XX', value: `${s.errors_24h ?? 0} / ${s.http_5xx ?? 0}`, sub: s.backups_configured ? 'Бэкапы настроены' : 'Бэкапы не настроены', color: (s.errors_24h || 0) > 0 ? '#DC2626' : '#64748B' },
+                { label: 'ПРИЛОЖЕНИЕ И ВЕРСИЯ', value: `${s.app_status === 'ok' ? 'OK' : 'Деградация'} (${s.app_version || '2.3.1'})`, sub: `SQLite: ${s.sqlite_ok ? 'OK' : 'Ошибка'} • Проверка: ${s.checked_at_msk || '—'}`, color: s.app_status === 'ok' && s.sqlite_ok ? '#059669' : '#DC2626' },
+                { label: 'ГЕОДАННЫЕ И РЕЛЬЕФ', value: s.geodata_available ? 'Доступны' : 'Внимание', sub: `WorldCover: ${s.worldcover_available ? 'OK' : 'нет'} • Слоёв рельефа: ${terrainCount}/${terrainTotal || 0}`, color: s.geodata_available ? '#059669' : '#D97706' },
+                { label: 'ПРОИЗВОДИТЕЛЬНОСТЬ И ОШИБКИ', value: `${s.avg_api_response_ms ?? 0} мс`, sub: `24ч ошибки: ${s.errors_24h ?? 0} • 4xx/5xx: ${s.http_4xx ?? 0}/${s.http_5xx ?? 0}`, color: (s.http_5xx || 0) > 0 || (s.errors_24h || 0) > 0 ? '#DC2626' : '#2563EB' },
+                { label: 'РЕЗЕРВНЫЕ КОПИИ', value: s.backup_status === 'verified_copy' ? 'Проверены' : 'Не подтверждены', sub: backupSub, color: s.backup_status === 'verified_copy' ? '#059669' : '#D97706' },
             ]);
 
             const evBox = document.getElementById('ov-recent-events');
@@ -2298,12 +2304,15 @@ let allResults = [];
                 ? `Контейнер RAM: ${h.container_mem_available_mb ?? '—'} / ${h.container_mem_total_mb} МБ`
                 : 'Метрики хоста недоступны в текущей конфигурации';
 
+            const tl = h.terrain_layers || {};
+            const tlCount = Object.values(tl).filter(Boolean).length;
+            const tlTotal = Object.keys(tl).length;
             _renderMiniCardGrid('mon-kpi-grid', [
-                { label: 'ПРИЛОЖЕНИЕ', value: h.app_status === 'ok' ? 'Доступно (OK)' : 'Деградация', sub: `Релиз: ${h.app_version || 'неизвестен'} • Commit: ${h.git_commit || 'неизвестен'} • Сборка: ${h.image_build_date || 'неизвестна'} • Запуск: ${h.app_started_at_msk || 'неизвестен'} МСК • Uptime: ${h.uptime_seconds ?? 0} с • ${memSub}`, color: h.app_status === 'ok' ? '#059669' : '#DC2626' },
-                { label: 'СРЕДНЕЕ ВРЕМЯ API', value: `${h.avg_api_response_ms ?? 0} мс`, sub: `API-запросов: ${h.api_requests_count ?? 0}`, color: '#2563EB' },
+                { label: 'ПРИЛОЖЕНИЕ', value: h.app_status === 'ok' ? 'Доступно (OK)' : 'Деградация', sub: `Релиз: ${h.app_version || '2.3.1'} • Commit: ${h.git_commit || 'неизвестен'} • Сборка: ${h.image_build_date || 'неизвестна'} • Запуск: ${h.app_started_at_msk || 'неизвестен'} МСК • Uptime: ${h.uptime_seconds ?? 0} с • ${memSub}`, color: h.app_status === 'ok' ? '#059669' : '#DC2626' },
+                { label: 'СРЕДНЕЕ ВРЕМЯ API', value: `${h.avg_api_response_ms ?? 0} мс`, sub: `API-запросов: ${h.api_requests_count ?? 0} • Проектов лаборатории: ${h.lab_projects_count ?? 0}`, color: '#2563EB' },
                 { label: 'HTTP 4XX / 5XX', value: `${h.http_4xx ?? 0} / ${h.http_5xx ?? 0}`, sub: `Ошибок 24ч в БД: ${errs.total_errors ?? 0}`, color: (h.http_5xx || 0) > 0 ? '#DC2626' : '#D97706' },
                 { label: 'БАЗА SQLITE', value: h.sqlite_ok ? `${sizeMb} МБ` : 'Ошибка', sub: `WAL: ${walKb} КБ • Таблиц: ${h.sqlite_tables_count ?? 0} • Индексов: ${h.sqlite_indexes_count ?? 0} • Целостность: ${h.sqlite_integrity || '—'}`, color: h.sqlite_ok ? '#059669' : '#DC2626' },
-                { label: 'ГЕОДАННЫЕ И WORLDCOVER', value: h.geodata_available ? 'Доступны' : 'Ошибка', sub: `MBTiles: ${geo.worldcover_mbtiles_ok ? `${geo.worldcover_mbtiles_size_mb} МБ` : 'нет'} • Качество: ${geo.quality_status || 'unknown'}`, color: h.geodata_available ? '#059669' : '#DC2626' },
+                { label: 'ГЕОДАННЫЕ И РЕЛЬЕФ', value: h.geodata_available ? 'Доступны' : 'Ошибка', sub: `WorldCover: ${h.worldcover_available ? `${geo.worldcover_mbtiles_size_mb} МБ` : 'нет'} • Слоёв рельефа: ${tlCount}/${tlTotal || 0} • Качество: ${geo.quality_status || 'unknown'}`, color: h.geodata_available ? '#059669' : '#DC2626' },
                 { label: 'РЕЗЕРВНЫЕ КОПИИ', value: h.backup_status === 'verified_copy' ? 'Копия проверена' : 'Не подтверждены', sub: `Последняя: ${escapeHtml(h.latest_backup_at || 'нет')} • Целостность: ${escapeHtml(h.backup_integrity_status || 'не проверена')} • Восстановление: ${escapeHtml(h.last_restore_verified_at || 'не проверено')} • Расписание: ${h.backups_configured ? 'подтверждено' : 'не подтверждено'}`, color: h.backup_status === 'verified_copy' ? '#059669' : '#D97706' },
             ]);
 

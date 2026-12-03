@@ -14,11 +14,16 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import shapely
 from PIL import Image, ImageDraw
 from pyproj import Transformer
 from shapely.geometry import Point, mapping, shape
-from shapely.ops import transform as shp_transform
 from shapely.validation import make_valid
+
+
+def shp_transform(func, geom):
+    """Vectorized Shapely 2.x coordinate transform without deprecated shapely.ops.transform."""
+    return shapely.transform(geom, lambda coords: np.column_stack(func(coords[:, 0], coords[:, 1])))
 
 import terrain
 import terrain_contours
@@ -169,12 +174,14 @@ def build_buffer(geom_dict: dict[str, Any], radius_m: float) -> dict[str, Any]:
         }
 
 
-def _rasterize_polygon_mask(poly_merc, z: int, x: int, y: int) -> np.ndarray:
+def _rasterize_polygon_coverage(poly_merc, z: int, x: int, y: int, scale: int = 4) -> np.ndarray:
+    """Rasterize polygon into a 256x256 tile with fractional subpixel coverage in [0.0, 1.0]."""
     span = 2 * HALF / (1 << z)
     west = -HALF + x * span
     north = HALF - y * span
-    px = span / 256.0
-    img = Image.new("L", (256, 256), 0)
+    px = span / (256.0 * scale)
+    size = 256 * scale
+    img = Image.new("L", (size, size), 0)
     draw = ImageDraw.Draw(img)
 
     def draw_poly(p):
@@ -191,7 +198,8 @@ def _rasterize_polygon_mask(poly_merc, z: int, x: int, y: int) -> np.ndarray:
     elif poly_merc.geom_type == "MultiPolygon":
         for sub in poly_merc.geoms:
             draw_poly(sub)
-    return np.asarray(img, dtype=bool)
+    arr = np.asarray(img, dtype=np.float32)
+    return arr.reshape(256, scale, 256, scale).mean(axis=(1, 3))
 
 
 def _zonal_dem_and_slope(region: str, poly_wgs, area_km2: float) -> dict[str, Any] | None:
@@ -219,15 +227,15 @@ def _zonal_dem_and_slope(region: str, poly_wgs, area_km2: float) -> dict[str, An
     gw = (tx1 - tx0 + 1) * 256
     gh = (ty1 - ty0 + 1) * 256
     elev_grid = np.full((gh, gw), np.nan, dtype=np.float32)
-    mask_grid = np.zeros((gh, gw), dtype=bool)
+    cov_grid = np.zeros((gh, gw), dtype=np.float32)
 
     for ty in range(ty0, ty1 + 1):
         for tx in range(tx0, tx1 + 1):
             r0, c0 = (ty - ty0) * 256, (tx - tx0) * 256
-            mask_tile = _rasterize_polygon_mask(poly_merc, zoom, tx, ty)
-            if not np.any(mask_tile):
+            cov_tile = _rasterize_polygon_coverage(poly_merc, zoom, tx, ty)
+            if not np.any(cov_tile > 0.0):
                 continue
-            mask_grid[r0:r0 + 256, c0:c0 + 256] = mask_tile
+            cov_grid[r0:r0 + 256, c0:c0 + 256] = cov_tile
             png = terrain.tile(region, zoom, tx, ty)
             if not png:
                 continue
@@ -236,13 +244,14 @@ def _zonal_dem_and_slope(region: str, poly_wgs, area_km2: float) -> dict[str, An
             elev = np.where(valid_px, arr[:, :, 0] * 256.0 + arr[:, :, 1] + arr[:, :, 2] / 256.0 - 32768.0, np.nan)
             elev_grid[r0:r0 + 256, c0:c0 + 256] = elev
 
-    # Row-wise cos^2(lat) area weight to correct Web Mercator area distortion
+    # Row-wise cos^2(lat) area weight * subpixel fractional coverage for Web Mercator (EPSG:3857)
     north_m = HALF - ty0 * span
     px_m_step = span / 256.0
     row_y_m = north_m - (np.arange(gh, dtype=np.float64) + 0.5) * px_m_step
     row_lat_rad = 2.0 * np.arctan(np.exp(row_y_m / 6378137.0)) - (np.pi / 2.0)
-    row_weights = np.broadcast_to((np.cos(row_lat_rad) ** 2)[:, None], (gh, gw))
+    row_weights = np.broadcast_to((np.cos(row_lat_rad) ** 2)[:, None], (gh, gw)) * cov_grid
 
+    mask_grid = cov_grid > 0.0
     total_px = int(np.sum(mask_grid))
     if total_px == 0:
         return None
@@ -344,17 +353,22 @@ def _zonal_worldcover(poly_wgs, wc_path: Path, area_km2: float) -> dict[str, Any
         ty0 = max(0, int((HALF - maxy) // span))
         ty1 = min((1 << zoom) - 1, int((HALF - miny) // span))
 
-    counts: dict[int, int] = {}
-    total_px = 0
-    valid_px = 0
+    counts: dict[int, float] = {}
+    total_w = 0.0
+    valid_w = 0.0
     with closing(sqlite3.connect(f"{wc_path.resolve().as_uri()}?mode=ro", uri=True)) as db:
         for ty in range(ty0, ty1 + 1):
             for tx in range(tx0, tx1 + 1):
-                mask_tile = _rasterize_polygon_mask(poly_merc, zoom, tx, ty)
-                tcnt = int(np.sum(mask_tile))
-                if tcnt == 0:
+                cov_tile = _rasterize_polygon_coverage(poly_merc, zoom, tx, ty)
+                mask_tile = cov_tile > 0.0
+                if not np.any(mask_tile):
                     continue
-                total_px += tcnt
+                north_m = HALF - ty * span
+                px_m_step = span / 256.0
+                row_y_m = north_m - (np.arange(256, dtype=np.float64) + 0.5) * px_m_step
+                row_lat_rad = 2.0 * np.arctan(np.exp(row_y_m / 6378137.0)) - (np.pi / 2.0)
+                tile_weights = np.broadcast_to((np.cos(row_lat_rad) ** 2)[:, None], (256, 256)) * cov_tile
+                total_w += float(np.sum(tile_weights[mask_tile]))
                 row = db.execute(
                     "SELECT tile_data FROM tiles WHERE year='2021' AND zoom_level=? AND tile_column=? AND tile_row=?",
                     (zoom, tx, ty),
@@ -363,35 +377,38 @@ def _zonal_worldcover(poly_wgs, wc_path: Path, area_km2: float) -> dict[str, Any
                     continue
                 rgba = np.asarray(Image.open(io.BytesIO(row[0])).convert("RGBA"))
                 sel = rgba[mask_tile]
-                sel = sel[sel[:, 3] > 0]
+                sel_w = tile_weights[mask_tile]
+                alpha_ok = sel[:, 3] > 0
+                sel = sel[alpha_ok]
+                sel_w = sel_w[alpha_ok]
                 if sel.size == 0:
                     continue
                 rgb_packed = (sel[:, 0].astype(np.int32) << 16) | (sel[:, 1].astype(np.int32) << 8) | sel[:, 2].astype(np.int32)
-                uniq, cnts = np.unique(rgb_packed, return_counts=True)
-                for packed, c in zip(uniq.tolist(), cnts.tolist()):
+                for packed in np.unique(rgb_packed).tolist():
                     rgb = ((packed >> 16) & 255, (packed >> 8) & 255, packed & 255)
                     code = _WC_RGB_TO_CODE.get(rgb)
                     if code is not None:
-                        counts[code] = counts.get(code, 0) + c
-                        valid_px += c
+                        w_sum = float(np.sum(sel_w[rgb_packed == packed]))
+                        counts[code] = counts.get(code, 0.0) + w_sum
+                        valid_w += w_sum
 
-    if total_px == 0:
+    if total_w <= 0.0:
         return None
     classes = []
-    for code, cnt in sorted(counts.items(), key=lambda x: -x[1]):
-        share = round(100.0 * cnt / valid_px, 2) if valid_px else 0.0
+    for code, w_cnt in sorted(counts.items(), key=lambda x: -x[1]):
+        share = round(100.0 * w_cnt / valid_w, 2) if valid_w > 0 else 0.0
         classes.append({
             "code": code,
             "name": _WC_NAMES.get(code, str(code)),
             "share_pct": share,
-            "area_km2": round(area_km2 * (cnt / total_px), 3),
+            "area_km2": round(area_km2 * (w_cnt / total_w), 3),
         })
     return {
         "available": True,
         "year": 2021,
         "sample_zoom": zoom,
         "source_resolution": "10 м (веб-тайлы z" + str(zoom) + ", nearest-neighbor)",
-        "coverage_pct": round(100.0 * valid_px / total_px, 1),
+        "coverage_pct": round(100.0 * valid_w / total_w, 1),
         "classes": classes,
     }
 

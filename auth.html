@@ -5,33 +5,34 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>GeoAtlas — Вход и регистрация</title>
     <script src="/public/theme.js"></script>
+    <link rel="stylesheet" href="/public/design-system.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@600;700&display=swap" rel="stylesheet">
     <style>
         :root {
-            --bg: #F8FAFC;
-            --surface: #FFFFFF;
-            --surface-subtle: #F1F5F9;
-            --border: #E2E8F0;
-            --border-strong: #CBD5E1;
-            --text-main: #0F172A;
-            --text-muted: #475569;
-            --text-light: #64748B;
-            --primary: #2563EB;
-            --primary-hover: #1D4ED8;
-            --danger: #DC2626;
-            --success: #059669;
+            --bg: var(--ga-bg, #F8FAFC);
+            --surface: var(--ga-surface, #FFFFFF);
+            --surface-subtle: var(--ga-bg-sunken, #F1F5F9);
+            --border: var(--ga-border, #E2E8F0);
+            --border-strong: var(--ga-border-strong, #CBD5E1);
+            --text-main: var(--ga-text-main, #0F172A);
+            --text-muted: var(--ga-text-muted, #475569);
+            --text-light: var(--ga-text-light, #64748B);
+            --primary: var(--ga-primary, #2563EB);
+            --primary-hover: var(--ga-primary-hover, #1D4ED8);
+            --danger: var(--ga-danger, #DC2626);
+            --success: var(--ga-success, #059669);
         }
         [data-theme="dark"] {
-            --bg: #0B1120;
-            --surface: #111C33;
-            --surface-subtle: #0F172A;
-            --border: #1E293B;
-            --border-strong: #334155;
-            --text-main: #F8FAFC;
-            --text-muted: #CBD5E1;
-            --text-light: #94A3B8;
+            --bg: var(--ga-bg, #0B1120);
+            --surface: var(--ga-surface, #111C33);
+            --surface-subtle: var(--ga-bg-sunken, #0F172A);
+            --border: var(--ga-border, #1E293B);
+            --border-strong: var(--ga-border-strong, #334155);
+            --text-main: var(--ga-text-main, #F8FAFC);
+            --text-muted: var(--ga-text-muted, #CBD5E1);
+            --text-light: var(--ga-text-light, #94A3B8);
         }
         * { box-sizing: border-box; }
         body {

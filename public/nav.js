@@ -23,10 +23,13 @@
                     ${link('/', 'home', '🏠 Главная')}${link('/#regions-section', 'maps', '🗺️ Карты')}
                     ${link('/dictionary', 'dictionary', '📖 Словарь')}${link('/analytics', 'analytics', '📊 Аналитика')}
                     ${link('/maps3d', 'maps3d', '🧊 3D-карты')}${link('/laboratory', 'laboratory', '🔬 Лаборатория')}
-                    <div class="nav-more-wrap"><button type="button" id="ga-more-btn" class="nav-flat-link${active === 'practicum' ? ' active' : ''}" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Ещё ▾</button>
+                    <div class="nav-more-wrap"><button type="button" id="ga-more-btn" class="nav-flat-link${active === 'practicum' || active === 'methodology' ? ' active' : ''}" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Ещё ▾</button>
                         <div id="ga-more-menu" class="nav-more-menu" role="menu">
+                            <div class="nav-more-group-title">Обучение и методика</div>
                             ${link('/practicum', 'practicum', '🎯 Практикум на карте', 'nav-more-item')}
                             ${link('/methodology', 'methodology', '📚 Источники и методология', 'nav-more-item')}
+                            <div class="nav-more-divider" role="separator"></div>
+                            <div class="nav-more-group-title">Разделы главной</div>
                             <a href="/#hero-section" class="nav-more-item" role="menuitem">🏢 О комплексе</a>
                             <a href="/#sandbox-section" class="nav-more-item" role="menuitem">🎮 Песочница</a>
                             <a href="/#features-bento" class="nav-more-item" role="menuitem">⚡ Возможности</a>
@@ -41,10 +44,11 @@
                 </div>
             </div>
             <div id="ga-mobile-drawer" class="nav-mobile-drawer" aria-label="Мобильное меню">
-                <div class="nav-drawer-section-title">Основные разделы</div><div class="nav-drawer-grid">
+                <div class="nav-drawer-section-title">ГИС и карты</div><div class="nav-drawer-grid">
                     ${link('/', 'home', '🏠 Главная', 'nav-drawer-link')}${link('/#regions-section', 'maps', '🗺️ Карты', 'nav-drawer-link')}
-                    ${link('/dictionary', 'dictionary', '📖 Словарь', 'nav-drawer-link')}${link('/analytics', 'analytics', '📊 Аналитика', 'nav-drawer-link')}
-                    ${link('/maps3d', 'maps3d', '🧊 3D-карты', 'nav-drawer-link')}${link('/laboratory', 'laboratory', '🔬 Лаборатория', 'nav-drawer-link')}${link('/practicum', 'practicum', '🎯 Практикум', 'nav-drawer-link')}${link('/methodology', 'methodology', '📚 Методология', 'nav-drawer-link')}
+                    ${link('/analytics', 'analytics', '📊 Аналитика', 'nav-drawer-link')}${link('/maps3d', 'maps3d', '🧊 3D-карты', 'nav-drawer-link')}${link('/laboratory', 'laboratory', '🔬 Лаборатория', 'nav-drawer-link')}
+                </div><div class="nav-drawer-section-title">Обучение и справочник</div><div class="nav-drawer-grid">
+                    ${link('/dictionary', 'dictionary', '📖 Словарь', 'nav-drawer-link')}${link('/practicum', 'practicum', '🎯 Практикум', 'nav-drawer-link')}${link('/methodology', 'methodology', '📚 Методология', 'nav-drawer-link')}
                 </div><div class="nav-drawer-section-title">Кабинет</div><div class="nav-drawer-grid">
                     <a href="/admin" class="nav-drawer-link ga-role-admin" hidden>👨‍🏫 Кабинет преподавателя</a>
                     <button type="button" class="nav-drawer-link ga-account-link">🎓 Вход</button>

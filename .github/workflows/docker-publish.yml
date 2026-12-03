@@ -18,18 +18,18 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           persist-credentials: false
 
       - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: '3.11'
 
       - name: Cache verified terrain MBTiles
         id: terrain_cache
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: geodata/terrain
           key: terrain-${{ hashFiles('scripts/terrain_manifest.json', 'scripts/topo_manifest.json') }}

@@ -9,8 +9,8 @@ jobs:
   freshness:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.11"
           cache: pip
@@ -20,7 +20,7 @@ jobs:
         run: python scripts/check_geodata_quality.py --check-remote --json-out quality_report.json
       - name: Upload quality report artifact
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: geodata-quality-report
           path: quality_report.json

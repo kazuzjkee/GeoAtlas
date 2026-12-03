@@ -288,26 +288,53 @@ def init_db():
                 );
             """)
             conn.commit()
-            for table, column, declaration in (
-                ("results", "is_adaptive", "INTEGER DEFAULT 0"),
-                ("results", "user_id", "INTEGER DEFAULT NULL"),
-                ("results", "verification_status", "TEXT NOT NULL DEFAULT 'legacy_unverified'"),
-                ("results", "region", "TEXT DEFAULT NULL"),
-                ("results", "mode", "TEXT DEFAULT NULL"),
-                ("telemetry_events", "actor_hash", "TEXT NOT NULL DEFAULT ''"),
-            ):
-                existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
-                if column not in existing:
-                    conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_telemetry_actor ON telemetry_events(actor_hash, event_type, created_at)")
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_results_user_id ON results(user_id)")
-            conn.execute(
-                "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (1, '2.3.1_core_and_lab_projects', ?)",
-                (time.time(),),
-            )
+            _run_schema_migrations(conn)
             conn.commit()
         finally:
             conn.close()
+
+
+def _migrate_v1_core_columns_and_indexes(conn: sqlite3.Connection) -> None:
+    for table, column, declaration in (
+        ("results", "is_adaptive", "INTEGER DEFAULT 0"),
+        ("results", "user_id", "INTEGER DEFAULT NULL"),
+        ("results", "verification_status", "TEXT NOT NULL DEFAULT 'legacy_unverified'"),
+        ("results", "region", "TEXT DEFAULT NULL"),
+        ("results", "mode", "TEXT DEFAULT NULL"),
+        ("telemetry_events", "actor_hash", "TEXT NOT NULL DEFAULT ''"),
+    ):
+        existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_telemetry_actor ON telemetry_events(actor_hash, event_type, created_at)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_results_user_id ON results(user_id)")
+
+
+def _migrate_v2_lab_and_error_indexes(conn: sqlite3.Connection) -> None:
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_lab_projects_user ON lab_projects(user_id, updated_at DESC)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_app_errors_time ON app_error_events(created_at)")
+
+
+SCHEMA_MIGRATIONS = (
+    (1, "2.3.1_core_and_lab_projects", _migrate_v1_core_columns_and_indexes),
+    (2, "2.3.1_lab_and_error_indexes", _migrate_v2_lab_and_error_indexes),
+)
+
+
+def _run_schema_migrations(conn: sqlite3.Connection) -> None:
+    applied = {
+        int(row["version"])
+        for row in conn.execute("SELECT version FROM schema_migrations").fetchall()
+    }
+    for version, name, fn in SCHEMA_MIGRATIONS:
+        if version in applied:
+            continue
+        fn(conn)
+        conn.execute(
+            "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+            (version, name, time.time()),
+        )
+        applied.add(version)
 
 # Results
 

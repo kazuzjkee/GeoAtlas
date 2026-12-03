@@ -1220,15 +1220,6 @@ def maps3d_page():
     return HTMLResponse("<h1>3D-карты муниципальной статистики GeoAtlas</h1>", status_code=200)
 
 
-@app.get("/laboratory", response_class=HTMLResponse, response_model=None)
-def laboratory_page():
-    html_path = os.path.join(BASE_DIR, "laboratory.html")
-    if os.path.exists(html_path):
-        with open(html_path, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read(), headers={"Cache-Control": "no-cache, must-revalidate"})
-    return HTMLResponse("<h1>Пространственная лаборатория GeoAtlas</h1>", status_code=200)
-
-
 from routers.methodology import api_methodology as _api_methodology, methodology_page as _methodology_page
 app.add_api_route("/methodology", _methodology_page, methods=["GET"], response_class=HTMLResponse, response_model=None)
 app.add_api_route("/api/methodology", _api_methodology, methods=["GET"])
@@ -1541,127 +1532,14 @@ def api_terrain_spot_heights(region: str) -> Dict[str, Any]:
     }
 
 
-class LabBufferRequest(BaseModel):
-    geometry: Dict[str, Any]
-    radius_m: float
-
-
-class LabAnalyzeRequest(BaseModel):
-    region: str
-    geometry: Dict[str, Any]
-
-
-class LabProjectRequest(BaseModel):
-    title: str
-    description: str = ""
-    region: str = "rostov"
-    state: Optional[Dict[str, Any]] = None
-
-
-@app.get("/api/laboratory/settlements")
-def api_lab_settlements(region: str) -> Dict[str, Any]:
-    if region not in terrain.REGIONS:
-        raise HTTPException(status_code=400, detail="Поддерживаются регионы: rostov, krasnodar")
-    import lab_engine
-    items = lab_engine.load_settlements(region)
-    return {"region": region, "count": len(items), "settlements": items, "source": "OpenStreetMap (ODbL 1.0)"}
-
-
-@app.post("/api/laboratory/spatial/buffer")
-def api_lab_buffer(req: LabBufferRequest) -> Dict[str, Any]:
-    import lab_engine
-    try:
-        return lab_engine.build_buffer(req.geometry, req.radius_m)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.post("/api/laboratory/spatial/analyze")
-def api_lab_analyze(req: LabAnalyzeRequest) -> Dict[str, Any]:
-    if req.region not in terrain.REGIONS:
-        raise HTTPException(status_code=400, detail="Поддерживаются регионы: rostov, krasnodar")
-    import lab_engine
-    try:
-        bundle = _load_analytics_region_bundle(req.region)
-        wc_path = Path(BASE_DIR) / "public" / "maps" / "worldcover_tiles.mbtiles"
-        return lab_engine.analyze_territory(req.region, req.geometry, bundle, wc_path)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.get("/api/laboratory/compare")
-def api_lab_compare(items: str) -> Dict[str, Any]:
-    import lab_engine
-    parsed: list[tuple[str, str]] = []
-    for token in [t.strip() for t in items.split(",") if t.strip()]:
-        if ":" not in token:
-            raise HTTPException(status_code=400, detail="Формат параметра items: region:oktmo,...")
-        reg, oktmo = token.split(":", 1)
-        if reg not in terrain.REGIONS or not oktmo.isdigit():
-            raise HTTPException(status_code=400, detail=f"Некорректный идентификатор территории: {token}")
-        if (reg, oktmo) not in parsed:
-            parsed.append((reg, oktmo))
-    try:
-        bundles = {reg: _load_analytics_region_bundle(reg) for reg in {r for r, _ in parsed}}
-        lc_path = Path(BASE_DIR) / "public" / "maps" / "land_cover_summary.json"
-        lc_summary = json.loads(lc_path.read_text(encoding="utf-8")) if lc_path.is_file() else {}
-        terrain_stats = _load_terrain_municipal_stats()
-        return lab_engine.compare_municipalities(parsed, bundles, lc_summary, terrain_stats)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.get("/api/laboratory/projects")
-def api_lab_projects_list(user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
-    return {"projects": db.list_lab_projects(int(user["id"]))}
-
-
-@app.get("/api/laboratory/projects/{project_id}")
-def api_lab_project_get(project_id: int, user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
-    proj = db.get_lab_project(int(user["id"]), project_id)
-    if not proj:
-        raise HTTPException(status_code=404, detail="Исследование не найдено")
-    return {"project": proj}
-
-
-@app.post("/api/laboratory/projects")
-def api_lab_project_create(req: LabProjectRequest, user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
-    import lab_engine
-    title = lab_engine.sanitize_text(req.title, 120)
-    if not title:
-        raise HTTPException(status_code=400, detail="Укажите название исследования")
-    desc = lab_engine.sanitize_text(req.description, 500)
-    reg = req.region if req.region in terrain.REGIONS else "rostov"
-    try:
-        proj = db.create_lab_project(int(user["id"]), title, desc, reg, req.state or {})
-        return {"project": proj}
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.put("/api/laboratory/projects/{project_id}")
-def api_lab_project_update(project_id: int, req: LabProjectRequest, user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
-    import lab_engine
-    title = lab_engine.sanitize_text(req.title, 120)
-    if not title:
-        raise HTTPException(status_code=400, detail="Укажите название исследования")
-    desc = lab_engine.sanitize_text(req.description, 500)
-    reg = req.region if req.region in terrain.REGIONS else "rostov"
-    try:
-        proj = db.update_lab_project(int(user["id"]), project_id, title, desc, reg, req.state)
-        if not proj:
-            raise HTTPException(status_code=404, detail="Исследование не найдено")
-        return {"project": proj}
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-
-@app.delete("/api/laboratory/projects/{project_id}")
-def api_lab_project_delete(project_id: int, user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
-    deleted = db.delete_lab_project(int(user["id"]), project_id)
-    if not deleted:
-        raise HTTPException(status_code=404, detail="Исследование не найдено")
-    return {"deleted": True}
+from routers.laboratory import register_laboratory_routes as _register_laboratory_routes
+_register_laboratory_routes(
+    app,
+    base_dir=BASE_DIR,
+    require_authenticated_user=require_authenticated_user,
+    load_analytics_region_bundle=_load_analytics_region_bundle,
+    load_terrain_municipal_stats=_load_terrain_municipal_stats,
+)
 
 
 @app.get("/api/terrain/{region}/metadata")
@@ -2939,6 +2817,7 @@ def get_admin_overview(
     lr = usage["learning"]
     mp = usage["maps"]
     prac = lr.get("practicum") or {}
+    lab_stats = db.get_lab_stats()
 
     return {
         "generated_at_msk": now_msk,
@@ -2963,18 +2842,29 @@ def get_admin_overview(
             "practicum_attempts": prac.get("attempts", 0),
             "duels_finished": duels["duels_finished"],
             "duels_created": duels["duels_created"],
+            "lab_projects_count": lab_stats.get("total_projects", 0),
+            "lab_projects_7d": lab_stats.get("projects_7d", 0),
+            "lab_users_count": lab_stats.get("unique_users", 0),
         },
         "system": {
             "checked_at_msk": health["checked_at_msk"],
             "app_status": health["app_status"],
+            "app_version": health.get("app_version", "2.3.1"),
             "sqlite_ok": health["sqlite_ok"],
             "geodata_available": health["geodata_available"],
             "worldcover_mbtiles_ok": health["geodata"]["worldcover_mbtiles_ok"],
+            "worldcover_available": health.get("worldcover_available", False),
+            "terrain_layers": health.get("terrain_layers", {}),
             "quality_status": health["geodata"]["quality_status"],
             "last_quality_check": health["geodata"]["last_quality_check"],
             "errors_24h": health["errors_24h"]["total_errors"],
+            "http_4xx": health.get("http_4xx", 0),
             "http_5xx": health["http_5xx"],
+            "avg_api_response_ms": health.get("avg_api_response_ms", 0),
             "backups_configured": health["backups_configured"],
+            "backup_status": health.get("backup_status"),
+            "latest_backup_at": health.get("latest_backup_at"),
+            "backup_integrity_status": health.get("backup_integrity_status"),
         },
         "recent_events": audit.get("events", []),
     }

@@ -34,8 +34,9 @@ def test_schema_migrations_and_synthetic_backup_restore(tmp_path, monkeypatch):
     db.init_db()
     db.init_db()  # idempotent re-run
     with db._conn() as conn:
-        rows = conn.execute("SELECT version, name FROM schema_migrations").fetchall()
-        assert len(rows) >= 1 and rows[0]["version"] == 1
+        rows = conn.execute("SELECT version, name FROM schema_migrations ORDER BY version").fetchall()
+        versions = [r["version"] for r in rows]
+        assert 1 in versions and 2 in versions
         assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
 
     backup_dir = data_dir / "backups"
@@ -43,3 +44,38 @@ def test_schema_migrations_and_synthetic_backup_restore(tmp_path, monkeypatch):
     bfile = backup_service.create_backup(db.DB_FILE, retention_days=7)
     assert backup_service.verify_integrity(bfile)
     assert backup_service.verify_restore(bfile)
+
+
+def test_partial_pixel_coverage_and_nonblocking_semaphore():
+    import asyncio
+    import time
+    from shapely.geometry import box
+    import httpx
+    import lab_engine
+
+    # Partial pixel coverage: box covering half of a tile + subpixel edge
+    cov = lab_engine._rasterize_polygon_coverage(
+        box(-lab_engine.HALF * 0.123, -lab_engine.HALF * 0.123, lab_engine.HALF * 0.123, lab_engine.HALF * 0.123),
+        0, 0, 0,
+    )
+    assert cov.shape == (256, 256)
+    assert float(cov.max()) == 1.0
+    assert any(0.0 < float(v) < 1.0 for v in cov.ravel())
+
+    # Event loop stays responsive even when _SPATIAL_SEMAPHORE is saturated
+    async def _probe():
+        for _ in range(4):
+            lab_engine._SPATIAL_SEMAPHORE.acquire()
+        try:
+            transport = httpx.ASGITransport(app=server.app)
+            async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+                t0 = time.perf_counter()
+                r = await client.get("/api/methodology")
+                dt_ms = (time.perf_counter() - t0) * 1000.0
+                assert r.status_code == 200
+                assert dt_ms < 2000.0
+        finally:
+            for _ in range(4):
+                lab_engine._SPATIAL_SEMAPHORE.release()
+
+    asyncio.run(_probe())
