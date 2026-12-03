@@ -1541,6 +1541,9 @@ _register_laboratory_routes(
     load_terrain_municipal_stats=_load_terrain_municipal_stats,
 )
 
+from routers.education import register_education_routes as _register_education_routes
+_register_education_routes(app, base_dir=BASE_DIR, require_authenticated_user=require_authenticated_user)
+
 
 @app.get("/api/terrain/{region}/metadata")
 def api_terrain_metadata(region: str) -> Dict[str, Any]:

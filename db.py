@@ -315,9 +315,88 @@ def _migrate_v2_lab_and_error_indexes(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_app_errors_time ON app_error_events(created_at)")
 
 
+def _migrate_v3_education(conn: sqlite3.Connection) -> None:
+    conn.executescript("""
+        CREATE TABLE IF NOT EXISTS edu_groups (
+            id TEXT PRIMARY KEY, owner_id INTEGER NOT NULL REFERENCES users(id),
+            name TEXT NOT NULL, discipline TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
+            archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0,1)),
+            created_at REAL NOT NULL, updated_at REAL NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_edu_groups_owner ON edu_groups(owner_id,archived);
+        CREATE TABLE IF NOT EXISTS edu_members (
+            group_id TEXT NOT NULL REFERENCES edu_groups(id),
+            user_id INTEGER NOT NULL REFERENCES users(id),
+            joined_at REAL NOT NULL,
+            PRIMARY KEY(group_id,user_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_edu_members_user ON edu_members(user_id);
+        CREATE TABLE IF NOT EXISTS edu_invites (
+            id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES edu_groups(id),
+            token_hash TEXT NOT NULL UNIQUE, expires_at REAL NOT NULL,
+            revoked INTEGER NOT NULL DEFAULT 0 CHECK(revoked IN (0,1)),
+            created_at REAL NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_edu_invites_group ON edu_invites(group_id);
+        CREATE TABLE IF NOT EXISTS edu_assignments (
+            id TEXT PRIMARY KEY, group_id TEXT NOT NULL REFERENCES edu_groups(id),
+            current_version INTEGER NOT NULL DEFAULT 1,
+            status TEXT NOT NULL CHECK(status IN ('draft','published','archived')),
+            created_at REAL NOT NULL, updated_at REAL NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_edu_assignments_group ON edu_assignments(group_id,status);
+        CREATE TABLE IF NOT EXISTS edu_assignment_versions (
+            assignment_id TEXT NOT NULL REFERENCES edu_assignments(id),
+            version INTEGER NOT NULL, specification_json TEXT NOT NULL,
+            created_at REAL NOT NULL,
+            PRIMARY KEY(assignment_id,version)
+        );
+        CREATE TABLE IF NOT EXISTS edu_submissions (
+            id TEXT PRIMARY KEY, assignment_id TEXT NOT NULL REFERENCES edu_assignments(id),
+            student_id INTEGER NOT NULL REFERENCES users(id),
+            attempt INTEGER NOT NULL, assignment_version INTEGER NOT NULL,
+            project_id INTEGER REFERENCES lab_projects(id) ON DELETE SET NULL,
+            snapshot_json TEXT NOT NULL, status TEXT NOT NULL CHECK(status IN ('submitted','revision','reviewed')),
+            submitted_at REAL NOT NULL,
+            UNIQUE(assignment_id,student_id,attempt)
+        );
+        CREATE INDEX IF NOT EXISTS idx_edu_submissions_student ON edu_submissions(student_id,submitted_at);
+        CREATE INDEX IF NOT EXISTS idx_edu_submissions_assignment ON edu_submissions(assignment_id,status);
+        CREATE TABLE IF NOT EXISTS edu_reviews (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            submission_id TEXT NOT NULL REFERENCES edu_submissions(id),
+            reviewer_id INTEGER NOT NULL REFERENCES users(id),
+            action TEXT NOT NULL CHECK(action IN ('revision','reviewed')),
+            score REAL, comment TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_edu_reviews_submission ON edu_reviews(submission_id,created_at);
+        CREATE TABLE IF NOT EXISTS edu_notifications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES users(id),
+            kind TEXT NOT NULL, ref_id TEXT NOT NULL,
+            message TEXT NOT NULL, created_at REAL NOT NULL,
+            read_at REAL, UNIQUE(user_id,kind,ref_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_edu_notifications_user ON edu_notifications(user_id,read_at,created_at);
+    """)
+
+
+def _migrate_v4_education_work(conn: sqlite3.Connection) -> None:
+    conn.execute("""CREATE TABLE IF NOT EXISTS edu_work (
+        assignment_id TEXT NOT NULL REFERENCES edu_assignments(id),
+        student_id INTEGER NOT NULL REFERENCES users(id),
+        project_id INTEGER NOT NULL REFERENCES lab_projects(id) ON DELETE CASCADE,
+        updated_at REAL NOT NULL,
+        PRIMARY KEY(assignment_id,student_id)
+    )""")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_edu_work_student ON edu_work(student_id)")
+
+
 SCHEMA_MIGRATIONS = (
     (1, "2.3.1_core_and_lab_projects", _migrate_v1_core_columns_and_indexes),
     (2, "2.3.1_lab_and_error_indexes", _migrate_v2_lab_and_error_indexes),
+    (3, "2.3.2_education", _migrate_v3_education),
+    (4, "2.3.2_education_work", _migrate_v4_education_work),
 )
 
 
@@ -3114,6 +3193,7 @@ def update_lab_project(user_id: int, project_id: int, title: str, description: s
 
 def delete_lab_project(user_id: int, project_id: int) -> bool:
     with _conn() as conn:
+        conn.execute("PRAGMA foreign_keys=ON")
         cur = conn.execute("DELETE FROM lab_projects WHERE id = ? AND user_id = ?", (int(project_id), int(user_id)))
         conn.commit()
         return cur.rowcount > 0

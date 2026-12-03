@@ -4794,12 +4794,12 @@
                 <div>
                     <div class="lms-live-badge">
                         <span class="pulse-green-dot"></span>
-                        <span>LMS ЮФУ: Управление группами и синхронный пуск тестов</span>
+                        <span>Учебная деятельность: группы, задания и проверка работ</span>
                     </div>
                     <span class="bento-tag tag-slate">👨‍🏫 Преподавательский портал</span>
-                    <h3 class="bento-title">Учебные группы и синхронные тренировки</h3>
+                    <h3 class="bento-title">Учебные группы и исследования</h3>
                     <p class="bento-text">
-                        Кабинет преподавателя управляет группами и запускает синхронные тренировки. Клиентские баллы пока не являются аттестационными оценками. Таблица ниже — условный пример интерфейса.
+                        Преподаватель создаёт группы и задания, принимает исследования лаборатории и выставляет баллы вручную. Таблица ниже — условный пример интерфейса, не реальные оценки.
                     </p>
                 </div>
 
@@ -4823,8 +4823,8 @@
                     </div>
 
                     <div class="teacher-mock-action-bar" style="display: flex; gap: 8px; flex-wrap: wrap;">
-                        <button type="button" class="btn btn-primary btn-sm" onclick="window.open('/admin', '_blank')" title="Открыть кабинет преподавателя, сформировать группы и запустить тестирование">
-                            <span>👥 Кабинет преподавателя (LMS)</span>
+                        <button type="button" class="btn btn-primary btn-sm" onclick="window.open('/education', '_blank')" title="Открыть учебные группы, задания и проверку исследований">
+                            <span>👥 Учебная деятельность</span>
                             <span class="btn-sparkle">→</span>
                         </button>
                         <button type="button" class="btn btn-secondary btn-sm" onclick="generateGecDemoReport()" id="btnGenerateGecReport" title="Открыть условный пример отчёта">
@@ -6190,6 +6190,7 @@
                     </div>
 
                     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:20px;">
+                        <a href="/education" class="btn btn-primary" style="text-decoration:none;">🎓 Мои группы и задания</a>
                         <a href="/practicum" class="btn btn-primary" style="text-decoration:none;">🎯 Продолжить обучение (Практикум)</a>
                         <a href="/dictionary?mode=flashcards" class="btn btn-secondary" style="text-decoration:none;">🃏 Повторить термины (${termsSt.due_count ?? 0})</a>
                     </div>

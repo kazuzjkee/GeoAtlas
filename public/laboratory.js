@@ -73,6 +73,9 @@
         charts: [],
         user: null,
         activeProjectId: null,
+        assignmentContext: null,
+        assignmentApplied: false,
+        requestedProjectId: null,
         abortCtrl: null,
     };
 
@@ -181,6 +184,8 @@
             state.ready = true;
             window._labReady = true;
             updateStatusBar();
+            if (state.assignmentContext) await applyAssignmentContext();
+            if (state.requestedProjectId) await openProject(state.requestedProjectId);
         });
         state.map.on('mousemove', (e) => {
             const c = $('lab-status-coords');
@@ -779,6 +784,53 @@
         $('lab-projects-auth-note').hidden = !!state.user;
         $('lab-projects-controls').hidden = !state.user;
         if (state.user) await refreshProjectsList();
+        const params = new URLSearchParams(location.search);
+        if (state.user && params.has('assignment')) {
+            try {
+                const response = await fetch(`/api/education/assignments/${encodeURIComponent(params.get('assignment'))}`, { credentials: 'same-origin' });
+                if (!response.ok) throw new Error('Задание недоступно');
+                state.assignmentContext = (await response.json()).assignment;
+                const spec = state.assignmentContext.specification;
+                $('lab-assignment-title').textContent = spec.title;
+                $('lab-assignment-instruction').textContent = spec.instruction;
+                if (state.ready) await applyAssignmentContext();
+            } catch (error) { setNotice(error.message); }
+        }
+        const projectId = Number(params.get('project'));
+        if (state.user && Number.isSafeInteger(projectId) && projectId > 0) {
+            state.requestedProjectId = projectId;
+            if (state.ready) await openProject(projectId);
+        }
+    }
+
+    async function applyAssignmentContext() {
+        if (!state.assignmentContext || state.assignmentApplied || !state.ready) return;
+        state.assignmentApplied = true;
+        const spec = state.assignmentContext.specification;
+        try {
+            if (spec.region !== state.region) await loadRegion(spec.region);
+            (spec.layers || []).forEach((id) => { const layer = state.layers.find((item) => item.id === id); if (layer) layer.visible = true; });
+            renderLayerManager();
+            await syncActiveLayers();
+            const settings = spec.initial_settings || {};
+            if (Array.isArray(settings.objects)) {
+                settings.objects.forEach((feature) => {
+                    if (feature?.type === 'Feature' && feature.geometry) {
+                        addObject(feature.geometry, String(feature.properties?.name || 'Исходный объект').slice(0, 120));
+                    }
+                });
+            }
+            if (Array.isArray(settings.center) && settings.center.length === 2 &&
+                settings.center.every((value) => Number.isFinite(value)) &&
+                Number.isFinite(settings.zoom) && settings.zoom >= 4 && settings.zoom <= 13) {
+                state.map.jumpTo({ center: settings.center, zoom: settings.zoom });
+            }
+        } catch (error) {
+            setNotice(`Часть слоёв задания недоступна: ${error.message}`);
+        } finally {
+            $('lab-assignment-banner').hidden = false;
+            switchTab('projects');
+        }
     }
 
     function serializeWorkspaceState() {
@@ -789,6 +841,8 @@
             layers: state.layers.map((l) => ({ id: l.id, visible: l.visible, opacity: l.opacity })),
             objects: state.objects,
             compareItems: state.compareItems,
+            analysisResults: state.lastAnalysis,
+            comparisonResults: state.lastCompare,
         };
     }
 
@@ -829,6 +883,13 @@
         if (!res.ok) { alert(d.detail || 'Ошибка сохранения'); return; }
         state.activeProjectId = d.project.id;
         $('lab-proj-update').hidden = false;
+        if (state.assignmentContext) {
+            const linked = await fetch(`/api/education/assignments/${encodeURIComponent(state.assignmentContext.id)}/work`, {
+                method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ project_id: state.activeProjectId }),
+            });
+            if (!linked.ok) setNotice('Исследование сохранено, но задание больше не принимает работу.');
+        }
         await refreshProjectsList();
     }
 
@@ -852,6 +913,8 @@
         }
         if (Array.isArray(st.objects)) { state.objects = st.objects; renderUserObjects(); }
         if (Array.isArray(st.compareItems)) { state.compareItems = st.compareItems; renderCompareChips(); }
+        state.lastAnalysis = st.analysisResults || null;
+        state.lastCompare = st.comparisonResults || null;
         if (st.center && st.zoom) state.map.jumpTo({ center: st.center, zoom: st.zoom });
         await refreshProjectsList();
     }
@@ -1081,6 +1144,16 @@
         $('lab-cmp-run')?.addEventListener('click', runCompare);
         $('lab-proj-save')?.addEventListener('click', () => saveProject(false));
         $('lab-proj-update')?.addEventListener('click', () => saveProject(true));
+        $('lab-assignment-submit')?.addEventListener('click', async () => {
+            if (!state.assignmentContext) return;
+            if (!state.activeProjectId) { alert('Сначала сохраните исследование.'); switchTab('projects'); return; }
+            const response = await fetch(`/api/education/assignments/${encodeURIComponent(state.assignmentContext.id)}/submissions`, {
+                method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ project_id: state.activeProjectId, description: $('lab-proj-desc').value.trim() }),
+            });
+            if (!response.ok) { const data = await response.json().catch(() => ({})); alert(data.detail || 'Не удалось отправить работу'); return; }
+            location.href = '/education';
+        });
         $('lab-report-png')?.addEventListener('click', () => exportReport('png'));
         $('lab-report-pdf')?.addEventListener('click', () => exportReport('pdf'));
         $('lab-report-csv')?.addEventListener('click', () => exportReport('csv'));

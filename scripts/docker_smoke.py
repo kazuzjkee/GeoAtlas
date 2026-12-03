@@ -90,6 +90,22 @@ def main(image: str, require_terrain: bool = False) -> None:
         with urllib.request.urlopen(url + "/maps3d", timeout=10) as response:
             if response.status != 200 or b"maps3d.js" not in response.read():
                 raise RuntimeError("3D map page failed")
+        with urllib.request.urlopen(url + "/education", timeout=10) as response:
+            if response.status != 200 or b"education.js" not in response.read():
+                raise RuntimeError("Education page failed")
+        try:
+            urllib.request.urlopen(url + "/api/education/groups", timeout=5)
+            raise RuntimeError("Education groups exposed to anonymous user")
+        except urllib.error.HTTPError as error:
+            if error.code not in (401, 403):
+                raise
+        docker("exec", container, "python", "-c",
+               "import db, education_store, education_templates; "
+               "assert len(education_templates.TEMPLATES) >= 6; "
+               "c=db._conn(); "
+               "assert c.execute(\"SELECT max(version) FROM schema_migrations\").fetchone()[0] >= 4; "
+               "assert c.execute(\"SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='edu_submissions'\").fetchone()[0] == 1; "
+               "c.close()")
         has_builtin_terrain = docker(
             "exec", container, "python", "-c",
             "from pathlib import Path; print('1' if Path('/app/geodata/terrain/rostov.mbtiles').is_file() else '0')"

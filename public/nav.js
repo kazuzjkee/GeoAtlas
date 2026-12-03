@@ -7,7 +7,8 @@
         const path = location.pathname;
         const active = path === '/' ? 'home' : path.startsWith('/dictionary') ? 'dictionary'
             : path.startsWith('/analytics') ? 'analytics' : path.startsWith('/maps3d') ? 'maps3d'
-            : path.startsWith('/laboratory') ? 'laboratory' : path.startsWith('/methodology') ? 'methodology'
+            : path.startsWith('/laboratory') ? 'laboratory' : path.startsWith('/education') ? 'education'
+            : path.startsWith('/methodology') ? 'methodology'
             : path.startsWith('/practicum') ? 'practicum' : path.startsWith('/admin') ? 'admin' : '';
         const link = (href, key, label, cls = 'nav-flat-link') => `<a href="${href}" class="${cls}${active === key ? ' active' : ''}"${active === key ? ' aria-current="page"' : ''}>${label}</a>`;
         header.innerHTML = `
@@ -23,9 +24,10 @@
                     ${link('/', 'home', '🏠 Главная')}${link('/#regions-section', 'maps', '🗺️ Карты')}
                     ${link('/dictionary', 'dictionary', '📖 Словарь')}${link('/analytics', 'analytics', '📊 Аналитика')}
                     ${link('/maps3d', 'maps3d', '🧊 3D-карты')}${link('/laboratory', 'laboratory', '🔬 Лаборатория')}
-                    <div class="nav-more-wrap"><button type="button" id="ga-more-btn" class="nav-flat-link${active === 'practicum' || active === 'methodology' ? ' active' : ''}" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Ещё ▾</button>
+                    <div class="nav-more-wrap"><button type="button" id="ga-more-btn" class="nav-flat-link${active === 'practicum' || active === 'methodology' || active === 'education' ? ' active' : ''}" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Ещё ▾</button>
                         <div id="ga-more-menu" class="nav-more-menu" role="menu">
                             <div class="nav-more-group-title">Обучение и методика</div>
+                            ${link('/education', 'education', '🎓 Учебная деятельность', 'nav-more-item')}
                             ${link('/practicum', 'practicum', '🎯 Практикум на карте', 'nav-more-item')}
                             ${link('/methodology', 'methodology', '📚 Источники и методология', 'nav-more-item')}
                             <div class="nav-more-divider" role="separator"></div>
@@ -37,6 +39,7 @@
                 </nav>
                 <div class="nav-actions">
                     <button type="button" id="theme-toggle" class="nav-btn" title="Переключить тему" onclick="toggleTheme()"><span id="theme-toggle-icon">🌙</span></button>
+                    <a href="/education#notifications" id="ga-notification-link" class="nav-btn" hidden title="Уведомления" aria-label="Уведомления">🔔 <span id="ga-notification-count" hidden></span></a>
                     <a href="/admin" class="nav-btn nav-desktop-secondary ga-role-admin" hidden>👨‍🏫 Кабинет</a>
                     <button type="button" id="auth-top-btn" class="nav-btn" title="Вход">🎓 Вход</button>
                     <button type="button" id="student-profile-badge" class="nav-btn student-badge" hidden title="Личный кабинет"><span id="student-badge-name" class="badge-name">Студент</span><span id="student-badge-group" class="badge-group"></span></button>
@@ -48,7 +51,7 @@
                     ${link('/', 'home', '🏠 Главная', 'nav-drawer-link')}${link('/#regions-section', 'maps', '🗺️ Карты', 'nav-drawer-link')}
                     ${link('/analytics', 'analytics', '📊 Аналитика', 'nav-drawer-link')}${link('/maps3d', 'maps3d', '🧊 3D-карты', 'nav-drawer-link')}${link('/laboratory', 'laboratory', '🔬 Лаборатория', 'nav-drawer-link')}
                 </div><div class="nav-drawer-section-title">Обучение и справочник</div><div class="nav-drawer-grid">
-                    ${link('/dictionary', 'dictionary', '📖 Словарь', 'nav-drawer-link')}${link('/practicum', 'practicum', '🎯 Практикум', 'nav-drawer-link')}${link('/methodology', 'methodology', '📚 Методология', 'nav-drawer-link')}
+                    ${link('/dictionary', 'dictionary', '📖 Словарь', 'nav-drawer-link')}${link('/education', 'education', '🎓 Учебная деятельность', 'nav-drawer-link')}<a href="/education#notifications" class="nav-drawer-link">🔔 Уведомления <span id="ga-mobile-notification-count" hidden></span></a>${link('/practicum', 'practicum', '🎯 Практикум', 'nav-drawer-link')}${link('/methodology', 'methodology', '📚 Методология', 'nav-drawer-link')}
                 </div><div class="nav-drawer-section-title">Кабинет</div><div class="nav-drawer-grid">
                     <a href="/admin" class="nav-drawer-link ga-role-admin" hidden>👨‍🏫 Кабинет преподавателя</a>
                     <button type="button" class="nav-drawer-link ga-account-link">🎓 Вход</button>
@@ -77,7 +80,20 @@
                 header.querySelector('#student-badge-name').textContent = user.name || user.full_name || 'Студент';
                 header.querySelector('#student-badge-group').textContent = user.group || '';
                 header.querySelector('.ga-account-link').textContent = '🎓 Личный кабинет';
-                if (['admin', 'teacher'].includes(user.role)) header.querySelectorAll('.ga-role-admin').forEach((item) => { item.hidden = false; });
+                if (['admin', 'teacher', 'dean'].includes(user.role)) header.querySelectorAll('.ga-role-admin').forEach((item) => { item.hidden = false; });
+                header.querySelector('#ga-notification-link').hidden = false;
+                fetch('/api/education/notifications', { credentials: 'same-origin', cache: 'no-store' })
+                    .then((response) => response.ok ? response.json() : null)
+                    .then((data) => {
+                        if (!data || !data.unread) return;
+                        const count = header.querySelector('#ga-notification-count');
+                        count.textContent = data.unread > 99 ? '99+' : String(data.unread);
+                        count.hidden = false;
+                        const mobileCount = header.querySelector('#ga-mobile-notification-count');
+                        mobileCount.textContent = count.textContent;
+                        mobileCount.hidden = false;
+                        header.querySelector('#ga-mobile-toggle').dataset.unread = count.textContent;
+                    }).catch(() => {});
             }).catch(() => {});
     }
 
