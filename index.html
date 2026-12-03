@@ -1327,6 +1327,10 @@
             grid-column: span 5;
         }
 
+        .bento-card-12 {
+            grid-column: 1 / -1;
+        }
+
         .bento-tag {
             display: inline-flex;
             align-items: center;
@@ -7006,7 +7010,15 @@
                 return;
             }
 
-            const duration = 950; // точная длительность 950ms
+            const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 950;
+            if (!duration) {
+                window.scrollTo(0, targetY);
+                isSlideAnimating = false;
+                currentSlideIndex = targetIndex;
+                updateHudActiveState(currentSlideIndex);
+                revealSectionElements(targetElem);
+                return;
+            }
             const startTime = performance.now();
 
             function step(now) {
@@ -7075,12 +7087,22 @@
         }
 
         function handleSlideWheel(e) {
-            if (window.innerWidth < 1024) return;
-            if (isModalOpen()) return;
+            if (window.innerWidth < 1024 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            if (isModalOpen()) {
+                if (!e.target.closest('.app-modal-overlay, .welcome-overlay, [role="dialog"], [aria-modal="true"]')) e.preventDefault();
+                return;
+            }
             if (e.ctrlKey) return;
+            if (e.target.closest('[role="dialog"], [aria-modal="true"]')) return;
+            for (let node = e.target; node && node !== document.body; node = node.parentElement) {
+                const style = getComputedStyle(node);
+                if (!/(auto|scroll)/.test(style.overflowY) || node.scrollHeight <= node.clientHeight + 2) continue;
+                if ((e.deltaY > 0 && node.scrollTop + node.clientHeight < node.scrollHeight - 2) ||
+                    (e.deltaY < 0 && node.scrollTop > 2)) return;
+            }
 
             const now = performance.now();
-            if (isSlideAnimating || now - lastSlideSwitchTime < 1000) {
+            if (isSlideAnimating || (lastSlideSwitchTime && now - lastSlideSwitchTime < 1000)) {
                 e.preventDefault();
                 return;
             }
@@ -7098,7 +7120,7 @@
             const navHeight = nav ? nav.offsetHeight : 68;
 
             const slideTop = currentSlide.getBoundingClientRect().top + window.pageYOffset - (currentSlideIndex === 0 ? 0 : navHeight);
-            const slideBottom = slideTop + currentSlide.offsetHeight;
+            const slideBottom = currentSlide.getBoundingClientRect().bottom + window.pageYOffset;
             const viewBottom = window.pageYOffset + window.innerHeight;
             const availableHeight = window.innerHeight - (currentSlideIndex === 0 ? 0 : navHeight);
 
@@ -7128,19 +7150,32 @@
         }
 
         function setupSlidePresentationController() {
-            const slideIds = [
-                '#hero-section',
-                '#regions-section',
-                '#passport-showcase-section',
-                '#dictionary-promo-section',
-                '#sandbox-section',
-                '#features-bento',
-                '#architecture-section',
-                '.footer'
-            ];
-            window.slideElementsList = slideIds.map(id => document.querySelector(id)).filter(Boolean);
+            window.slideElementsList = [...document.querySelectorAll('.snap-slide, .footer')]
+                .filter((element, index, list) => list.indexOf(element) === index);
 
-            // Нативная прокрутка браузера без перехвата колеса и клавиатуры (GeoAtlas 2.3.1)
+            window.addEventListener('wheel', handleSlideWheel, { passive: false });
+            window.addEventListener('keydown', (e) => {
+                if (window.innerWidth < 1024 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+                if (e.target.closest('input, textarea, select, button, [contenteditable], [role="dialog"], [aria-modal="true"], .leaflet-container')) return;
+                if (isModalOpen() || e.altKey || e.ctrlKey || e.metaKey) return;
+                const keys = { ArrowDown: 1, PageDown: 1, ArrowUp: -1, PageUp: -1 };
+                if (Object.prototype.hasOwnProperty.call(keys, e.key)) {
+                    if (isSlideAnimating) { e.preventDefault(); return; }
+                    const direction = keys[e.key];
+                    syncSlideIndexToScroll();
+                    const slide = window.slideElementsList[currentSlideIndex];
+                    const navHeight = document.querySelector('.top-navbar')?.offsetHeight || 68;
+                    const rect = slide.getBoundingClientRect();
+                    if ((direction > 0 && rect.bottom > window.innerHeight + 20) ||
+                        (direction < 0 && rect.top < navHeight - 20)) return;
+                    e.preventDefault();
+                    goToSlide(currentSlideIndex + direction);
+                } else if (e.key === 'Home' || e.key === 'End') {
+                    e.preventDefault();
+                    goToSlide(e.key === 'Home' ? 0 : window.slideElementsList.length - 1);
+                }
+            });
+
             window.addEventListener('scroll', () => {
                 syncSlideIndexToScroll();
                 updateHudActiveState(currentSlideIndex);
