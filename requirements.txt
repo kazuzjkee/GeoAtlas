@@ -1,4 +1,4 @@
-fastapi
+fastapi==0.165.0
 uvicorn[standard]
 numpy>=1.26.4,<2.4
 geopandas>=1.0,<2.0
