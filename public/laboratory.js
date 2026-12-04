@@ -915,6 +915,14 @@
         if (Array.isArray(st.compareItems)) { state.compareItems = st.compareItems; renderCompareChips(); }
         state.lastAnalysis = st.analysisResults || null;
         state.lastCompare = st.comparisonResults || null;
+        const timelineLink = $('lab-timeline-link');
+        timelineLink.hidden = !st.timelineAnalysis;
+        if (st.timelineAnalysis) {
+            const analysis = st.timelineAnalysis;
+            timelineLink.href = `/timeline?${new URLSearchParams({ region: project.region,
+                indicator: analysis.indicator || 'population_avg', year: String(analysis.year || ''),
+                oktmo: analysis.selected?.[0] || '' })}`;
+        }
         if (st.center && st.zoom) state.map.jumpTo({ center: st.center, zoom: st.zoom });
         await refreshProjectsList();
     }

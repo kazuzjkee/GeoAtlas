@@ -4827,6 +4827,7 @@ function showDistrictInfoCard(districtName, explicitOktmo) {
             <div class="info-row"><span>Статистика:</span><strong>${regionCfg ? 'В паспорте и аналитике' : 'Нет проверенных данных'}</strong></div>
             ${passportBtnHtml}
             ${analyticsLinkHtml}
+            ${(analyticsRegion && oktmo8) ? `<a href="/timeline?region=${encodeURIComponent(analyticsRegion)}&oktmo=${encodeURIComponent(oktmo8)}" class="passport-trigger-btn" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;">⏳ Динамика территории</a>` : ''}
             <div style="margin-top: 8px;">
                 <span style="color: #64748B; font-size: 11px; font-weight: 600;">Граничит с:</span>
                 <div style="margin-top: 4px; display: flex; flex-wrap: wrap;">${neighborsHtml}</div>

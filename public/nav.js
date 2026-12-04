@@ -6,7 +6,7 @@
         if (!header) return;
         const path = location.pathname;
         const active = path === '/' ? 'home' : path.startsWith('/dictionary') ? 'dictionary'
-            : path.startsWith('/analytics') ? 'analytics' : path.startsWith('/maps3d') ? 'maps3d'
+            : path.startsWith('/analytics') ? 'analytics' : path.startsWith('/timeline') ? 'timeline' : path.startsWith('/maps3d') ? 'maps3d'
             : path.startsWith('/laboratory') ? 'laboratory' : path.startsWith('/education') ? 'education'
             : path.startsWith('/methodology') ? 'methodology'
             : path.startsWith('/practicum') ? 'practicum' : path.startsWith('/admin') ? 'admin' : '';
@@ -24,10 +24,11 @@
                     ${link('/', 'home', '🏠 Главная')}${link('/#regions-section', 'maps', '🗺️ Карты')}
                     ${link('/dictionary', 'dictionary', '📖 Словарь')}${link('/analytics', 'analytics', '📊 Аналитика')}
                     ${link('/maps3d', 'maps3d', '🧊 3D-карты')}${link('/laboratory', 'laboratory', '🔬 Лаборатория')}
-                    <div class="nav-more-wrap"><button type="button" id="ga-more-btn" class="nav-flat-link${active === 'practicum' || active === 'methodology' || active === 'education' ? ' active' : ''}" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Ещё ▾</button>
+                    <div class="nav-more-wrap"><button type="button" id="ga-more-btn" class="nav-flat-link${active === 'practicum' || active === 'methodology' || active === 'education' || active === 'timeline' ? ' active' : ''}" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Ещё ▾</button>
                         <div id="ga-more-menu" class="nav-more-menu" role="menu">
                             <div class="nav-more-group-title">Обучение и методика</div>
                             ${link('/education', 'education', '🎓 Учебная деятельность', 'nav-more-item')}
+                            ${link('/timeline', 'timeline', '⏳ Атлас во времени', 'nav-more-item')}
                             ${link('/practicum', 'practicum', '🎯 Практикум на карте', 'nav-more-item')}
                             ${link('/methodology', 'methodology', '📚 Источники и методология', 'nav-more-item')}
                             <div class="nav-more-divider" role="separator"></div>
@@ -49,7 +50,7 @@
             <div id="ga-mobile-drawer" class="nav-mobile-drawer" aria-label="Мобильное меню">
                 <div class="nav-drawer-section-title">ГИС и карты</div><div class="nav-drawer-grid">
                     ${link('/', 'home', '🏠 Главная', 'nav-drawer-link')}${link('/#regions-section', 'maps', '🗺️ Карты', 'nav-drawer-link')}
-                    ${link('/analytics', 'analytics', '📊 Аналитика', 'nav-drawer-link')}${link('/maps3d', 'maps3d', '🧊 3D-карты', 'nav-drawer-link')}${link('/laboratory', 'laboratory', '🔬 Лаборатория', 'nav-drawer-link')}
+                    ${link('/analytics', 'analytics', '📊 Аналитика', 'nav-drawer-link')}${link('/timeline', 'timeline', '⏳ Атлас во времени', 'nav-drawer-link')}${link('/maps3d', 'maps3d', '🧊 3D-карты', 'nav-drawer-link')}${link('/laboratory', 'laboratory', '🔬 Лаборатория', 'nav-drawer-link')}
                 </div><div class="nav-drawer-section-title">Обучение и справочник</div><div class="nav-drawer-grid">
                     ${link('/dictionary', 'dictionary', '📖 Словарь', 'nav-drawer-link')}${link('/education', 'education', '🎓 Учебная деятельность', 'nav-drawer-link')}<a href="/education#notifications" class="nav-drawer-link">🔔 Уведомления <span id="ga-mobile-notification-count" hidden></span></a>${link('/practicum', 'practicum', '🎯 Практикум', 'nav-drawer-link')}${link('/methodology', 'methodology', '📚 Методология', 'nav-drawer-link')}
                 </div><div class="nav-drawer-section-title">Кабинет</div><div class="nav-drawer-grid">

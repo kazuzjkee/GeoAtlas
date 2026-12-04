@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Атлас во времени — GeoAtlas</title>
+  <link rel="icon" href="/public/images/logo-sfedu-on-dark.png">
+  <link rel="stylesheet" href="/public/design-system.css"><link rel="stylesheet" href="/public/nav.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="/public/timeline.css">
+  <script src="/public/theme.js"></script><script src="/public/nav.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="/public/timeline.js" defer></script>
+</head>
+<body>
+  <header class="top-navbar" data-geoatlas-nav></header>
+  <main class="tl-shell">
+    <header class="tl-heading"><div><p class="tl-eyebrow">GeoAtlas · аналитика</p><h1>Атлас во времени</h1>
+      <p>Историческая муниципальная статистика на современных границах. Это не реконструкция границ прошлых лет.</p></div>
+      <div class="tl-links"><a href="/analytics">Муниципальная аналитика</a><a href="/laboratory">Лаборатория</a><button id="tl-save" type="button">Сохранить исследование</button></div></header>
+    <div id="tl-status" role="status" aria-live="polite">Загрузка данных…</div>
+    <section class="tl-controls" aria-label="Параметры атласа">
+      <label>Регион <select id="tl-region"><option value="rostov">Ростовская область</option><option value="krasnodar">Краснодарский край</option></select></label>
+      <label>Показатель <select id="tl-indicator"></select></label>
+      <label>Классификация <select id="tl-method"><option value="equal">Равные интервалы</option><option value="quantile">Квантили</option></select></label>
+      <label>Палитра <select id="tl-palette"><option value="blue">Синяя</option><option value="green">Зелёная</option><option value="orange">Оранжевая</option></select></label>
+      <label>Шкала <select id="tl-scale"><option value="fixed">Общая для всех лет</option><option value="dynamic">Для выбранного года</option></select></label>
+      <button id="tl-compare-toggle" type="button">Сравнить две карты</button>
+      <button id="tl-panel-toggle" type="button" aria-expanded="true">Свернуть аналитику</button>
+      <button id="tl-fullscreen" type="button">Полный экран</button>
+    </section>
+    <section class="tl-workspace" id="tl-workspace">
+      <div class="tl-maps" id="tl-maps">
+        <div class="tl-map-wrap"><div class="tl-map-label">Карта A · <span id="tl-label-a"></span></div><div id="tl-map-a" class="tl-map"></div></div>
+        <div class="tl-map-wrap tl-secondary" id="tl-secondary" hidden><div class="tl-map-label">Карта B · <span id="tl-label-b"></span></div><div id="tl-map-b" class="tl-map"></div></div>
+        <div class="tl-swipe-divider" id="tl-swipe-divider" hidden aria-hidden="true"></div>
+      </div>
+      <div class="tl-legend" id="tl-legend" aria-live="polite"></div>
+      <div class="tl-timeline">
+        <button id="tl-prev" type="button" title="Предыдущий доступный год">◀</button>
+        <button id="tl-play" type="button" title="Воспроизвести или остановить">▶</button>
+        <button id="tl-next" type="button" title="Следующий доступный год">▶▶</button>
+        <input id="tl-year-range" type="range" min="0" max="0" value="0" aria-label="Год">
+        <select id="tl-year" aria-label="Доступный год"></select>
+        <label>Скорость <select id="tl-speed"><option value="1500">Медленно</option><option value="900" selected>Обычно</option><option value="400">Быстро</option></select></label>
+        <label class="tl-check"><input id="tl-repeat" type="checkbox" checked> Повтор</label>
+      </div>
+      <div class="tl-compare-controls" id="tl-compare-controls" hidden>
+        <label>Показатель B <select id="tl-indicator-b"></select></label><label>Год B <select id="tl-year-b"></select></label>
+        <label>Вид <select id="tl-layout"><option value="side">Рядом</option><option value="swipe">Swipe</option></select></label>
+        <label class="tl-check"><input id="tl-sync" type="checkbox" checked> Синхронизация камеры</label>
+        <div class="tl-mobile-switch"><button id="tl-show-a" type="button">Карта A</button><button id="tl-show-b" type="button">Карта B</button></div>
+      </div>
+    </section>
+    <section class="tl-analysis" id="tl-analysis">
+      <div class="tl-card"><h2>Изменения и рейтинг</h2><div class="tl-row"><label>Год начала <select id="tl-year-a"></select></label>
+        <label>Год конца <select id="tl-year-end"></select></label>
+        <label>Режим <select id="tl-view"><option value="value">Значение</option><option value="absolute">Абсолютное изменение</option><option value="relative">Относительное изменение</option></select></label>
+        <label>Рейтинг <select id="tl-rank"><option value="value">Значение</option><option value="absolute">Абсолютное изменение</option><option value="relative">Относительное изменение</option></select></label></div>
+        <p id="tl-coverage"></p><ol id="tl-ranking"></ol></div>
+      <div class="tl-card"><h2>Исторический ряд</h2><p id="tl-selection">Выберите муниципалитет на карте. До пяти территорий можно сравнить на одном графике.</p>
+        <div class="tl-chart"><canvas id="tl-chart"></canvas></div><div id="tl-selected-list"></div>
+        <p id="tl-metrics"></p><p id="tl-source"></p>
+        <div class="tl-table-wrap"><table id="tl-change-table"><thead><tr><th>МО</th><th>Начало</th><th>Конец</th><th>Δ</th><th>Δ, %</th></tr></thead><tbody></tbody></table></div>
+        <div class="tl-actions"><a id="tl-passport" hidden>Полный паспорт</a><a id="tl-analytics" href="/analytics">Аналитика</a>
+          <a id="tl-laboratory" href="/laboratory">Открыть лабораторию</a></div></div>
+      <div class="tl-card tl-export"><h2>Экспорт</h2><p>Выгрузка содержит год, единицы, источник и пометку о современных границах.</p>
+        <button id="tl-csv" type="button">CSV рядов</button><button id="tl-png" type="button">PNG карты</button>
+        <button id="tl-pdf" type="button">Печать / PDF отчёта</button></div>
+    </section>
+    <p class="tl-footnote">Источники: БДМО Росстата; ссылки на конкретные наборы приведены в выгрузке и панели выбранного показателя. Денежные показатели номинальные. Подложка © Esri; муниципальная геометрия © участники OpenStreetMap (ODbL 1.0).</p>
+  </main>
+</body>
+</html>

@@ -93,6 +93,14 @@ def main(image: str, require_terrain: bool = False) -> None:
         with urllib.request.urlopen(url + "/education", timeout=10) as response:
             if response.status != 200 or b"education.js" not in response.read():
                 raise RuntimeError("Education page failed")
+        with urllib.request.urlopen(url + "/timeline", timeout=10) as response:
+            if response.status != 200 or b"timeline.js" not in response.read():
+                raise RuntimeError("Time Atlas page failed")
+        for region, count in (("rostov", 55), ("krasnodar", 44)):
+            with urllib.request.urlopen(url + f"/api/timeline/series?region={region}&indicator=population_avg", timeout=10) as response:
+                timeline = json.load(response)
+                if response.status != 200 or timeline.get("total") != count or not timeline.get("years"):
+                    raise RuntimeError(f"Time Atlas series failed for {region}")
         try:
             urllib.request.urlopen(url + "/api/education/groups", timeout=5)
             raise RuntimeError("Education groups exposed to anonymous user")

@@ -214,7 +214,10 @@
                 (spec.due_at != null && Date.now() / 1000 > spec.due_at) ||
                 (entry.student_status === 'reviewed' && !spec.allow_resubmit) ||
                 (entry.student_status === 'submitted' && !spec.allow_resubmit);
-            actions(row, button('Открыть в лаборатории', () => { location.href = `/laboratory?assignment=${encodeURIComponent(entry.id)}`; }), submit);
+            const timeAtlas = !!spec.initial_settings?.timeline;
+            actions(row, button(timeAtlas ? 'Открыть Атлас во времени' : 'Открыть в лаборатории', () => {
+                location.href = `${timeAtlas ? '/timeline' : '/laboratory'}?assignment=${encodeURIComponent(entry.id)}`;
+            }), submit);
             assignments.append(row);
         });
         const submissions = $('edu-student-submissions');
@@ -243,6 +246,18 @@
             text('p', `Критерии: ${snap.assignment_specification.rubric}`));
         const results = document.createElement('pre'); results.textContent = JSON.stringify({ objects: snap.state.objects || [], compareItems: snap.state.compareItems || [] }, null, 2);
         summary.append(results); body.append(summary);
+        if (snap.state.timelineAnalysis) {
+            const analysis = snap.state.timelineAnalysis;
+            summary.append(text('p', `Time Atlas: ${analysis.indicator}; ${analysis.year_a}–${analysis.year_b}; ${analysis.method}; ${analysis.methodology || ''}`));
+            summary.append(text('p', `Единица: ${analysis.unit || 'не указана'}; полнота: ${analysis.coverage ?? '—'} из ${analysis.total ?? '—'} МО. ${analysis.quality_note || ''}`));
+            const temporalResults = Array.isArray(analysis.results) ? analysis.results : [];
+            const chosenResults = analysis.selected?.length ? temporalResults.filter((row) => analysis.selected.includes(row.oktmo)) : temporalResults.slice(0, 10);
+            const temporalPre = document.createElement('pre'); temporalPre.textContent = JSON.stringify(chosenResults, null, 2); summary.append(temporalPre);
+            const link = document.createElement('a');
+            link.href = `/timeline?${new URLSearchParams({ region: snap.region, indicator: analysis.indicator,
+                year: String(analysis.year), oktmo: analysis.selected?.[0] || '' })}`;
+            link.textContent = 'Открыть временную карту'; summary.append(link);
+        }
         if (submission.reviews.length) {
             body.append(text('h3', 'История проверки'));
             submission.reviews.forEach((review) => {
@@ -305,7 +320,7 @@
         }));
         $('edu-template').addEventListener('change', (event) => {
             const template = state.templates.find((entry) => entry.id === event.target.value);
-            if (template) { state.assignmentId = null; state.editingLayers = template.layers; state.editingSettings = {}; fillAssignment({ ...template, max_score: 10, description: template.report,
+            if (template) { state.assignmentId = null; state.editingLayers = template.layers; state.editingSettings = template.initial_settings || {}; fillAssignment({ ...template, max_score: 10, description: template.report,
                 instruction: `${template.instruction}\nВопросы: ${template.questions.join(' ')}` }); }
         });
         $('edu-assignment-reset').addEventListener('click', resetAssignment);
