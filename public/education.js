@@ -188,7 +188,7 @@
         empty(projects, state.projects.length ? '' : 'Сохранённых исследований пока нет.');
         state.projects.forEach((project) => {
             const row = item(project.title, project.region);
-            actions(row, button('Открыть', () => { location.href = `/laboratory?project=${project.id}`; }));
+            actions(row, button('Открыть', () => { location.href = `${project.title.startsWith('Map Studio · ') ? '/studio' : '/laboratory'}?project=${project.id}`; }));
             projects.append(row);
         });
         const assignments = $('edu-student-assignments');
@@ -214,9 +214,9 @@
                 (spec.due_at != null && Date.now() / 1000 > spec.due_at) ||
                 (entry.student_status === 'reviewed' && !spec.allow_resubmit) ||
                 (entry.student_status === 'submitted' && !spec.allow_resubmit);
-            const timeAtlas = !!spec.initial_settings?.timeline;
-            actions(row, button(timeAtlas ? 'Открыть Атлас во времени' : 'Открыть в лаборатории', () => {
-                location.href = `${timeAtlas ? '/timeline' : '/laboratory'}?assignment=${encodeURIComponent(entry.id)}`;
+            const timeAtlas = !!spec.initial_settings?.timeline, studio = !!spec.initial_settings?.studio;
+            actions(row, button(studio ? 'Открыть конструктор карт' : timeAtlas ? 'Открыть Атлас во времени' : 'Открыть в лаборатории', () => {
+                location.href = `${studio ? '/studio' : timeAtlas ? '/timeline' : '/laboratory'}?assignment=${encodeURIComponent(entry.id)}`;
             }), submit);
             assignments.append(row);
         });
@@ -257,6 +257,14 @@
             link.href = `/timeline?${new URLSearchParams({ region: snap.region, indicator: analysis.indicator,
                 year: String(analysis.year), oktmo: analysis.selected?.[0] || '' })}`;
             link.textContent = 'Открыть временную карту'; summary.append(link);
+        }
+        if (snap.state.studio) {
+            const studio = snap.state.studio, snapshot = studio.snapshot || {};
+            summary.append(text('p', `Map Studio: ${studio.source}, ${studio.indicator}, ${studio.year}; ${snapshot.coverage ?? '—'} МО с данными. ${snapshot.unit || ''}`));
+            const values = document.createElement('pre'); values.textContent = JSON.stringify({
+                values: snapshot.values || {}, limits: snapshot.limits || [], source: snapshot.attribution,
+                note: snapshot.note, settings: studio.settings || {} }, null, 2);
+            summary.append(values);
         }
         if (submission.reviews.length) {
             body.append(text('h3', 'История проверки'));

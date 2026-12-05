@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Конструктор карт — GeoAtlas</title>
+  <link rel="icon" href="/public/images/logo-sfedu-on-dark.png">
+  <link rel="stylesheet" href="/public/design-system.css"><link rel="stylesheet" href="/public/nav.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <link rel="stylesheet" href="/public/studio.css">
+  <script src="/public/theme.js"></script><script src="/public/nav.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="/public/studio.js" defer></script>
+</head>
+<body>
+  <header class="top-navbar" data-geoatlas-nav></header>
+  <main class="st-shell">
+    <header class="st-heading"><div><p class="st-eyebrow">GeoAtlas · картографическая мастерская</p>
+      <h1>Конструктор тематических карт</h1><p>Реальная муниципальная статистика на современных границах. Пропуски обозначены как «Нет данных».</p></div>
+      <div class="st-actions"><button id="st-save">Сохранить</button><button id="st-projects">Мои карты</button>
+        <button id="st-duplicate">Дублировать</button><button id="st-delete">Удалить</button></div></header>
+    <p id="st-status" role="status" aria-live="polite">Загрузка…</p>
+    <section class="st-workspace">
+      <aside class="st-panel st-data" aria-label="Данные">
+        <h2>Источники данных</h2>
+        <label>Регион <select id="st-region"><option value="rostov">Ростовская область</option><option value="krasnodar">Краснодарский край</option></select></label>
+        <label>Набор <select id="st-source"><option value="history">БДМО Росстата · исторические ряды</option><option value="terrain">Copernicus DEM · морфометрия</option><option value="landcover">ESA WorldCover · муниципальные доли</option><option value="custom">Мой CSV</option></select></label>
+        <label>Показатель <select id="st-indicator"></select></label><label>Год <select id="st-year"></select></label>
+        <p id="st-data-meta" class="st-muted"></p><p id="st-coverage" class="st-muted"></p>
+        <div id="st-import-panel" hidden><h3>Импорт CSV</h3>
+          <label>Файл UTF-8, до 256 КБ <input id="st-file" type="file" accept=".csv,text/csv"></label>
+          <label>Столбец значения <select id="st-column"></select></label>
+          <label>Название показателя <input id="st-custom-name" maxlength="100" placeholder="Название"></label>
+          <label>Единица <input id="st-custom-unit" maxlength="80" placeholder="например, человек"></label>
+          <label>Год <input id="st-custom-year" type="number" min="1800" max="2100" value="2024"></label>
+          <label>Источник <input id="st-custom-source" maxlength="500" placeholder="Организация или URL"></label>
+          <button id="st-import" type="button">Проверить и применить</button>
+          <div class="st-table-wrap"><table><thead><tr><th>Строка</th><th>ОКТМО</th><th>Значение</th><th>Статус</th></tr></thead><tbody id="st-import-preview"></tbody></table></div>
+          <p id="st-import-issues" class="st-muted"></p>
+        </div>
+        <p class="st-method-note">Сопоставление CSV выполняется только по точному восьмизначному ОКТМО. Импорт не меняет общую статистическую базу.</p>
+      </aside>
+      <div class="st-center">
+        <div class="st-map-head"><strong id="st-map-title">Новая карта</strong><span id="st-map-subtitle"></span>
+          <button id="st-fullscreen" type="button">Полный экран</button></div>
+        <div class="st-map-frame" id="st-map-frame"><div id="st-map"></div><div id="st-legend" class="st-legend" aria-live="polite"></div></div>
+        <div class="st-analysis"><div><h3>Распределение значений</h3><div class="st-chart"><canvas id="st-histogram"></canvas></div></div>
+          <div><h3>Выбранный муниципалитет</h3><p id="st-selection" class="st-muted">Выберите территорию на карте.</p>
+            <div id="st-pie" class="st-pie"></div></div></div>
+        <p id="st-warning" class="st-warning" hidden></p>
+      </div>
+      <aside class="st-panel st-settings" aria-label="Настройки карты">
+        <h2>Визуализация</h2><label>Способ <select id="st-method"><option value="choropleth">Картограмма</option><option value="symbols">Пропорциональные круги</option><option value="pie">Круговые картодиаграммы</option><option value="bars">Столбчатые картодиаграммы</option><option value="stacked">Составные столбцы</option></select></label>
+        <label id="st-secondary-wrap">Второй показатель <select id="st-secondary"></select></label>
+        <h2>Классификация</h2><label>Алгоритм <select id="st-class-method"><option value="equal">Равные интервалы</option><option value="quantile">Квантили</option><option value="jenks">Естественные границы (Дженкс)</option><option value="manual">Ручные границы</option></select></label>
+        <label>Число классов <input id="st-bins" type="number" min="2" max="9" value="5"></label>
+        <label id="st-manual-wrap" hidden>Границы через запятую <input id="st-manual" placeholder="0, 10, 20, …"></label>
+        <p id="st-breaks" class="st-muted"></p>
+        <h2>Оформление</h2><label>Палитра <select id="st-palette"><option value="blue">Синяя</option><option value="green">Зелёная</option><option value="orange">Оранжевая</option><option value="diverging">Расходящаяся</option><option value="custom">Своя</option></select></label>
+        <label id="st-colors-wrap" hidden>Цвета #RRGGBB через запятую <input id="st-colors" placeholder="#eff6ff, #3b82f6, …"></label>
+        <label>Цвет границ <input id="st-border" type="color" value="#334155"></label>
+        <label>Толщина границ <input id="st-width" type="range" min="0" max="4" step="0.2" value="0.8"></label>
+        <label>Прозрачность <input id="st-opacity" type="range" min="0.2" max="1" step="0.05" value="0.8"></label>
+        <label>Максимальный радиус символа <input id="st-radius" type="range" min="10" max="45" value="28"></label>
+        <label>Подложка <select id="st-basemap"><option value="light">Esri светлая</option><option value="dark">Esri тёмная</option></select></label>
+        <label class="st-check"><input id="st-names" type="checkbox"> Подписи МО</label><label class="st-check"><input id="st-values" type="checkbox"> Подписи значений</label>
+        <label class="st-check"><input id="st-hydro" type="checkbox"> Реки и водоёмы</label><label class="st-check"><input id="st-centers" type="checkbox"> Административные центры</label>
+        <h2>Легенда</h2><label>Заголовок легенды <input id="st-legend-title" maxlength="120"></label>
+        <h2>Печать и экспорт</h2><label>Название карты <input id="st-title" maxlength="120" value="Новая тематическая карта"></label>
+        <label>Подзаголовок <input id="st-subtitle" maxlength="180"></label>
+        <label>Автор (необязательно) <input id="st-author" maxlength="100"></label>
+        <label>Формат <select id="st-paper"><option value="A4">A4</option><option value="A3">A3</option></select></label>
+        <label>Ориентация <select id="st-orientation"><option value="landscape">Альбомная</option><option value="portrait">Книжная</option></select></label>
+        <label>Легенда в макете <select id="st-legend-place"><option value="right">Справа</option><option value="bottom">Снизу</option></select></label>
+        <div class="st-export-actions"><button id="st-preview">Предпросмотр</button><button id="st-png">PNG</button><button id="st-pdf">PDF через печать</button><button id="st-csv">CSV</button><button id="st-geojson">GeoJSON</button><button id="st-json">JSON проекта</button></div>
+        <label>Открыть JSON проекта <input id="st-json-file" type="file" accept=".json,application/json"></label>
+      </aside>
+    </section>
+    <p class="st-footer">Муниципальная статистика отображается на современных границах. Подложка © Esri; границы © участники OpenStreetMap (ODbL 1.0). Источник выбранного показателя указан в карте и экспорте.</p>
+  </main>
+  <dialog id="st-project-dialog"><h2>Мои карты</h2><div id="st-project-list"></div><button id="st-project-close">Закрыть</button></dialog>
+  <dialog id="st-print-dialog"><div class="st-print-toolbar"><button id="st-print-close">Закрыть</button><button id="st-print-button">Печать / сохранить PDF</button></div>
+    <article id="st-print-sheet"><h1 id="st-print-title"></h1><p id="st-print-subtitle"></p><div id="st-print-content"><img id="st-print-map" alt="Тематическая карта"><div id="st-print-legend"></div></div>
+      <div id="st-print-meta"></div><p class="st-print-attribution">Подложка © Esri · границы © OpenStreetMap (ODbL 1.0). Современные муниципальные границы.</p></article></dialog>
+</body>
+</html>

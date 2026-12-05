@@ -4828,6 +4828,7 @@ function showDistrictInfoCard(districtName, explicitOktmo) {
             ${passportBtnHtml}
             ${analyticsLinkHtml}
             ${(analyticsRegion && oktmo8) ? `<a href="/timeline?region=${encodeURIComponent(analyticsRegion)}&oktmo=${encodeURIComponent(oktmo8)}" class="passport-trigger-btn" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;">⏳ Динамика территории</a>` : ''}
+            ${(analyticsRegion && oktmo8) ? `<a href="/studio?region=${encodeURIComponent(analyticsRegion)}" class="passport-trigger-btn" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;">🎨 Создать тематическую карту</a>` : ''}
             <div style="margin-top: 8px;">
                 <span style="color: #64748B; font-size: 11px; font-weight: 600;">Граничит с:</span>
                 <div style="margin-top: 4px; display: flex; flex-wrap: wrap;">${neighborsHtml}</div>

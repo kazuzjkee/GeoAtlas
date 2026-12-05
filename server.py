@@ -1547,6 +1547,10 @@ _register_education_routes(app, base_dir=BASE_DIR, require_authenticated_user=re
 from routers.timeline import register_timeline_routes as _register_timeline_routes
 _register_timeline_routes(app, base_dir=BASE_DIR, load_bundle=_load_analytics_region_bundle)
 
+from routers.studio import register_studio_routes as _register_studio_routes
+_register_studio_routes(app, base_dir=BASE_DIR, load_bundle=_load_analytics_region_bundle,
+                        load_terrain_stats=_load_terrain_municipal_stats)
+
 
 @app.get("/api/terrain/{region}/metadata")
 def api_terrain_metadata(region: str) -> Dict[str, Any]:

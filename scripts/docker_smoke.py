@@ -96,6 +96,9 @@ def main(image: str, require_terrain: bool = False) -> None:
         with urllib.request.urlopen(url + "/timeline", timeout=10) as response:
             if response.status != 200 or b"timeline.js" not in response.read():
                 raise RuntimeError("Time Atlas page failed")
+        with urllib.request.urlopen(url + "/studio", timeout=10) as response:
+            if response.status != 200 or b"studio.js" not in response.read():
+                raise RuntimeError("Map Studio page failed")
         for region, count in (("rostov", 55), ("krasnodar", 44)):
             with urllib.request.urlopen(url + f"/api/timeline/series?region={region}&indicator=population_avg", timeout=10) as response:
                 timeline = json.load(response)

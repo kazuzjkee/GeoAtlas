@@ -103,12 +103,15 @@ def register_laboratory_routes(
 
     def api_lab_project_create(req: LabProjectRequest, user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
         import lab_engine
+        from studio_core import validate_studio_state
         title = lab_engine.sanitize_text(req.title, 120)
         if not title:
             raise HTTPException(status_code=400, detail="Укажите название исследования")
         desc = lab_engine.sanitize_text(req.description, 500)
         reg = req.region if req.region in terrain.REGIONS else "rostov"
         try:
+            if req.state and "studio" in req.state:
+                validate_studio_state(req.state, reg, set(load_analytics_region_bundle(reg)["territories"]))
             proj = db.create_lab_project(int(user["id"]), title, desc, reg, req.state or {})
             return {"project": proj}
         except ValueError as exc:
@@ -116,12 +119,15 @@ def register_laboratory_routes(
 
     def api_lab_project_update(project_id: int, req: LabProjectRequest, user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
         import lab_engine
+        from studio_core import validate_studio_state
         title = lab_engine.sanitize_text(req.title, 120)
         if not title:
             raise HTTPException(status_code=400, detail="Укажите название исследования")
         desc = lab_engine.sanitize_text(req.description, 500)
         reg = req.region if req.region in terrain.REGIONS else "rostov"
         try:
+            if req.state and "studio" in req.state:
+                validate_studio_state(req.state, reg, set(load_analytics_region_bundle(reg)["territories"]))
             proj = db.update_lab_project(int(user["id"]), project_id, title, desc, reg, req.state)
             if not proj:
                 raise HTTPException(status_code=404, detail="Исследование не найдено")

@@ -898,6 +898,7 @@
         if (!res.ok) return;
         const { project } = await res.json();
         const st = project.state || {};
+        if (st.studio) { location.href = `/studio?project=${project.id}`; return; }
         state.activeProjectId = project.id;
         $('lab-proj-title').value = project.title || '';
         $('lab-proj-desc').value = project.description || '';
