@@ -24,7 +24,7 @@ GeoAtlas использует реальные **Copernicus Sentinel-2 Level-2A 
 
 ## Ресурсы и воспроизведение
 
-Шесть производных `.npz` занимают около **46,1 МиБ**. Сырые сцены и COG не помещаются в Git. Постоянный локальный кэш STAC и подготовленных массивов расположен в `geodata/sentinel-cache/` и `geodata/sentinel/`. ETL требует отдельного окружения с Rasterio, GDAL, PyProj, Shapely, NumPy и Pillow:
+Шесть производных `.npz` занимают **46 080 558 байт** (46,1 МБ или около 44,0 МиБ). Сырые сцены и COG не помещаются в Git. Постоянный локальный кэш STAC и подготовленных массивов расположен в `geodata/sentinel-cache/` и `geodata/sentinel/`. ETL требует отдельного окружения с Rasterio, GDAL, PyProj, Shapely, NumPy и Pillow:
 
 ```bash
 python scripts/build_sentinel.py --region both --period all
