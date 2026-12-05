@@ -138,6 +138,10 @@
                 <span class="tab-icon">📜</span>
                 <span class="tab-text">Журнал событий</span>
             </button>
+            <button type="button" class="admin-tab-btn" data-tab="tab-legal-compliance" data-admin-only="1" onclick="switchAdminTab('tab-legal-compliance')">
+                <span class="tab-icon">⚖️</span>
+                <span class="tab-text">ПДн и жалобы</span>
+            </button>
         </div>
     </aside>
 
@@ -1128,6 +1132,61 @@
                         </tr>
                     </thead>
                     <tbody id="al-table-body"></tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+
+    <!-- ВКЛАДКА 14: ОБРАЩЕНИЯ СУБЪЕКТОВ ПДн И ЖАЛОБЫ (152-ФЗ / 149-ФЗ) -->
+    <div class="admin-tab-pane" id="tab-legal-compliance" style="display: none;">
+        <section class="panel-card" style="padding: 20px; margin-bottom: 18px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 14px;">
+                <div>
+                    <h2 style="margin: 0; font-size: 18px;">⚖️ Обращения субъектов ПДн (152-ФЗ)</h2>
+                    <p style="margin: 4px 0 0; font-size: 13px; color: var(--text-light);">Контроль сроков по ст. 14, 20, 21 152-ФЗ (7/10 раб. дн. и 30 дн. на отзыв) и рассмотрение заявок пользователей.</p>
+                </div>
+                <button type="button" class="btn btn-secondary" id="lc-refresh-btn" onclick="loadLegalComplianceAdmin()">🔄 Обновить</button>
+            </div>
+            <div id="lc-kpi-row" style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px;"></div>
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Пользователь</th>
+                            <th>Тип и пояснение</th>
+                            <th>Срок по 152-ФЗ</th>
+                            <th>Статус</th>
+                            <th>Решение администратора</th>
+                        </tr>
+                    </thead>
+                    <tbody id="lc-privacy-requests-body">
+                        <tr><td colspan="6">Загрузка...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <section class="panel-card" style="padding: 20px;">
+            <div style="margin-bottom: 14px;">
+                <h2 style="margin: 0; font-size: 18px;">🛡️ Жалобы на пользовательские материалы (149-ФЗ)</h2>
+                <p style="margin: 4px 0 0; font-size: 13px; color: var(--text-light);">Временное ограничение доступа (HTTP 451), снятие ограничения и фиксация административных решений.</p>
+            </div>
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Заявитель</th>
+                            <th>Объект</th>
+                            <th>Причина и детали</th>
+                            <th>Статус</th>
+                            <th>Действие модерации</th>
+                        </tr>
+                    </thead>
+                    <tbody id="lc-content-reports-body">
+                        <tr><td colspan="6">Загрузка...</td></tr>
+                    </tbody>
                 </table>
             </div>
         </section>

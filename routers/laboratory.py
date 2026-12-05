@@ -103,7 +103,13 @@ def register_laboratory_routes(
 
     def api_lab_project_create(req: LabProjectRequest, user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
         import lab_engine
+        import legal_store
         from studio_core import validate_studio_state
+        if user.get("id") is not None:
+            try:
+                legal_store.require_pd_processing_allowed(int(user["id"]))
+            except legal_store.LegalError as exc:
+                raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
         title = lab_engine.sanitize_text(req.title, 120)
         if not title:
             raise HTTPException(status_code=400, detail="Укажите название исследования")
@@ -127,7 +133,13 @@ def register_laboratory_routes(
 
     def api_lab_project_update(project_id: int, req: LabProjectRequest, user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
         import lab_engine
+        import legal_store
         from studio_core import validate_studio_state
+        if user.get("id") is not None:
+            try:
+                legal_store.require_pd_processing_allowed(int(user["id"]))
+            except legal_store.LegalError as exc:
+                raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
         title = lab_engine.sanitize_text(req.title, 120)
         if not title:
             raise HTTPException(status_code=400, detail="Укажите название исследования")

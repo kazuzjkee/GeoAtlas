@@ -20,3 +20,11 @@
 ## 2. Зависимости Python и JavaScript
 - Python (`requirements.txt`): FastAPI (MIT), OpenTelemetry API (Apache-2.0), Uvicorn (BSD-3-Clause), NumPy (BSD-3-Clause), GeoPandas (BSD-3-Clause), Shapely (BSD-3-Clause), Folium (MIT), Pydantic (MIT), python-dotenv (BSD-3-Clause), cryptography (Apache-2.0 / BSD), Pillow (HPND).
 - JavaScript (CDN): Leaflet (BSD-2-Clause), MapLibre GL JS (BSD-3-Clause), Chart.js (MIT), html2pdf.js (MIT). Все лицензии совместимы с образовательным использованием.
+
+## 3. План пошагового устранения архивных файлов GADM и контроля HydroSHEDS
+
+1. **HydroSHEDS v1 (`/hydrology`):** остаётся отключённым (`GEOATLAS_HYDROLOGY_ENABLED=0`), не включается в Git и GHCR. Активируется оператором только после юридического согласования условий `HydroSHEDS v1 License Agreement` для конечных пользователей.
+2. **Архивные файлы GADM 4.1 (`Py_Geo/shape/russia/gadm41_RUS_1.*`):**
+   - Не переписывать историю Git автоматически во время текущей разработки.
+   - **Шаг 1 (после утверждения владельца репозитория):** удалить `Py_Geo/shape/russia/gadm41_RUS_1.*` отдельным коммитом из ветки `main` и заменить при необходимости на открытый/официальный источник с совместимой лицензией.
+   - **Шаг 2 (при публикации открытого репозитория вне закрытого контура):** создать согласованную резервную копию репозитория и выполнить отдельную очистку истории (`git filter-repo --path Py_Geo/shape/russia --invert-paths`) или перевести репозиторий в private.

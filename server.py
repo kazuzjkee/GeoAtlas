@@ -546,8 +546,12 @@ async def security_headers(request: Request, call_next):
     )
 
     path = request.url.path
-    private_prefixes = ("/api/auth/", "/api/student/", "/api/results/", "/api/admin/", "/api/exam/", "/api/duel/", "/api/privacy/", "/account/", "/public/maps/", "/map", "/region/")
-    if (response.status_code in (200, 304) and re.fullmatch(
+    private_prefixes = ("/api/auth/", "/api/student/", "/api/results/", "/api/admin/", "/api/exam/", "/api/duel/", "/public/maps/", "/map", "/region/")
+    if path.startswith("/api/privacy/") or path.startswith("/account/"):
+        response.headers["Cache-Control"] = "private, no-store, no-cache, must-revalidate"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+    elif (response.status_code in (200, 304) and re.fullmatch(
         r"/public/maps/(rostov|krasnodar|russia)_(rivers|water_bodies)_[a-f0-9]{16}\.geojson", path
     )):
         response.headers["Cache-Control"] = "private, max-age=31536000, immutable"
@@ -633,7 +637,9 @@ class RegisterRequest(BaseModel):
     accept_terms: bool = False
     accept_pd_consent: bool = False
     terms_version: str = ""
+    terms_sha256: str = ""
     consent_version: str = ""
+    consent_sha256: str = ""
     notify_optional: bool = False
     group_num: str = ""
 
@@ -2027,13 +2033,19 @@ def api_analytics_compare(
 
 @app.get("/api/auth/config")
 def get_auth_public_config() -> Dict[str, Any]:
+    import legal_store
     oidc = auth_service.get_oidc_config()
+    reg_policy = legal_store.registration_policy()
     return {
         "status": "ok",
         "oidc_enabled": oidc["enabled"],
         "oidc_provider_label": "Войти через аккаунт ЮФУ",
         "trusted_university_domains": auth_service.get_trusted_university_domains(),
         "min_password_length": 8,
+        "legal_status": reg_policy["legal_status"],
+        "registration_allowed": reg_policy["allowed"],
+        "registration_mode": reg_policy["mode"],
+        "registration_notice": reg_policy["notice"],
     }
 
 
@@ -2044,10 +2056,15 @@ def get_current_user_me(user: Dict[str, Any] = Depends(require_authenticated_use
 
 @app.post("/api/auth/register")
 def register_account(req: RegisterRequest, request: Request) -> Dict[str, Any]:
+    import legal_store
     client_ip = request.client.host if request.client else "unknown"
     email = auth_service.normalize_email(req.email)
     if not check_rate_limit(f"reg:{client_ip}") or not check_rate_limit(f"reg:{email}"):
         raise HTTPException(status_code=429, detail="Слишком много запросов. Подождите минуту.")
+
+    reg_policy = legal_store.registration_policy()
+    if not reg_policy["allowed"]:
+        raise HTTPException(status_code=503, detail=reg_policy["notice"])
 
     if not auth_service.is_valid_email(email):
         raise HTTPException(status_code=400, detail="Введите корректный адрес электронной почты.")
@@ -2063,6 +2080,12 @@ def register_account(req: RegisterRequest, request: Request) -> Dict[str, Any]:
     if not req.accept_pd_consent:
         raise HTTPException(status_code=400, detail="Необходимо оформить отдельное согласие на обработку персональных данных (ст. 9 152-ФЗ).")
 
+    try:
+        legal_store.validate_doc_acceptance("terms", doc_version=req.terms_version, doc_sha256=req.terms_sha256)
+        legal_store.validate_doc_acceptance("consent", doc_version=req.consent_version, doc_sha256=req.consent_sha256)
+    except legal_store.LegalError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+
     pw_hash = auth_service.hash_password(req.password)
     pending_user, already_verified = db.upsert_pending_registration_user(
         email=email,
@@ -2075,14 +2098,28 @@ def register_account(req: RegisterRequest, request: Request) -> Dict[str, Any]:
     if already_verified:
         return {"status": "ok", "message": generic_msg}
 
-    import legal_store
     ip_hash = auth_service.hash_token(client_ip, "consent-ip")
     ua = request.headers.get("user-agent", "")
     uid = int(pending_user["id"])
-    legal_store.record_consent(uid, "terms", "terms_of_use", doc_version=req.terms_version, ip_hash=ip_hash, user_agent=ua, extra={"source": "register"})
-    legal_store.record_consent(uid, "consent", "personal_data_processing", doc_version=req.consent_version, ip_hash=ip_hash, user_agent=ua, extra={"source": "register"})
-    if req.notify_optional:
-        legal_store.record_consent(uid, "privacy", "optional_notifications", doc_version=req.terms_version, ip_hash=ip_hash, user_agent=ua, extra={"source": "register"})
+    reg_extra = {"source": "register", "registration_mode": reg_policy["mode"]}
+    try:
+        legal_store.record_consent(
+            uid, "terms", "terms_of_use",
+            doc_version=req.terms_version, doc_sha256=req.terms_sha256,
+            ip_hash=ip_hash, user_agent=ua, extra=reg_extra,
+        )
+        legal_store.record_consent(
+            uid, "consent", "personal_data_processing",
+            doc_version=req.consent_version, doc_sha256=req.consent_sha256,
+            ip_hash=ip_hash, user_agent=ua, extra=reg_extra,
+        )
+        if req.notify_optional:
+            legal_store.record_consent(
+                uid, "privacy", "optional_notifications",
+                ip_hash=ip_hash, user_agent=ua, extra=reg_extra,
+            )
+    except legal_store.LegalError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
     legal_store.update_privacy_prefs(uid, bool(req.notify_optional))
 
     code = f"{secrets.randbelow(900000) + 100000}"
@@ -2618,7 +2655,9 @@ def post_telemetry_event(req: TelemetryEventRequest, request: Request) -> Dict[s
     user = get_optional_current_user(request)
     actor_hash = ""
     if user and user.get("id"):
-        actor_hash = hashlib.sha256(f"u:{user['id']}".encode("utf-8")).hexdigest()[:16]
+        import legal_store
+        if not legal_store.is_pd_processing_restricted(int(user["id"])):
+            actor_hash = hashlib.sha256(f"u:{user['id']}".encode("utf-8")).hexdigest()[:16]
     db.record_telemetry_event(et, target=(req.target or "").strip(), actor_hash=actor_hash)
     return {"status": "ok"}
 

@@ -1,5 +1,5 @@
 // GeoAtlas: cache only public application assets.
-const CACHE_NAME = 'geoatlas-public-v11';
+const CACHE_NAME = 'geoatlas-public-v12';
 const PUBLIC_ASSETS = new Set([
     '/quiz.js', '/public/theme.js', '/public/nav.js', '/public/nav.css',
     '/public/map.css', '/public/map-controls.css', '/public/map-controls.js',
@@ -61,6 +61,7 @@ self.addEventListener('fetch', (event) => {
     const request = event.request;
     const url = new URL(request.url);
     if (url.origin !== self.location.origin || request.method !== 'GET') return;
+    if (url.pathname.startsWith('/api/privacy/') || url.pathname.startsWith('/api/auth/') || url.pathname.startsWith('/account/')) return;
 
     if (!isPublicAsset(request, url)) {
         event.respondWith(fetch(new Request(request, { cache: 'no-store' }))

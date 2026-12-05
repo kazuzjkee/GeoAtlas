@@ -535,6 +535,9 @@ def test_legacy_teacher_sha256_upgrades_to_scrypt_on_login(anon_client):
 def test_csrf_origin_and_referer_validation(anon_client, monkeypatch):
     monkeypatch.setenv("ENVIRONMENT", "production")
     monkeypatch.setenv("CSRF_TRUSTED_ORIGINS", "https://geoatlas.sfedu.ru")
+    monkeypatch.setenv("GEOATLAS_LEGAL_STATUS", "approved")
+    monkeypatch.setenv("GEOATLAS_OPERATOR_NAME", "Тестовый оператор")
+    monkeypatch.setenv("GEOATLAS_OPERATOR_CONTACT_EMAIL", "privacy@sfedu.test")
 
     payload = {
         "email": "csrf_ok@sfedu.ru",

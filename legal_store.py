@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -21,6 +22,7 @@ VALID_CONSENT_PURPOSES = (
     "optional_notifications",
 )
 VALID_REPORT_TARGETS = ("atlas", "lab_project", "comment", "other")
+CONSENT_PROOF_RETENTION_DAYS = 1095  # 3 years (ГК РФ ст. 196, ч. 3 ст. 9 152-ФЗ)
 
 
 class LegalError(ValueError):
@@ -43,6 +45,87 @@ def _operator_config() -> dict[str, Any]:
         "operator_email": op_email or "Не подтверждён (указывается оператором при развёртывании)",
         "operator_address": op_addr or "Уточняется у оператора информационной системы",
         "approved_by_label": approved_by if is_approved else "",
+    }
+
+
+def registration_policy() -> dict[str, Any]:
+    """Allow public registration only with approved legal docs or explicit non-production/synthetic test mode."""
+    op = _operator_config()
+    env = os.environ.get("ENVIRONMENT", "development").strip().lower()
+    allow_draft = os.environ.get("GEOATLAS_ALLOW_DRAFT_REGISTRATION", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    )
+    if op["status"] == "approved":
+        return {
+            "allowed": True,
+            "mode": "approved",
+            "legal_status": op["status"],
+            "notice": "",
+        }
+    if env != "production" or allow_draft:
+        return {
+            "allowed": True,
+            "mode": "synthetic_test",
+            "legal_status": op["status"],
+            "notice": (
+                "Тестовый режим с проектами правовых документов: используйте только синтетические "
+                "тестовые учётные записи без реальных персональных данных."
+            ),
+        }
+    return {
+        "allowed": False,
+        "mode": "blocked_draft",
+        "legal_status": op["status"],
+        "notice": (
+            "Публичная регистрация временно приостановлена: правовые документы и реквизиты "
+            "оператора находятся в статусе проекта до согласования с университетом."
+        ),
+    }
+
+
+def _minimize_user_agent(ua: str) -> str:
+    """Minimize User-Agent for proportionality under 152-ФЗ (no raw IP or bloated strings)."""
+    compact = re.sub(r"\s+", " ", (ua or "").strip())
+    return compact[:100]
+
+
+def _add_business_days(ts: float, business_days: int) -> float:
+    dt = datetime.fromtimestamp(float(ts), tz=timezone.utc)
+    remaining = int(business_days)
+    while remaining > 0:
+        dt = dt + timedelta(days=1)
+        if dt.weekday() < 5:
+            remaining -= 1
+    return dt.timestamp()
+
+
+def _request_deadline_info(
+    request_type: str,
+    created_at: float,
+    status: str,
+    now: float | None = None,
+) -> dict[str, Any]:
+    cur_now = float(now if now is not None else time.time())
+    if request_type == "rectify":
+        due_at = _add_business_days(created_at, 7)
+        basis = "7 раб. дн. (ч. 3 ст. 20, ч. 1 ст. 21 152-ФЗ)"
+    elif request_type in ("access_info", "delete_account"):
+        due_at = _add_business_days(created_at, 10)
+        basis = "10 раб. дн., продл. до +5 (ч. 1 ст. 20 152-ФЗ)"
+    else:
+        due_at = float(created_at) + 30 * 86400
+        basis = "до 30 дн. (ч. 5 ст. 21 152-ФЗ)"
+    is_open = status in ("open", "in_review")
+    remaining_sec = due_at - cur_now
+    days_remaining = int(remaining_sec // 86400)
+    return {
+        "due_at": due_at,
+        "deadline_basis": basis,
+        "days_remaining": days_remaining,
+        "is_overdue": bool(is_open and remaining_sec < 0),
+        "is_due_soon": bool(is_open and 0 <= remaining_sec <= 3 * 86400),
     }
 
 
@@ -323,26 +406,51 @@ def get_doc_meta(doc_key: str) -> dict[str, Any]:
     raise LegalError(404, "Юридический документ не найден")
 
 
+def validate_doc_acceptance(
+    doc_key: str,
+    *,
+    doc_version: str = "",
+    doc_sha256: str = "",
+) -> dict[str, Any]:
+    meta = get_doc_meta(doc_key)
+    ver_in = doc_version.strip()
+    sha_in = doc_sha256.strip().lower()
+    if ver_in and ver_in != meta["version"]:
+        raise LegalError(
+            409,
+            f"Версия документа «{doc_key}» устарела ({ver_in} != {meta['version']}). Обновите страницу и ознакомьтесь с актуальной редакцией.",
+        )
+    if sha_in and sha_in != meta["sha256"].lower():
+        raise LegalError(
+            409,
+            f"Контрольная сумма SHA-256 документа «{doc_key}» не совпадает с актуальным текстом. Обновите страницу и повторите подтверждение.",
+        )
+    return meta
+
+
 def record_consent(
     user_id: int,
     doc_key: str,
     purpose: str,
     *,
     doc_version: str = "",
+    doc_sha256: str = "",
     ip_hash: str = "",
     user_agent: str = "",
     extra: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     if purpose not in VALID_CONSENT_PURPOSES:
         raise LegalError(400, "Недопустимая цель согласия")
-    meta = get_doc_meta(doc_key)
-    ver = doc_version.strip() or meta["version"]
+    meta = validate_doc_acceptance(doc_key, doc_version=doc_version, doc_sha256=doc_sha256)
+    ver = meta["version"]
     now = time.time()
     evidence = {
         "route": meta["route"],
         "document_status": meta["status"],
         "ip_hash": ip_hash[:64] if ip_hash else "",
-        "user_agent": (user_agent or "")[:200],
+        "user_agent": _minimize_user_agent(user_agent),
+        "proof_retention_days": CONSENT_PROOF_RETENTION_DAYS,
+        "proof_expires_at": int(now + CONSENT_PROOF_RETENTION_DAYS * 86400),
         **(extra or {}),
     }
     with _transaction() as conn:
@@ -353,6 +461,13 @@ def record_consent(
             (user_id, doc_key, ver, purpose, now, meta["sha256"], json.dumps(evidence, ensure_ascii=False)),
         )
         cid = int(cur.lastrowid)
+        if purpose == "optional_notifications":
+            conn.execute(
+                """INSERT INTO user_privacy_prefs(user_id, optional_email_notifications, updated_at)
+                   VALUES (?, 1, ?)
+                   ON CONFLICT(user_id) DO UPDATE SET optional_email_notifications=1, updated_at=excluded.updated_at""",
+                (user_id, now),
+            )
     db.record_audit_event(
         "pd_consent_granted",
         actor_role="user",
@@ -369,6 +484,47 @@ def record_consent(
         "revoked_at": None,
         "doc_sha256": meta["sha256"],
     }
+
+
+def is_pd_processing_restricted(user_id: int) -> bool:
+    """True when the user explicitly revoked personal_data_processing consent and has not re-granted it."""
+    with _read_conn() as conn:
+        row = conn.execute(
+            """SELECT status FROM user_consents
+               WHERE user_id=? AND purpose='personal_data_processing'
+               ORDER BY id DESC LIMIT 1""",
+            (user_id,),
+        ).fetchone()
+    return bool(row and row["status"] == "revoked")
+
+
+def require_pd_processing_allowed(user_id: int) -> None:
+    if is_pd_processing_restricted(user_id):
+        raise LegalError(
+            403,
+            "Обработка персональных данных для новых операций приостановлена после отзыва согласия "
+            "(ст. 9, 21 152-ФЗ). Возобновите согласие в кабинете /account/privacy или дождитесь решения оператора.",
+        )
+
+
+def can_send_optional_email(user_id: int) -> bool:
+    """True only when user has active notification preference, active opt-in consent, and non-revoked PD consent."""
+    if is_pd_processing_restricted(user_id):
+        return False
+    with _read_conn() as conn:
+        pref = conn.execute(
+            "SELECT optional_email_notifications FROM user_privacy_prefs WHERE user_id=?",
+            (user_id,),
+        ).fetchone()
+        if not pref or not bool(pref["optional_email_notifications"]):
+            return False
+        consent = conn.execute(
+            """SELECT status FROM user_consents
+               WHERE user_id=? AND purpose='optional_notifications'
+               ORDER BY id DESC LIMIT 1""",
+            (user_id,),
+        ).fetchone()
+    return bool(consent and consent["status"] == "granted")
 
 
 def list_user_consents(user_id: int) -> list[dict[str, Any]]:
@@ -410,14 +566,25 @@ def revoke_consent(user_id: int, consent_id: int, *, reason: str = "") -> dict[s
             "UPDATE user_consents SET status='revoked', revoked_at=? WHERE id=? AND user_id=?",
             (now, consent_id, user_id),
         )
-        if row["purpose"] == "optional_notifications":
+        if row["purpose"] in ("optional_notifications", "personal_data_processing"):
             conn.execute(
                 """INSERT INTO user_privacy_prefs(user_id, optional_email_notifications, updated_at)
                    VALUES (?, 0, ?)
                    ON CONFLICT(user_id) DO UPDATE SET optional_email_notifications=0, updated_at=excluded.updated_at""",
                 (user_id, now),
             )
-        if clean_reason:
+        if row["purpose"] == "personal_data_processing":
+            conn.execute(
+                """UPDATE user_consents SET status='revoked', revoked_at=?
+                   WHERE user_id=? AND purpose='optional_notifications' AND status='granted'""",
+                (now, user_id),
+            )
+        ticket_reason = clean_reason or (
+            "Отзыв согласия на обработку ПДн в кабинете (ст. 9, ч. 5 ст. 21 152-ФЗ)"
+            if row["purpose"] == "personal_data_processing"
+            else ""
+        )
+        if ticket_reason:
             req_id = f"req_{uuid.uuid4().hex[:12]}"
             conn.execute(
                 """INSERT INTO privacy_requests(id, user_id, request_type, status, payload_json, created_at, updated_at)
@@ -425,7 +592,15 @@ def revoke_consent(user_id: int, consent_id: int, *, reason: str = "") -> dict[s
                 (
                     req_id,
                     user_id,
-                    json.dumps({"consent_id": consent_id, "doc_key": row["doc_key"], "reason": clean_reason}, ensure_ascii=False),
+                    json.dumps(
+                        {
+                            "consent_id": consent_id,
+                            "doc_key": row["doc_key"],
+                            "purpose": row["purpose"],
+                            "reason": ticket_reason,
+                        },
+                        ensure_ascii=False,
+                    ),
                     now,
                     now,
                 ),
@@ -433,9 +608,16 @@ def revoke_consent(user_id: int, consent_id: int, *, reason: str = "") -> dict[s
     db.record_audit_event(
         "pd_consent_revoked",
         actor_role="user",
-        summary=f"Отозвано согласие #{consent_id} ({row['doc_key']})",
+        summary=f"Отозвано согласие #{consent_id} ({row['doc_key']}, {row['purpose']})",
     )
-    return {"id": consent_id, "status": "revoked", "revoked_at": now}
+    return {
+        "id": consent_id,
+        "purpose": row["purpose"],
+        "status": "revoked",
+        "revoked_at": now,
+        "pd_processing_restricted": is_pd_processing_restricted(user_id),
+        "optional_email_notifications": can_send_optional_email(user_id),
+    }
 
 
 def list_active_sessions(user_id: int, current_session_hash: str | None = None) -> list[dict[str, Any]]:
@@ -494,8 +676,15 @@ def revoke_other_sessions(user_id: int, current_session_hash: str | None) -> dic
 
 
 def update_privacy_prefs(user_id: int, optional_email_notifications: bool) -> dict[str, Any]:
+    enable = bool(optional_email_notifications)
+    if enable and is_pd_processing_restricted(user_id):
+        raise LegalError(
+            403,
+            "Невозможно включить необязательные уведомления при отозванном согласии на обработку ПДн.",
+        )
     now = time.time()
-    val = 1 if optional_email_notifications else 0
+    val = 1 if enable else 0
+    needs_consent_grant = False
     with _transaction() as conn:
         conn.execute(
             """INSERT INTO user_privacy_prefs(user_id, optional_email_notifications, updated_at)
@@ -503,7 +692,32 @@ def update_privacy_prefs(user_id: int, optional_email_notifications: bool) -> di
                ON CONFLICT(user_id) DO UPDATE SET optional_email_notifications=excluded.optional_email_notifications, updated_at=excluded.updated_at""",
             (user_id, val, now),
         )
-    return {"optional_email_notifications": bool(val), "updated_at": now}
+        if not enable:
+            conn.execute(
+                """UPDATE user_consents SET status='revoked', revoked_at=?
+                   WHERE user_id=? AND purpose='optional_notifications' AND status='granted'""",
+                (now, user_id),
+            )
+        else:
+            latest_opt = conn.execute(
+                """SELECT status FROM user_consents
+                   WHERE user_id=? AND purpose='optional_notifications'
+                   ORDER BY id DESC LIMIT 1""",
+                (user_id,),
+            ).fetchone()
+            needs_consent_grant = not (latest_opt and latest_opt["status"] == "granted")
+    if enable and needs_consent_grant:
+        record_consent(
+            user_id,
+            "privacy",
+            "optional_notifications",
+            extra={"source": "privacy_prefs"},
+        )
+    return {
+        "optional_email_notifications": bool(val),
+        "can_send_optional_email": can_send_optional_email(user_id),
+        "updated_at": now,
+    }
 
 
 def rectify_user_profile(user_id: int, *, full_name: str, grp: str = "") -> dict[str, Any]:
@@ -546,6 +760,7 @@ def create_privacy_request(user_id: int, request_type: str, note: str = "") -> d
         "resolution_note": "",
         "created_at": now,
         "updated_at": now,
+        **_request_deadline_info(request_type, now, "open", now=now),
     }
 
 
@@ -553,6 +768,7 @@ def get_privacy_overview(user_id: int, current_session_hash: str | None = None) 
     ensure_legal_documents()
     bundle = get_legal_documents_bundle()
     consent_doc = next(d for d in bundle["documents"] if d["doc_key"] == "consent")
+    privacy_doc = next(d for d in bundle["documents"] if d["doc_key"] == "privacy")
     with _read_conn() as conn:
         u = conn.execute(
             "SELECT id, email, full_name, grp, role, email_verified, university_verified, accepted_terms_at, created_at FROM users WHERE id=?",
@@ -576,14 +792,21 @@ def get_privacy_overview(user_id: int, current_session_hash: str | None = None) 
         and c["doc_version"] == consent_doc["version"]
         for c in consents
     )
+    now = time.time()
+    restricted = is_pd_processing_restricted(user_id)
     return {
         "profile": dict(u),
         "legal_status": bundle["status"],
         "operator": bundle["operator"],
         "current_consent_version": consent_doc["version"],
+        "current_consent_sha256": consent_doc["sha256"],
+        "current_privacy_version": privacy_doc["version"],
+        "current_privacy_sha256": privacy_doc["sha256"],
         "requires_consent_review": not has_active_consent,
+        "pd_processing_restricted": restricted,
+        "can_send_optional_email": can_send_optional_email(user_id),
         "preferences": {
-            "optional_email_notifications": bool(pref["optional_email_notifications"]) if pref else False,
+            "optional_email_notifications": False if restricted else (bool(pref["optional_email_notifications"]) if pref else False),
             "updated_at": pref["updated_at"] if pref else None,
         },
         "consents": consents,
@@ -596,6 +819,7 @@ def get_privacy_overview(user_id: int, current_session_hash: str | None = None) 
                 "resolution_note": r["resolution_note"],
                 "created_at": r["created_at"],
                 "updated_at": r["updated_at"],
+                **_request_deadline_info(r["request_type"], r["created_at"], r["status"], now=now),
             }
             for r in req_rows
         ],
@@ -682,12 +906,22 @@ def create_content_report(
 
 
 def list_privacy_requests_admin() -> list[dict[str, Any]]:
+    now = time.time()
     with _read_conn() as conn:
         rows = conn.execute(
             """SELECT r.*, u.email, u.full_name, u.role FROM privacy_requests r
                JOIN users u ON u.id=r.user_id ORDER BY r.created_at DESC"""
         ).fetchall()
-    return [dict(r) for r in rows]
+    items: list[dict[str, Any]] = []
+    for r in rows:
+        item = dict(r)
+        try:
+            item["payload"] = json.loads(item.get("payload_json") or "{}")
+        except Exception:
+            item["payload"] = {}
+        item.update(_request_deadline_info(item["request_type"], item["created_at"], item["status"], now=now))
+        items.append(item)
+    return items
 
 
 def resolve_privacy_request_admin(admin_id: int, req_id: str, *, status: str, resolution_note: str = "") -> dict[str, Any]:

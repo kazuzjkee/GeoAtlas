@@ -23,6 +23,7 @@ def legal_db(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DATA_DIR", str(data_dir))
     monkeypatch.setattr(db, "DB_FILE", str(data_dir / "geoatlas.db"))
     monkeypatch.setattr(auth_service, "_CACHED_PEPPER", None)
+    server._rate_limit_store.clear()
     auth_service.MOCK_MAILBOX.clear()
     db.init_db()
     with db._conn() as conn:
@@ -203,3 +204,174 @@ def test_privacy_cabinet_isolation_revocation_sessions_and_content_moderation(le
 
     # Student sees HTTP 451 on restricted atlas
     assert c10.get(f"/api/atlases/{created['id']}").status_code == 451
+
+
+def test_production_draft_blocks_registration_and_allows_synthetic_or_approved(legal_db, monkeypatch):
+    anon = TestClient(server.app, headers={"Sec-Fetch-Site": "same-origin"})
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("GEOATLAS_LEGAL_STATUS", "draft")
+    monkeypatch.delenv("GEOATLAS_ALLOW_DRAFT_REGISTRATION", raising=False)
+
+    cfg = anon.get("/api/auth/config").json()
+    assert cfg["registration_allowed"] is False
+    assert cfg["registration_mode"] == "blocked_draft"
+
+    payload = {
+        "full_name": "Тестовый Студент",
+        "email": "blocked_prod@sfedu.test",
+        "password": "StrongPassword123",
+        "password_confirm": "StrongPassword123",
+        "accept_terms": True,
+        "accept_pd_consent": True,
+    }
+    res_blocked = anon.post("/api/auth/register", json=payload)
+    assert res_blocked.status_code == 503
+
+    # Explicit synthetic-test override allows test registration
+    server._rate_limit_store.clear()
+    monkeypatch.setenv("GEOATLAS_ALLOW_DRAFT_REGISTRATION", "true")
+    cfg_syn = anon.get("/api/auth/config").json()
+    assert cfg_syn["registration_allowed"] is True
+    assert cfg_syn["registration_mode"] == "synthetic_test"
+    assert anon.post("/api/auth/register", json=payload).status_code == 200
+
+    # Approved operator configuration allows normal production registration without override
+    server._rate_limit_store.clear()
+    monkeypatch.setenv("GEOATLAS_ALLOW_DRAFT_REGISTRATION", "false")
+    monkeypatch.setenv("GEOATLAS_LEGAL_STATUS", "approved")
+    monkeypatch.setenv("GEOATLAS_OPERATOR_NAME", "Тестовый оператор ЮФУ")
+    monkeypatch.setenv("GEOATLAS_OPERATOR_CONTACT_EMAIL", "pd-test@sfedu.test")
+    cfg_ok = anon.get("/api/auth/config").json()
+    assert cfg_ok["registration_allowed"] is True
+    assert cfg_ok["registration_mode"] == "approved"
+    assert anon.post("/api/auth/register", json={**payload, "email": "approved_prod@sfedu.test"}).status_code == 200
+
+
+def test_exact_document_version_sha256_verification_and_proof_proportionality(legal_db):
+    anon = TestClient(server.app, headers={"Sec-Fetch-Site": "same-origin"})
+    docs = {d["doc_key"]: d for d in anon.get("/api/legal/documents").json()["documents"]}
+
+    # Stale version or mismatched sha256 rejected with 409 Conflict cleanly before user creation
+    bad_hash = anon.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Hash Mismatch",
+            "email": "mismatch@gmail.com",
+            "password": "StrongPassword123",
+            "password_confirm": "StrongPassword123",
+            "accept_terms": True,
+            "accept_pd_consent": True,
+            "terms_version": docs["terms"]["version"],
+            "terms_sha256": "0" * 64,
+            "consent_version": docs["consent"]["version"],
+            "consent_sha256": docs["consent"]["sha256"],
+        },
+    )
+    assert bad_hash.status_code == 409
+    assert db.get_user_by_email("mismatch@gmail.com") is None
+
+    # Exact hashes + noisy long User-Agent succeed and record proportionate minimized proof
+    long_ua = "Mozilla/5.0 " + ("X" * 250)
+    ok = anon.post(
+        "/api/auth/register",
+        headers={"Sec-Fetch-Site": "same-origin", "User-Agent": long_ua},
+        json={
+            "full_name": "Exact Match User",
+            "email": "exact_match@gmail.com",
+            "password": "StrongPassword123",
+            "password_confirm": "StrongPassword123",
+            "accept_terms": True,
+            "accept_pd_consent": True,
+            "terms_version": docs["terms"]["version"],
+            "terms_sha256": docs["terms"]["sha256"],
+            "consent_version": docs["consent"]["version"],
+            "consent_sha256": docs["consent"]["sha256"],
+        },
+    )
+    assert ok.status_code == 200
+    uid = int(db.get_user_by_email("exact_match@gmail.com")["id"])
+    consents = legal_store.list_user_consents(uid)
+    assert len(consents) == 2
+    for c in consents:
+        assert len(c["evidence"]["user_agent"]) <= 100
+        assert c["evidence"]["proof_retention_days"] == legal_store.CONSENT_PROOF_RETENTION_DAYS
+        assert c["evidence"]["proof_expires_at"] > c["granted_at"]
+
+    c_auth = _client_with_session(uid)
+    assert c_auth.post(
+        "/api/privacy/consents",
+        json={"doc_key": "consent", "purpose": "personal_data_processing", "doc_version": "0.9-stale"},
+    ).status_code == 409
+
+
+def test_consent_revocation_enforces_processing_stop_optional_email_and_deadlines(legal_db):
+    c11 = _client_with_session(11)
+    docs = {d["doc_key"]: d for d in c11.get("/api/legal/documents").json()["documents"]}
+
+    # Grant PD consent + enable optional email notifications
+    g = c11.post(
+        "/api/privacy/consents",
+        json={
+            "doc_key": "consent",
+            "purpose": "personal_data_processing",
+            "doc_version": docs["consent"]["version"],
+            "doc_sha256": docs["consent"]["sha256"],
+        },
+    )
+    assert g.status_code == 200
+    pd_cid = g.json()["consent"]["id"]
+
+    assert c11.patch("/api/privacy/preferences", json={"optional_email_notifications": True}).status_code == 200
+    assert legal_store.can_send_optional_email(11) is True
+
+    # Creating a laboratory project works while consent is active
+    lab_ok = c11.post("/api/laboratory/projects", json={"title": "До отзыва", "region": "rostov", "state": {}})
+    assert lab_ok.status_code == 200
+
+    # Revoking PD consent disables optional emails, restricts new PD processing writes, and creates a 30-day ticket
+    rev = c11.post(f"/api/privacy/consents/{pd_cid}/revoke", json={"reason": "Отзываю согласие"})
+    assert rev.status_code == 200
+    assert rev.json()["consent"]["pd_processing_restricted"] is True
+    assert legal_store.can_send_optional_email(11) is False
+    assert c11.get("/api/privacy/me").json()["preferences"]["optional_email_notifications"] is False
+
+    # Cannot re-enable optional notifications or create/modify lab project while PD consent is revoked
+    assert c11.patch("/api/privacy/preferences", json={"optional_email_notifications": True}).status_code == 403
+    assert c11.post("/api/laboratory/projects", json={"title": "После отзыва", "region": "rostov", "state": {}}).status_code == 403
+
+    # Privacy cabinet, export (with strict no-store/Pragma headers) and deadlines still work
+    exp = c11.get("/api/privacy/export")
+    assert exp.status_code == 200
+    cc = exp.headers.get("cache-control", "").lower()
+    assert "no-store" in cc and "no-cache" in cc and "private" in cc
+    assert exp.headers.get("pragma", "").lower() == "no-cache"
+    assert exp.headers.get("expires") == "0"
+
+    r_rect = c11.post("/api/privacy/requests", json={"request_type": "rectify", "note": "Уточнить ФИО"}).json()["request"]
+    assert r_rect["due_at"] > r_rect["created_at"]
+    assert "7" in r_rect["deadline_basis"]
+    assert r_rect["is_overdue"] is False
+
+    # Backdating created_at triggers is_overdue in both user overview & admin list
+    with db._conn() as conn:
+        conn.execute("UPDATE privacy_requests SET created_at=? WHERE id=?", (time.time() - 40 * 86400, r_rect["id"]))
+        conn.commit()
+    me_reqs = {r["id"]: r for r in c11.get("/api/privacy/me").json()["requests"]}
+    assert me_reqs[r_rect["id"]]["is_overdue"] is True
+
+    server.app.dependency_overrides[server.check_strict_admin] = lambda: {"id": 13, "role": "admin", "full_name": "Админ"}
+    adm = TestClient(server.app, headers={"Sec-Fetch-Site": "same-origin"})
+    adm_reqs = {r["id"]: r for r in adm.get("/api/admin/privacy-requests").json()["requests"]}
+    assert adm_reqs[r_rect["id"]]["is_overdue"] is True
+
+    # Re-granting consent lifts the restriction and restores lab writes
+    assert c11.post(
+        "/api/privacy/consents",
+        json={
+            "doc_key": "consent",
+            "purpose": "personal_data_processing",
+            "doc_version": docs["consent"]["version"],
+            "doc_sha256": docs["consent"]["sha256"],
+        },
+    ).status_code == 200
+    assert c11.post("/api/laboratory/projects", json={"title": "После возобновления", "region": "rostov", "state": {}}).status_code == 200

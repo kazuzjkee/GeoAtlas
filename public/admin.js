@@ -1634,7 +1634,7 @@ let allResults = [];
     const ADMIN_VALID_TABS = [
         'tab-home-overview', 'tab-testing', 'tab-journal', 'tab-overview', 'tab-maps', 'tab-branding', 'tab-data-quality',
         'tab-backups', 'tab-user-analytics', 'tab-login-analytics', 'tab-usage-maps', 'tab-usage-learning',
-        'tab-usage-duels', 'tab-monitoring', 'tab-audit-log'
+        'tab-usage-duels', 'tab-monitoring', 'tab-audit-log', 'tab-legal-compliance'
     ];
 
     function _isStrictAdminRole() {
@@ -1687,6 +1687,8 @@ let allResults = [];
             loadSystemHealth(false);
         } else if (tabId === 'tab-audit-log') {
             loadAuditLog();
+        } else if (tabId === 'tab-legal-compliance') {
+            loadLegalComplianceAdmin();
         }
     }
     window.switchAdminTab = switchAdminTab;
@@ -2691,3 +2693,209 @@ let allResults = [];
         applyPresetUniversity('sfedu');
     }
     window.resetBrandToDefault = resetBrandToDefault;
+
+    function _lcFmtTs(ts) {
+        return ts ? new Date(ts * 1000).toLocaleString('ru-RU') : '—';
+    }
+
+    async function loadLegalComplianceAdmin() {
+        const prBody = document.getElementById('lc-privacy-requests-body');
+        const repBody = document.getElementById('lc-content-reports-body');
+        const kpiRow = document.getElementById('lc-kpi-row');
+        if (!prBody || !repBody) return;
+        try {
+            const [prRes, repRes] = await Promise.all([
+                fetch('/api/admin/privacy-requests', { credentials: 'same-origin', cache: 'no-store' }),
+                fetch('/api/admin/content-reports', { credentials: 'same-origin', cache: 'no-store' }),
+            ]);
+            if (!prRes.ok || !repRes.ok) throw new Error(`HTTP ${prRes.status}/${repRes.status}`);
+            const prList = (await prRes.json()).requests || [];
+            const repList = (await repRes.json()).reports || [];
+
+            if (kpiRow) {
+                const openPr = prList.filter(r => r.status === 'open' || r.status === 'in_review').length;
+                const overduePr = prList.filter(r => r.is_overdue).length;
+                const openRep = repList.filter(r => r.status === 'open').length;
+                kpiRow.replaceChildren();
+                [
+                    { label: `Открытых обращений ПДн: ${openPr}`, bg: 'rgba(37,99,235,0.12)' },
+                    { label: `Просрочено по 152-ФЗ: ${overduePr}`, bg: overduePr > 0 ? 'rgba(220,38,38,0.18)' : 'rgba(5,150,105,0.12)' },
+                    { label: `Открытых жалоб 149-ФЗ: ${openRep}`, bg: openRep > 0 ? 'rgba(217,119,6,0.18)' : 'rgba(5,150,105,0.12)' },
+                ].forEach(b => {
+                    const chip = document.createElement('span');
+                    chip.style.cssText = `padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;background:${b.bg};`;
+                    chip.textContent = b.label;
+                    kpiRow.appendChild(chip);
+                });
+            }
+
+            prBody.replaceChildren();
+            if (!prList.length) {
+                const tr = document.createElement('tr');
+                const td = document.createElement('td');
+                td.colSpan = 6;
+                td.textContent = 'Обращений субъектов ПДн пока нет.';
+                tr.appendChild(td);
+                prBody.appendChild(tr);
+            } else {
+                prList.forEach(r => {
+                    const tr = document.createElement('tr');
+                    tr.dataset.requestId = r.id;
+
+                    const tdId = document.createElement('td');
+                    tdId.textContent = r.id;
+
+                    const tdUser = document.createElement('td');
+                    tdUser.textContent = `${r.full_name || '—'} (${r.email || '—'})`;
+
+                    const tdType = document.createElement('td');
+                    const noteTxt = (r.payload && (r.payload.note || r.payload.reason)) || '';
+                    tdType.textContent = noteTxt ? `${r.request_type}: ${noteTxt}` : r.request_type;
+
+                    const tdDue = document.createElement('td');
+                    const badge = r.is_overdue ? '⚠️ ПРОСРОЧЕНО' : (r.is_due_soon ? '⏳ Скоро срок' : 'В сроке');
+                    tdDue.textContent = `${_lcFmtTs(r.due_at)} · ${r.deadline_basis || ''} (${badge})`;
+                    if (r.is_overdue) tdDue.style.color = '#DC2626';
+
+                    const tdStatus = document.createElement('td');
+                    tdStatus.textContent = r.status;
+
+                    const tdAction = document.createElement('td');
+                    const wrap = document.createElement('div');
+                    wrap.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;align-items:center;';
+                    const sel = document.createElement('select');
+                    sel.className = 'form-control';
+                    sel.style.cssText = 'width:auto;min-width:120px;';
+                    sel.dataset.role = 'pr-status';
+                    [
+                        ['in_review', 'На проверке'],
+                        ['resolved', 'Выполнено'],
+                        ['rejected', 'Отклонено'],
+                    ].forEach(([val, lbl]) => {
+                        const opt = document.createElement('option');
+                        opt.value = val;
+                        opt.textContent = lbl;
+                        if (r.status === val) opt.selected = true;
+                        sel.appendChild(opt);
+                    });
+                    const inp = document.createElement('input');
+                    inp.type = 'text';
+                    inp.className = 'form-control';
+                    inp.style.cssText = 'min-width:140px;max-width:210px;';
+                    inp.placeholder = 'Комментарий решения';
+                    inp.value = r.resolution_note || '';
+                    inp.dataset.role = 'pr-note';
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'btn btn-primary';
+                    btn.textContent = 'Сохранить';
+                    btn.onclick = () => resolvePrivacyRequestRow(r.id, sel.value, inp.value);
+                    wrap.append(sel, inp, btn);
+                    tdAction.appendChild(wrap);
+
+                    tr.append(tdId, tdUser, tdType, tdDue, tdStatus, tdAction);
+                    prBody.appendChild(tr);
+                });
+            }
+
+            repBody.replaceChildren();
+            if (!repList.length) {
+                const tr = document.createElement('tr');
+                const td = document.createElement('td');
+                td.colSpan = 6;
+                td.textContent = 'Жалоб на материалы пока нет.';
+                tr.appendChild(td);
+                repBody.appendChild(tr);
+            } else {
+                repList.forEach(rep => {
+                    const tr = document.createElement('tr');
+                    tr.dataset.reportId = rep.id;
+
+                    const tdId = document.createElement('td');
+                    tdId.textContent = rep.id;
+
+                    const tdWho = document.createElement('td');
+                    tdWho.textContent = rep.reporter_email || '—';
+
+                    const tdTarget = document.createElement('td');
+                    tdTarget.textContent = `${rep.target_type}:${rep.target_id}`;
+
+                    const tdReason = document.createElement('td');
+                    tdReason.textContent = rep.details ? `${rep.reason} — ${rep.details}` : rep.reason;
+
+                    const tdStatus = document.createElement('td');
+                    tdStatus.textContent = rep.status;
+
+                    const tdAct = document.createElement('td');
+                    const wrap = document.createElement('div');
+                    wrap.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;align-items:center;';
+                    const inp = document.createElement('input');
+                    inp.type = 'text';
+                    inp.className = 'form-control';
+                    inp.style.cssText = 'min-width:130px;max-width:190px;';
+                    inp.placeholder = 'Решение администратора';
+                    inp.value = rep.admin_note || '';
+                    inp.dataset.role = 'rep-note';
+
+                    const mkBtn = (label, action, cls) => {
+                        const b = document.createElement('button');
+                        b.type = 'button';
+                        b.className = cls;
+                        b.textContent = label;
+                        b.dataset.action = action;
+                        b.onclick = () => resolveContentReportRow(rep.id, action, inp.value);
+                        return b;
+                    };
+                    wrap.append(
+                        inp,
+                        mkBtn('Ограничить', 'restrict', 'btn btn-danger'),
+                        mkBtn('Снять', 'unrestrict', 'btn btn-secondary'),
+                        mkBtn('Отклонить', 'dismiss', 'btn btn-secondary')
+                    );
+                    tdAct.appendChild(wrap);
+
+                    tr.append(tdId, tdWho, tdTarget, tdReason, tdStatus, tdAct);
+                    repBody.appendChild(tr);
+                });
+            }
+        } catch (err) {
+            showToast(`Ошибка загрузки ПДн/жалоб: ${err.message}`);
+        }
+    }
+    window.loadLegalComplianceAdmin = loadLegalComplianceAdmin;
+
+    async function resolvePrivacyRequestRow(reqId, status, note) {
+        try {
+            const res = await fetch(`/api/admin/privacy-requests/${encodeURIComponent(reqId)}`, {
+                method: 'PATCH',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ status, resolution_note: note || '' }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+            showToast(`Обращение ${reqId} обновлено (${status})`);
+            await loadLegalComplianceAdmin();
+        } catch (err) {
+            showToast(`Ошибка обновления ${reqId}: ${err.message}`);
+        }
+    }
+    window.resolvePrivacyRequestRow = resolvePrivacyRequestRow;
+
+    async function resolveContentReportRow(reportId, action, note) {
+        try {
+            const res = await fetch(`/api/admin/content-reports/${encodeURIComponent(reportId)}`, {
+                method: 'PATCH',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action, admin_note: note || '' }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+            showToast(`Жалоба ${reportId}: ${action}`);
+            await loadLegalComplianceAdmin();
+        } catch (err) {
+            showToast(`Ошибка обработки ${reportId}: ${err.message}`);
+        }
+    }
+    window.resolveContentReportRow = resolveContentReportRow;

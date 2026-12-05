@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
 import auth_service
@@ -16,6 +16,7 @@ class ConsentGrantRequest(BaseModel):
     doc_key: str = "consent"
     purpose: str = "personal_data_processing"
     doc_version: str = ""
+    doc_sha256: str = ""
 
 
 class ConsentRevokeRequest(BaseModel):
@@ -96,10 +97,19 @@ def register_legal_routes(
         cur_hash = auth_service.hash_token(raw_cookie, "session") if raw_cookie else None
         return _call(store.get_privacy_overview, int(user["id"]), cur_hash)
 
-    def api_privacy_export(user: dict[str, Any] = auth) -> dict[str, Any]:
+    def api_privacy_export(user: dict[str, Any] = auth) -> JSONResponse:
         if user.get("id") is None:
             raise HTTPException(401, "Требуется личный аккаунт")
-        return _call(store.export_user_personal_data, int(user["id"]))
+        payload = _call(store.export_user_personal_data, int(user["id"]))
+        return JSONResponse(
+            content=payload,
+            headers={
+                "Cache-Control": "private, no-store, no-cache, must-revalidate",
+                "Pragma": "no-cache",
+                "Expires": "0",
+                "X-Content-Type-Options": "nosniff",
+            },
+        )
 
     def api_privacy_profile(req: ProfileRectifyRequest, user: dict[str, Any] = auth) -> dict[str, Any]:
         if user.get("id") is None:
@@ -122,6 +132,7 @@ def register_legal_routes(
                 req.doc_key,
                 req.purpose,
                 doc_version=req.doc_version,
+                doc_sha256=req.doc_sha256,
                 ip_hash=auth_service.hash_token(cip, "consent-ip"),
                 user_agent=request.headers.get("user-agent", ""),
             )

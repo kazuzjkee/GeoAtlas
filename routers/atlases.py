@@ -61,6 +61,13 @@ def register_atlas_routes(
             raise HTTPException(403, "Доступно только преподавателю или администратору")
         return user
 
+    def _require_pd_allowed(user: dict[str, Any]) -> None:
+        import legal_store
+        try:
+            legal_store.require_pd_processing_allowed(int(user["id"]))
+        except legal_store.LegalError as exc:
+            raise HTTPException(exc.status, str(exc)) from exc
+
     def _call(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         try:
             return fn(*args, **kwargs)
@@ -104,6 +111,7 @@ def register_atlas_routes(
 
     def api_create(req: AtlasCreateUpdate, user: dict[str, Any] = auth) -> dict[str, Any]:
         _teacher(user)
+        _require_pd_allowed(user)
         return {"atlas": _call(store.create_atlas, int(user["id"]), req.model_dump())}
 
     def api_detail(atlas_id: str, user: dict[str, Any] | None = opt_auth) -> dict[str, Any]:
@@ -111,6 +119,7 @@ def register_atlas_routes(
 
     def api_update(atlas_id: str, req: AtlasCreateUpdate, user: dict[str, Any] = auth) -> dict[str, Any]:
         _teacher(user)
+        _require_pd_allowed(user)
         return {
             "atlas": _call(
                 store.update_atlas_draft,
@@ -123,6 +132,7 @@ def register_atlas_routes(
 
     def api_publish(atlas_id: str, req: AtlasPublishRequest, user: dict[str, Any] = auth) -> dict[str, Any]:
         _teacher(user)
+        _require_pd_allowed(user)
         return {"atlas": _call(store.publish_atlas, int(user["id"]), atlas_id, visibility=req.visibility)}
 
     def api_archive(atlas_id: str, req: AtlasArchiveRequest, user: dict[str, Any] = auth) -> dict[str, Any]:
@@ -131,6 +141,7 @@ def register_atlas_routes(
 
     def api_clone(atlas_id: str, user: dict[str, Any] = auth) -> dict[str, Any]:
         _teacher(user)
+        _require_pd_allowed(user)
         return {"atlas": _call(store.clone_atlas, int(user["id"]), atlas_id)}
 
     def api_version(atlas_id: str, version: int, user: dict[str, Any] | None = opt_auth) -> dict[str, Any]:

@@ -307,6 +307,7 @@
 
         <!-- РЕГИСТРАЦИЯ -->
         <form id="form-register" style="display: none;" onsubmit="handleRegister(event)">
+            <div id="reg-policy-banner" class="alert" style="display: none; margin-bottom: 12px;" role="status"></div>
             <div class="field">
                 <label for="reg-name">Имя пользователя</label>
                 <input id="reg-name" type="text" class="input" required autocomplete="name" placeholder="Иванов Иван">
@@ -331,11 +332,17 @@
             </div>
             <label class="checkbox-row">
                 <input id="reg-terms" type="checkbox" required>
-                <span>Я ознакомлен(а) с <a href="/terms" target="_blank" rel="noopener">Пользовательским соглашением</a> и <a href="/privacy" target="_blank" rel="noopener">Политикой обработки ПДн</a>.</span>
+                <span>
+                    Я ознакомлен(а) с <a href="/terms" target="_blank" rel="noopener">Пользовательским соглашением</a> и <a href="/privacy" target="_blank" rel="noopener">Политикой обработки ПДн</a>.
+                    <small id="reg-terms-meta" style="display:block; opacity:.82; margin-top:2px;"></small>
+                </span>
             </label>
             <label class="checkbox-row">
                 <input id="reg-consent" type="checkbox" required>
-                <span>Даю отдельное <a href="/consent" target="_blank" rel="noopener">Согласие на обработку персональных данных</a> (ч. 1 ст. 9 152-ФЗ).</span>
+                <span>
+                    Даю отдельное <a href="/consent" target="_blank" rel="noopener">Согласие на обработку персональных данных</a> (ч. 1 ст. 9 152-ФЗ).
+                    <small id="reg-consent-meta" style="display:block; opacity:.82; margin-top:2px;"></small>
+                </span>
             </label>
             <label class="checkbox-row">
                 <input id="reg-notify" type="checkbox">
@@ -515,9 +522,16 @@
             }
         }
 
+        let legalDocsByKey = {};
+        let authPublicConfig = { registration_allowed: true, registration_mode: 'synthetic_test' };
+
         async function handleRegister(e) {
             e.preventDefault();
             clearAlerts();
+            if (authPublicConfig && authPublicConfig.registration_allowed === false) {
+                showError(authPublicConfig.registration_notice || 'Публичная регистрация временно приостановлена.');
+                return;
+            }
             const pw = document.getElementById('reg-password').value;
             const pwc = document.getElementById('reg-password-confirm').value;
             if (pw !== pwc) {
@@ -532,6 +546,8 @@
                 showError('Необходимо оформить отдельное согласие на обработку персональных данных.');
                 return;
             }
+            const termsMeta = legalDocsByKey.terms || {};
+            const consentMeta = legalDocsByKey.consent || {};
             const emailVal = document.getElementById('reg-email').value.trim().toLowerCase();
             const btn = document.getElementById('btn-reg-submit');
             btn.disabled = true; btn.textContent = 'Отправка кода...';
@@ -546,6 +562,10 @@
                         password_confirm: pwc,
                         accept_terms: true,
                         accept_pd_consent: true,
+                        terms_version: termsMeta.version || '',
+                        terms_sha256: termsMeta.sha256 || '',
+                        consent_version: consentMeta.version || '',
+                        consent_sha256: consentMeta.sha256 || '',
                         notify_optional: !!document.getElementById('reg-notify')?.checked
                     })
                 });
@@ -671,15 +691,48 @@
             if (p.get('error')) showError(p.get('error'));
 
             try {
-                const cfgRes = await fetch('/api/auth/config');
+                const [cfgRes, docsRes] = await Promise.all([
+                    fetch('/api/auth/config'),
+                    fetch('/api/legal/documents').catch(() => null),
+                ]);
                 if (cfgRes.ok) {
                     const cfg = await cfgRes.json();
+                    authPublicConfig = cfg;
                     if (cfg.oidc_enabled) {
                         const oidcBox = document.getElementById('oidc-container');
                         const oidcLink = document.getElementById('oidc-login-link');
                         oidcLink.href = `/api/auth/oidc/login?next=${encodeURIComponent(getSafeNextUrl())}`;
                         oidcBox.style.display = 'block';
                     }
+                    const banner = document.getElementById('reg-policy-banner');
+                    if (banner) {
+                        if (cfg.registration_allowed === false) {
+                            banner.className = 'alert error';
+                            banner.textContent = cfg.registration_notice || 'Публичная регистрация временно приостановлена.';
+                            banner.style.display = 'block';
+                            ['btn-reg-submit', 'reg-name', 'reg-email', 'reg-password', 'reg-password-confirm', 'reg-terms', 'reg-consent', 'reg-notify'].forEach(id => {
+                                const el = document.getElementById(id);
+                                if (el) el.disabled = true;
+                            });
+                        } else if (cfg.registration_mode === 'synthetic_test' && cfg.registration_notice) {
+                            banner.className = 'alert';
+                            banner.style.display = 'block';
+                            banner.style.background = 'rgba(245, 158, 11, 0.14)';
+                            banner.style.border = '1px solid rgba(245, 158, 11, 0.45)';
+                            banner.style.color = 'var(--text-main)';
+                            banner.textContent = cfg.registration_notice;
+                        }
+                    }
+                }
+                if (docsRes && docsRes.ok) {
+                    const docsBundle = await docsRes.json();
+                    (docsBundle.documents || []).forEach(d => { legalDocsByKey[d.doc_key] = d; });
+                    const t = legalDocsByKey.terms;
+                    const c = legalDocsByKey.consent;
+                    const tEl = document.getElementById('reg-terms-meta');
+                    const cEl = document.getElementById('reg-consent-meta');
+                    if (t && tEl) tEl.textContent = `Версия ${t.version} · SHA-256: ${String(t.sha256 || '').slice(0, 12)}`;
+                    if (c && cEl) cEl.textContent = `Версия ${c.version} · SHA-256: ${String(c.sha256 || '').slice(0, 12)}`;
                 }
             } catch (e) {}
         });

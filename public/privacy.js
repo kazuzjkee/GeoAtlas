@@ -2,6 +2,8 @@
   'use strict';
   const $ = (id) => document.getElementById(id);
   const fmt = (ts) => ts ? new Date(ts * 1000).toLocaleString('ru-RU') : '—';
+  let curConsentVer = '';
+  let curConsentSha = '';
 
   async function api(url, opts = {}) {
     const res = await fetch(url, {
@@ -33,7 +35,11 @@
       $('pr-name').value = data.profile?.full_name || '';
       $('pr-grp').value = data.profile?.grp || '';
       $('pr-notify').checked = !!data.preferences?.optional_email_notifications;
-      $('pr-cur-ver').textContent = data.current_consent_version || '1.0-draft';
+      $('pr-notify').disabled = !!data.pd_processing_restricted;
+      curConsentVer = data.current_consent_version || '1.0-draft';
+      curConsentSha = data.current_consent_sha256 || '';
+      $('pr-cur-ver').textContent = curConsentVer;
+      if ($('pr-restricted-banner')) $('pr-restricted-banner').hidden = !data.pd_processing_restricted;
       $('pr-consent-transition').hidden = !data.requires_consent_review;
       setStatus(`Статус правовых документов: ${data.legal_status === 'approved' ? 'Утверждено' : 'Черновик'} · Оператор: ${data.operator?.operator_name || '—'}`);
 
@@ -76,7 +82,9 @@
         const body = document.createElement('div'); body.className = 'lg-item-body';
         const strong = document.createElement('strong'); strong.textContent = `${r.request_type} · ${r.status}`;
         const meta = document.createElement('div'); meta.className = 'lg-muted';
-        meta.textContent = `${fmt(r.created_at)}${r.resolution_note ? ' · ' + r.resolution_note : ''}`;
+        const dueLabel = r.due_at ? ` · Срок 152-ФЗ: ${fmt(r.due_at)} (${r.deadline_basis || ''})` : '';
+        const overdueTag = r.is_overdue ? ' · [ПРОСРОЧЕНО]' : (r.is_due_soon ? ' · [СКОРО СРОК]' : '');
+        meta.textContent = `${fmt(r.created_at)}${dueLabel}${overdueTag}${r.resolution_note ? ' · ' + r.resolution_note : ''}`;
         body.append(strong, meta); item.append(body); rBox.append(item);
       });
 
@@ -109,14 +117,24 @@
       e.preventDefault();
       try {
         await api('/api/privacy/profile', { method: 'PATCH', body: JSON.stringify({ full_name: $('pr-name').value, grp: $('pr-grp').value }) });
-        await api('/api/privacy/preferences', { method: 'PATCH', body: JSON.stringify({ optional_email_notifications: $('pr-notify').checked }) });
+        if (!$('pr-notify').disabled) {
+          await api('/api/privacy/preferences', { method: 'PATCH', body: JSON.stringify({ optional_email_notifications: $('pr-notify').checked }) });
+        }
         setStatus('Профиль и настройки уведомлений обновлены.');
         await refresh();
       } catch (err) { setStatus(err.message); }
     };
     $('pr-grant-consent').onclick = async () => {
       try {
-        await api('/api/privacy/consents', { method: 'POST', body: JSON.stringify({ doc_key: 'consent', purpose: 'personal_data_processing' }) });
+        await api('/api/privacy/consents', {
+          method: 'POST',
+          body: JSON.stringify({
+            doc_key: 'consent',
+            purpose: 'personal_data_processing',
+            doc_version: curConsentVer,
+            doc_sha256: curConsentSha,
+          }),
+        });
         setStatus('Отдельное согласие ПДн зафиксировано.');
         await refresh();
       } catch (err) { setStatus(err.message); }
