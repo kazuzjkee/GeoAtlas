@@ -74,6 +74,7 @@
         view: 'statistics',
         terrainMeta: null,
         terrainStyle: 'map',
+        sentinelCatalog: null,
         terrainOpacity: 0.75,
         worldcoverYear: '2021',
         contourInterval: 'auto',
@@ -420,7 +421,7 @@
 
         state.map.addControl(new maplibregl.AttributionControl({
             compact: false,
-            customAttribution: 'Данные: Росстат / «Если быть точным», CC BY 4.0 · Границы: OpenStreetMap, ODbL 1.0',
+            customAttribution: 'Данные: Росстат / «Если быть точным», CC BY 4.0 · Границы: OpenStreetMap, ODbL 1.0 · Copernicus Sentinel data 2025 / Element 84',
         }), 'bottom-right');
         state.map.addControl(new maplibregl.ScaleControl({ maxWidth: 110, unit: 'metric' }), 'bottom-right');
 
@@ -902,11 +903,15 @@
         const terrainStyleSelect = $('m3d-terrain-style');
         if (terrainStyleSelect) terrainStyleSelect.addEventListener('change', () => {
             state.terrainStyle = terrainStyleSelect.value;
+            if (state.terrainStyle === 'sentinel') updateSentinelLayer();
             applyViewVisibility();
             updateViewUI();
             syncContourLabels();
             syncSpotMarkers();
         });
+        for (const id of ['m3d-sentinel-period', 'm3d-sentinel-mode']) {
+            $(id)?.addEventListener('change', () => { updateSentinelLayer(); updateViewUI(); });
+        }
         const contourIntervalSelect = $('m3d-contour-interval');
         if (contourIntervalSelect) contourIntervalSelect.addEventListener('change', () => {
             state.contourInterval = contourIntervalSelect.value || 'auto';
@@ -1079,8 +1084,8 @@
         state.spotMarkers = [];
         state.spotData = null;
         state.map.setTerrain(null);
-        const layerIds = ['m3d-profile-line', 'm3d-hillshade', 'm3d-hypsometric', 'm3d-contours-minor', 'm3d-contours-major', 'm3d-worldcover', 'm3d-water', 'm3d-rivers', 'm3d-centers'];
-        const sourceIds = ['m3d-profile-data', 'm3d-dem', 'm3d-hypsometric-data', 'm3d-contours-data', 'm3d-worldcover-data', 'm3d-water-data', 'm3d-rivers-data', 'm3d-centers-data'];
+        const layerIds = ['m3d-profile-line', 'm3d-hillshade', 'm3d-hypsometric', 'm3d-contours-minor', 'm3d-contours-major', 'm3d-worldcover', 'm3d-sentinel', 'm3d-water', 'm3d-rivers', 'm3d-centers'];
+        const sourceIds = ['m3d-profile-data', 'm3d-dem', 'm3d-hypsometric-data', 'm3d-contours-data', 'm3d-worldcover-data', 'm3d-sentinel-data', 'm3d-water-data', 'm3d-rivers-data', 'm3d-centers-data'];
         for (const lyr of DERIVED_TERRAIN_LAYERS) {
             layerIds.push(`m3d-${lyr}`);
             sourceIds.push(`m3d-${lyr}-data`);
@@ -1093,12 +1098,47 @@
         }
     }
 
+    async function updateSentinelLayer() {
+        if (!state.map || state.view !== 'terrain' || state.terrainStyle !== 'sentinel' || !state.map.getSource('m3d-dem')) return;
+        const region = state.region, token = state.terrainToken;
+        try {
+            if (!state.sentinelCatalog) {
+                const response = await fetch('/api/remote-sensing/catalog', { cache: 'no-store' });
+                if (!response.ok) throw new Error('Каталог Sentinel-2 недоступен.');
+                state.sentinelCatalog = await response.json();
+            }
+            if (token !== state.terrainToken || region !== state.region || state.terrainStyle !== 'sentinel') return;
+            const period = $('m3d-sentinel-period').value, mode = $('m3d-sentinel-mode').value;
+            const info = state.sentinelCatalog.regions?.[region]?.[period];
+            if (!info?.available) {
+                setText($('m3d-terrain-resolution'), 'Пилот Sentinel-2 не установлен; рельеф DEM остаётся доступным.');
+                if (state.map.getLayer('m3d-sentinel')) state.map.setLayoutProperty('m3d-sentinel', 'visibility', 'none');
+                return;
+            }
+            const url = `/api/remote-sensing/image?${new URLSearchParams({ region, period, mode, v: state.sentinelCatalog.version })}`;
+            if (state.map.getSource('m3d-sentinel-data')) {
+                state.map.getSource('m3d-sentinel-data').updateImage({ url, coordinates: info.grid.corners_lonlat });
+            } else {
+                state.map.addSource('m3d-sentinel-data', { type: 'image', url, coordinates: info.grid.corners_lonlat });
+                state.map.addLayer({ id: 'm3d-sentinel', type: 'raster', source: 'm3d-sentinel-data',
+                    paint: { 'raster-opacity': state.terrainOpacity } }, 'm3d-flat');
+                const bounds = info.grid.corners_lonlat.reduce((box, point) => box.extend(point),
+                    new maplibregl.LngLatBounds(info.grid.corners_lonlat[0], info.grid.corners_lonlat[0]));
+                state.map.fitBounds(bounds, { padding: 80, duration: 0 });
+            }
+            setText($('m3d-terrain-resolution'), `Sentinel-2 L2A · ${info.date.slice(0, 10)} · сетка ${info.grid.pixel_size_m} м; валидно ${formatNumber(info.local_valid_pct, 2)} % внутри пилота. DEM — отдельная геометрия.`);
+            applyViewVisibility();
+        } catch (error) {
+            setText($('m3d-terrain-resolution'), `Слой Sentinel-2 недоступен: ${error.message}`);
+        }
+    }
+
     function applyViewVisibility() {
         if (!state.map) return;
         const terrainView = state.view === 'terrain';
         state.map.setLayoutProperty('m3d-flat', 'visibility', terrainView ? 'none' : 'visible');
         state.map.setLayoutProperty('m3d-extrusion', 'visibility', terrainView || state.mode === '2d' ? 'none' : 'visible');
-        const rasterStyles = ['hypsometric', 'worldcover', ...DERIVED_TERRAIN_LAYERS];
+        const rasterStyles = ['hypsometric', 'worldcover', 'sentinel', ...DERIVED_TERRAIN_LAYERS];
         for (const st of rasterStyles) {
             const lid = `m3d-${st}`;
             if (state.map.getLayer(lid)) {
@@ -1214,6 +1254,7 @@
                 id: 'm3d-worldcover', type: 'raster', source: 'm3d-worldcover-data',
                 layout: { visibility: 'none' }, paint: { 'raster-opacity': state.terrainOpacity },
             }, 'm3d-flat');
+            if (state.terrainStyle === 'sentinel') updateSentinelLayer();
             if (derived.contours) {
                 const cmeta = derived.contours;
                 const dark = currentTheme() === 'dark';
@@ -1304,6 +1345,8 @@
         if (el.scale) el.scale.min = terrainView ? '1' : '0.2';
         const topoControls = $('m3d-topo-controls');
         if (topoControls) topoControls.hidden = !isTopo;
+        const sentinelControls = $('m3d-sentinel-options');
+        if (sentinelControls) sentinelControls.hidden = !(terrainView && state.terrainStyle === 'sentinel');
         const wcWrap = $('m3d-wc-year-wrap');
         if (wcWrap) wcWrap.hidden = !(terrainView && state.terrainStyle === 'worldcover');
         const opWrap = $('m3d-terrain-opacity-wrap');
@@ -1398,6 +1441,19 @@
                     : 'Размах высот в скользящем окне 150×150 м (веб-тайлы z6–z10).');
                 setText(el.legendMissing, 'NoData не заменяется нулём.');
                 setText(el.source, state.terrainMeta ? state.terrainMeta.notice : 'Copernicus DEM GLO-30 Public.');
+            } else if (st === 'sentinel') {
+                const period = $('m3d-sentinel-period').value, mode = $('m3d-sentinel-mode').value;
+                const info = state.sentinelCatalog?.regions?.[state.region]?.[period];
+                setText(el.legendTitle, `Sentinel-2 L2A · ${mode.toUpperCase()}`);
+                setText(el.legendYear, info?.date?.slice(0, 10) || 'Пилот 2025');
+                if (el.legendBar) el.legendBar.hidden = true;
+                if (el.legendMin) el.legendMin.hidden = true;
+                if (el.legendMax) el.legendMax.hidden = true;
+                if (['ndvi', 'ndwi', 'ndbi', 'mndwi', 'ndmi'].includes(mode)) renderClasses([['#313695', '−1'], ['#f7f7f7', '0'], ['#006837', '+1']]);
+                setText(el.legendUnit, 'Численная и экранная сетка 20 м · только пилотный участок');
+                setText(el.legendNote, 'Спутниковая композиция наложена на отдельную реальную поверхность DEM. Вне пилота, облака и NoData прозрачны.');
+                setText(el.legendMissing, 'Не характеризует регион целиком.');
+                setText(el.source, 'Copernicus Sentinel data 2025 / Element 84; рельеф: Copernicus DEM GLO-30; подложка © Esri; границы © OpenStreetMap (ODbL 1.0).');
             } else if (st === 'worldcover') {
                 setText(el.legendTitle, 'Земной покров · ESA WorldCover');
                 setText(el.legendYear, state.worldcoverYear);
@@ -2253,7 +2309,7 @@
             if ($('m3d-terrain-style')) $('m3d-terrain-style').value = 'topo';
         }
         const requestedLayer = (params.get('layer') || '').trim();
-        if (['map', 'topo', 'hypsometric', 'worldcover', ...DERIVED_TERRAIN_LAYERS].includes(requestedLayer)) {
+        if (['map', 'topo', 'hypsometric', 'worldcover', 'sentinel', ...DERIVED_TERRAIN_LAYERS].includes(requestedLayer)) {
             state.terrainStyle = requestedLayer;
             if ($('m3d-terrain-style')) $('m3d-terrain-style').value = requestedLayer;
         }

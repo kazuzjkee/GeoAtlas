@@ -1551,6 +1551,9 @@ from routers.studio import register_studio_routes as _register_studio_routes
 _register_studio_routes(app, base_dir=BASE_DIR, load_bundle=_load_analytics_region_bundle,
                         load_terrain_stats=_load_terrain_municipal_stats)
 
+from routers.remote_sensing import register_remote_sensing_routes as _register_remote_sensing_routes
+_register_remote_sensing_routes(app, base_dir=BASE_DIR, load_bundle=_load_analytics_region_bundle)
+
 
 @app.get("/api/terrain/{region}/metadata")
 def api_terrain_metadata(region: str) -> Dict[str, Any]:

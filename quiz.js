@@ -9312,6 +9312,7 @@ function ensurePassportModalDom() {
                 <button type="button" class="passport-tab-btn" data-tab="economy" role="tab" aria-selected="false">Экономика</button>
                 <button type="button" class="passport-tab-btn" data-tab="infrastructure" role="tab" aria-selected="false">Инфраструктура</button>
                 <button type="button" class="passport-tab-btn" data-tab="nature" role="tab" aria-selected="false">Территория и природа</button>
+                <button type="button" class="passport-tab-btn" data-tab="satellite" role="tab" aria-selected="false">Спутниковые наблюдения</button>
                 <button type="button" class="passport-tab-btn" data-tab="sources" role="tab" aria-selected="false">Источники и методика</button>
             </div>
             <div id="passport-modal-body" class="passport-body"></div>
@@ -9686,6 +9687,25 @@ function renderActivePassportView() {
             </div>
         `;
         renderPassportMiniMap(profile);
+    } else if (tab === 'satellite') {
+        body.innerHTML = '<div class="passport-state-box">Загружаются наблюдения Sentinel-2…</div>';
+        Promise.all(['spring', 'summer', 'autumn'].map((period) =>
+            fetch(`/api/remote-sensing/municipality?${new URLSearchParams({ region: rk, period, index: 'ndvi', oktmo })}`)
+                .then((response) => response.ok ? response.json() : null).catch(() => null)))
+            .then((rows) => {
+                if (window._passportState.regionKey !== rk || window._passportState.oktmo !== oktmo ||
+                    window._passportState.tab !== 'satellite') return;
+                const valid = rows.filter((row) => row && row.valid_area_m2 > 0);
+                body.innerHTML = valid.length ? `<section class="passport-section"><h3>NDVI · пилот Sentinel-2 L2A, 2025</h3>
+                    <p>Значения рассчитаны только внутри небольшого пересечения с участком наблюдения. Они не характеризуют весь муниципалитет.</p>
+                    <table><thead><tr><th>Дата</th><th>Среднее</th><th>Медиана</th><th>P10–P90</th><th>Валидно в пилоте</th></tr></thead><tbody>${valid.map((row) =>
+                        `<tr><td>${escapeHtml(row.date.slice(0, 10))}</td><td>${formatPassportVal(row.mean, '')}</td><td>${formatPassportVal(row.median, '')}</td>
+                        <td>${formatPassportVal(row.p10, '')}–${formatPassportVal(row.p90, '')}</td>
+                        <td>${formatPassportVal(row.valid_area_m2 / 1e6, 'км²')} / ${formatPassportVal(row.total_area_m2 / 1e6, 'км²')}</td></tr>`).join('')}</tbody></table>
+                    <p>Численная сетка 20 м; облака, тени и NoData исключены. Источник: Copernicus Sentinel data 2025 / Element 84.</p>
+                    <a href="/remote-sensing?region=${encodeURIComponent(rk)}">Открыть спутниковый анализ</a></section>` :
+                    '<div class="passport-state-box">Для этой территории подтверждённых численных наблюдений внутри пилотного участка нет.</div>';
+            });
     } else if (tab === 'demography') {
         const popSeries = (inds.population_avg && inds.population_avg.series) || {};
         const popYears = Object.keys(popSeries).sort();

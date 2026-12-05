@@ -1,0 +1,27 @@
+{
+  "version": "sentinel-pilot-2025-v4",
+  "collection": "sentinel-2-l2a",
+  "source": "https://earth-search.aws.element84.com/v1",
+  "grid_crs": "EPSG:32637",
+  "pixel_size_m": 20,
+  "width": 512,
+  "height": 512,
+  "regions": {
+    "rostov": {
+      "center_lonlat": [39.75, 47.18],
+      "periods": {
+        "spring": "S2B_37TEN_20250504_0_L2A",
+        "summer": "S2A_37TEN_20250819_0_L2A",
+        "autumn": "S2B_37TEN_20250901_1_L2A"
+      }
+    },
+    "krasnodar": {
+      "center_lonlat": [39.2, 45.1],
+      "periods": {
+        "spring": "S2C_37TEK_20250419_0_L2A",
+        "summer": "S2C_37TEK_20250728_0_L2A",
+        "autumn": "S2B_37TEK_20250901_0_L2A"
+      }
+    }
+  }
+}

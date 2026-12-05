@@ -78,6 +78,19 @@ def api_methodology() -> dict[str, Any]:
             "limitations": "Внешний сервис; при отсутствии сети подложка не загружается.",
             "updated_at": "2026-12-03",
         },
+        {
+            "id": "sentinel2_l2a_pilot_2025",
+            "name": "Sentinel-2 Level-2A · пилотные мультиспектральные наблюдения",
+            "source": "Copernicus Sentinel data 2025 через Earth Search / Element 84",
+            "source_url": "https://earth-search.aws.element84.com/v1",
+            "version": "sentinel-pilot-2025-v4",
+            "coverage": "Два участка по 104,86 км² внутри Ростовской области и Краснодарского края; по три отдельные даты 2025 года",
+            "license": "Copernicus Sentinel Data Terms and Conditions; атрибуция Copernicus Sentinel data 2025",
+            "resolution": "Исходные B02/B03/B04/B08 — 10 м; B11/B12/SCL и численная сетка пилота — 20 м",
+            "method": "L2A surface reflectance, проверка BOA offset, SCL 2/4/5/6, билинейная передискретизация спектральных каналов и nearest-neighbor SCL; NDVI, NDWI McFeeters, NDBI, MNDWI, NDMI по численным отражательным способностям.",
+            "limitations": "Наблюдения не являются полной картой регионов или сезонными композитами. NDVI не измеряет урожайность, NDWI не гарантирует класс воды, NDBI не является точной картой застройки. Облака и границы участка дают NoData.",
+            "updated_at": "2026-12-05",
+        },
     ])
     return {
         "version": "2.3.1",
@@ -87,5 +100,6 @@ def api_methodology() -> dict[str, Any]:
             {"name": "Площади и буферные зоны", "method": "Буферы — локальная азимутальная равнопромежуточная проекция (AEQD от центроида); площади — равновеликая коническая проекция Альберса и ауталическая сфера WGS84."},
             {"name": "Зональный растровый анализ", "method": "Декодирование численных Terrarium PNG и категориальных WorldCover PNG с широтным взвешиванием площади пикселей cos²(lat)."},
             {"name": "DSM vs DTM", "method": "Copernicus GLO-30 является цифровой моделью поверхности (DSM), поэтому в залесённых и застроенных районах высоты включают кроны деревьев и здания."},
+            {"name": "Индексы Sentinel-2 L2A", "method": "NDVI=(B08−B04)/(B08+B04); NDWI McFeeters=(B03−B08)/(B03+B08); NDBI=(B11−B08)/(B11+B08); MNDWI=(B03−B11)/(B03+B11); NDMI=(B08−B11)/(B08+B11). Используется поверхностная отражательная способность после атмосферной коррекции; пропуски и почти нулевой знаменатель дают NoData."},
         ],
     }

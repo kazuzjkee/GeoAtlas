@@ -77,7 +77,7 @@ class AssignmentSpecification(BaseModel):
             raise ValueError("Некорректный максимальный балл")
         allowed_layers = {"boundaries", "centers", "settlements", "rivers", "water", "stats",
                           "hypsometric", "slope", "aspect", "tri", "relief", "worldcover",
-                          "contours", "spotHeights"}
+                          "contours", "spotHeights", "sentinel"}
         if any(layer not in allowed_layers for layer in self.layers):
             raise ValueError("Неизвестный картографический слой")
         if len(json.dumps(self.initial_settings).encode("utf-8")) > 8192:

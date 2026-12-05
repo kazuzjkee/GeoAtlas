@@ -1,0 +1,567 @@
+{
+  "version": "sentinel-pilot-2025-v4",
+  "collection": "sentinel-2-l2a",
+  "catalog": "https://earth-search.aws.element84.com/v1",
+  "repository": "kazuzjkee/GeoAtlas",
+  "release_tag": "sentinel-v1",
+  "license": "Copernicus Sentinel Data Terms and Conditions; attribution: Copernicus Sentinel data 2025",
+  "method": "One real L2A acquisition per season, not a seasonal mosaic; SCL 2/4/5/6 valid; STAC scale applied once; BOA offset already applied in these COGs according to the scene flag. Bilinear spectral and nearest SCL resampling to a 20 m UTM pilot grid.",
+  "regions": {
+    "rostov": {
+      "spring": {
+        "scene_id": "S2B_37TEN_20250504_0_L2A",
+        "date": "2025-05-04T08:26:57.619000Z",
+        "platform": "sentinel-2b",
+        "processing_baseline": "05.11",
+        "boa_offset_applied": true,
+        "scene_cloud_pct": 0.000697,
+        "local_valid_pct": 95.512,
+        "product_uri": "S2B_MSIL2A_20250504T081609_N0511_R121_T37TEN_20250504T104325.SAFE",
+        "filename": "rostov_spring.npz",
+        "size_bytes": 7647463,
+        "sha256": "f14e47b375db274fee22810bb509b9ee55c0a542c8c9ccfe5486cbc89f61796d",
+        "grid": {
+          "crs": "EPSG:32637",
+          "transform": [
+            20.0,
+            0.0,
+            551707.2833767479,
+            0.0,
+            -20.0,
+            5230559.991320944
+          ],
+          "width": 512,
+          "height": 512,
+          "pixel_size_m": 20,
+          "corners_lonlat": [
+            [
+              39.68302305823328,
+              47.22649117357084
+            ],
+            [
+              39.81827449244916,
+              47.225605065832944
+            ],
+            [
+              39.816860072285145,
+              47.13347001930532
+            ],
+            [
+              39.68184237701793,
+              47.134353292533284
+            ]
+          ]
+        },
+        "bands": {
+          "blue": {
+            "source_resolution_m": 10,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "green": {
+            "source_resolution_m": 10,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "red": {
+            "source_resolution_m": 10,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "nir": {
+            "source_resolution_m": 10,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "swir16": {
+            "source_resolution_m": 20,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "swir22": {
+            "source_resolution_m": 20,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "scl": {
+            "source_resolution_m": 20,
+            "scale": null,
+            "catalog_offset": null,
+            "effective_offset": null
+          }
+        },
+        "region_grid_pct": 100.0,
+        "region_masked": true,
+        "calculation_version": 2
+      },
+      "summer": {
+        "scene_id": "S2A_37TEN_20250819_0_L2A",
+        "date": "2025-08-19T08:27:09.318000Z",
+        "platform": "sentinel-2a",
+        "processing_baseline": "05.11",
+        "boa_offset_applied": true,
+        "scene_cloud_pct": 0.001002,
+        "local_valid_pct": 99.281,
+        "product_uri": "S2A_MSIL2A_20250819T082021_N0511_R121_T37TEN_20250819T114315.SAFE",
+        "filename": "rostov_summer.npz",
+        "size_bytes": 7803648,
+        "sha256": "e0f520ecb12eacb836be7c2ff7af4b04a3b728adc770e6a8fc7baf10ba454d7e",
+        "grid": {
+          "crs": "EPSG:32637",
+          "transform": [
+            20.0,
+            0.0,
+            551707.2833767479,
+            0.0,
+            -20.0,
+            5230559.991320944
+          ],
+          "width": 512,
+          "height": 512,
+          "pixel_size_m": 20,
+          "corners_lonlat": [
+            [
+              39.68302305823328,
+              47.22649117357084
+            ],
+            [
+              39.81827449244916,
+              47.225605065832944
+            ],
+            [
+              39.816860072285145,
+              47.13347001930532
+            ],
+            [
+              39.68184237701793,
+              47.134353292533284
+            ]
+          ]
+        },
+        "bands": {
+          "blue": {
+            "source_resolution_m": 10,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "green": {
+            "source_resolution_m": 10,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "red": {
+            "source_resolution_m": 10,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "nir": {
+            "source_resolution_m": 10,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "swir16": {
+            "source_resolution_m": 20,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "swir22": {
+            "source_resolution_m": 20,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "scl": {
+            "source_resolution_m": 20,
+            "scale": null,
+            "catalog_offset": null,
+            "effective_offset": null
+          }
+        },
+        "region_grid_pct": 100.0,
+        "region_masked": true,
+        "calculation_version": 2
+      },
+      "autumn": {
+        "scene_id": "S2B_37TEN_20250901_1_L2A",
+        "date": "2025-09-01T08:26:55.931000Z",
+        "platform": "sentinel-2b",
+        "processing_baseline": "05.11",
+        "boa_offset_applied": true,
+        "scene_cloud_pct": 0.006586,
+        "local_valid_pct": 97.649,
+        "product_uri": "S2B_MSIL2A_20250901T081609_N0511_R121_T37TEN_20250901T110328.SAFE",
+        "filename": "rostov_autumn.npz",
+        "size_bytes": 7713046,
+        "sha256": "fb7128e49eeaa5d5d0972fdb92b50f6c6027a407e83f857e72da6ce0bb82fd86",
+        "grid": {
+          "crs": "EPSG:32637",
+          "transform": [
+            20.0,
+            0.0,
+            551707.2833767479,
+            0.0,
+            -20.0,
+            5230559.991320944
+          ],
+          "width": 512,
+          "height": 512,
+          "pixel_size_m": 20,
+          "corners_lonlat": [
+            [
+              39.68302305823328,
+              47.22649117357084
+            ],
+            [
+              39.81827449244916,
+              47.225605065832944
+            ],
+            [
+              39.816860072285145,
+              47.13347001930532
+            ],
+            [
+              39.68184237701793,
+              47.134353292533284
+            ]
+          ]
+        },
+        "bands": {
+          "blue": {
+            "source_resolution_m": 10,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "green": {
+            "source_resolution_m": 10,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "red": {
+            "source_resolution_m": 10,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "nir": {
+            "source_resolution_m": 10,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "swir16": {
+            "source_resolution_m": 20,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "swir22": {
+            "source_resolution_m": 20,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "scl": {
+            "source_resolution_m": 20,
+            "scale": null,
+            "catalog_offset": null,
+            "effective_offset": null
+          }
+        },
+        "region_grid_pct": 100.0,
+        "region_masked": true,
+        "calculation_version": 2
+      }
+    },
+    "krasnodar": {
+      "spring": {
+        "scene_id": "S2C_37TEK_20250419_0_L2A",
+        "date": "2025-04-19T08:27:59.845000Z",
+        "platform": "sentinel-2c",
+        "processing_baseline": "05.11",
+        "boa_offset_applied": true,
+        "scene_cloud_pct": 0.013066,
+        "local_valid_pct": 99.945,
+        "product_uri": "S2C_MSIL2A_20250419T081631_N0511_R121_T37TEK_20250419T140714.SAFE",
+        "filename": "krasnodar_spring.npz",
+        "size_bytes": 7590125,
+        "sha256": "9bf0d12ccfd20876de57f04052ea472c815b3fb90e9ce2e3d9f07b6fdaa0cdf4",
+        "grid": {
+          "crs": "EPSG:32637",
+          "transform": [
+            20.0,
+            0.0,
+            510615.6157263342,
+            0.0,
+            -20.0,
+            4999198.684134477
+          ],
+          "width": 512,
+          "height": 512,
+          "pixel_size_m": 20,
+          "corners_lonlat": [
+            [
+              39.13503359962304,
+              45.146184159523656
+            ],
+            [
+              39.26528820578103,
+              45.145955878612554
+            ],
+            [
+              39.26486169454271,
+              45.05377875191695
+            ],
+            [
+              39.134816500050064,
+              45.0540063044046
+            ]
+          ]
+        },
+        "bands": {
+          "blue": {
+            "source_resolution_m": 10,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "green": {
+            "source_resolution_m": 10,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "red": {
+            "source_resolution_m": 10,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "nir": {
+            "source_resolution_m": 10,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "swir16": {
+            "source_resolution_m": 20,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "swir22": {
+            "source_resolution_m": 20,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "scl": {
+            "source_resolution_m": 20,
+            "scale": null,
+            "catalog_offset": null,
+            "effective_offset": null
+          }
+        },
+        "region_grid_pct": 100.0,
+        "region_masked": true,
+        "calculation_version": 2
+      },
+      "summer": {
+        "scene_id": "S2C_37TEK_20250728_0_L2A",
+        "date": "2025-07-28T08:28:00.815000Z",
+        "platform": "sentinel-2c",
+        "processing_baseline": "05.11",
+        "boa_offset_applied": true,
+        "scene_cloud_pct": 0.000143,
+        "local_valid_pct": 99.985,
+        "product_uri": "S2C_MSIL2A_20250728T081631_N0511_R121_T37TEK_20250728T115713.SAFE",
+        "filename": "krasnodar_summer.npz",
+        "size_bytes": 7646017,
+        "sha256": "62b65e691ca8cbe5dda444259b229bd9b5d6e01052a934824a6d47123f8a1f87",
+        "grid": {
+          "crs": "EPSG:32637",
+          "transform": [
+            20.0,
+            0.0,
+            510615.6157263342,
+            0.0,
+            -20.0,
+            4999198.684134477
+          ],
+          "width": 512,
+          "height": 512,
+          "pixel_size_m": 20,
+          "corners_lonlat": [
+            [
+              39.13503359962304,
+              45.146184159523656
+            ],
+            [
+              39.26528820578103,
+              45.145955878612554
+            ],
+            [
+              39.26486169454271,
+              45.05377875191695
+            ],
+            [
+              39.134816500050064,
+              45.0540063044046
+            ]
+          ]
+        },
+        "bands": {
+          "blue": {
+            "source_resolution_m": 10,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "green": {
+            "source_resolution_m": 10,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "red": {
+            "source_resolution_m": 10,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "nir": {
+            "source_resolution_m": 10,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "swir16": {
+            "source_resolution_m": 20,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "swir22": {
+            "source_resolution_m": 20,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "scl": {
+            "source_resolution_m": 20,
+            "scale": null,
+            "catalog_offset": null,
+            "effective_offset": null
+          }
+        },
+        "region_grid_pct": 100.0,
+        "region_masked": true,
+        "calculation_version": 2
+      },
+      "autumn": {
+        "scene_id": "S2B_37TEK_20250901_0_L2A",
+        "date": "2025-09-01T08:27:39.121000Z",
+        "platform": "sentinel-2b",
+        "processing_baseline": "05.11",
+        "boa_offset_applied": true,
+        "scene_cloud_pct": 0.000126,
+        "local_valid_pct": 99.949,
+        "product_uri": "S2B_MSIL2A_20250901T081609_N0511_R121_T37TEK_20250901T110328.SAFE",
+        "filename": "krasnodar_autumn.npz",
+        "size_bytes": 7680259,
+        "sha256": "1ec32e6dfa83838241df8d1df3aa3f771be9c05220199696918ebd0ad90080c8",
+        "grid": {
+          "crs": "EPSG:32637",
+          "transform": [
+            20.0,
+            0.0,
+            510615.6157263342,
+            0.0,
+            -20.0,
+            4999198.684134477
+          ],
+          "width": 512,
+          "height": 512,
+          "pixel_size_m": 20,
+          "corners_lonlat": [
+            [
+              39.13503359962304,
+              45.146184159523656
+            ],
+            [
+              39.26528820578103,
+              45.145955878612554
+            ],
+            [
+              39.26486169454271,
+              45.05377875191695
+            ],
+            [
+              39.134816500050064,
+              45.0540063044046
+            ]
+          ]
+        },
+        "bands": {
+          "blue": {
+            "source_resolution_m": 10,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "green": {
+            "source_resolution_m": 10,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "red": {
+            "source_resolution_m": 10,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "nir": {
+            "source_resolution_m": 10,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "swir16": {
+            "source_resolution_m": 20,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "swir22": {
+            "source_resolution_m": 20,
+            "scale": 0.0001,
+            "catalog_offset": -0.1,
+            "effective_offset": 0.0
+          },
+          "scl": {
+            "source_resolution_m": 20,
+            "scale": null,
+            "catalog_offset": null,
+            "effective_offset": null
+          }
+        },
+        "region_grid_pct": 100.0,
+        "region_masked": true,
+        "calculation_version": 2
+      }
+    }
+  }
+}

@@ -96,7 +96,15 @@
                         <option value="tri">Неоднородность рельефа (TRI, м)</option>
                         <option value="relief">Локальный перепад высот (5×5, м)</option>
                         <option value="worldcover">Земной покров ESA WorldCover</option>
+                        <option value="sentinel">Sentinel-2 L2A · пилотный участок</option>
                     </select>
+                    <div id="m3d-sentinel-options" class="m3d-topo-controls" hidden>
+                        <label for="m3d-sentinel-period">Дата наблюдения</label>
+                        <select id="m3d-sentinel-period"><option value="spring">Весна 2025</option><option value="summer">Лето 2025</option><option value="autumn">Осень 2025</option></select>
+                        <label for="m3d-sentinel-mode">Композиция или индекс</label>
+                        <select id="m3d-sentinel-mode"><option value="natural">Естественные цвета</option><option value="false">Ложные цвета растительности</option><option value="swir">SWIR-композиция</option><option value="ndvi">NDVI</option><option value="ndwi">NDWI McFeeters</option><option value="ndbi">NDBI</option><option value="mndwi">MNDWI</option><option value="ndmi">NDMI</option></select>
+                        <p class="m3d-source">Только небольшой участок 104,86 км²; за его пределами слой прозрачен. Численная сетка 20 м, DEM сохраняет собственные высоты.</p>
+                    </div>
                     <div id="m3d-topo-controls" class="m3d-topo-controls" hidden>
                         <label for="m3d-contour-interval">Сечение горизонталей</label>
                         <select id="m3d-contour-interval">

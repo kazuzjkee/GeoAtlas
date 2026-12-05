@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Спутниковый анализ — GeoAtlas</title>
+  <link rel="icon" href="/public/images/logo-sfedu-on-dark.png">
+  <link rel="stylesheet" href="/public/design-system.css"><link rel="stylesheet" href="/public/nav.css"><link rel="stylesheet" href="/public/remote-sensing.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <script src="/public/theme.js"></script><script src="/public/nav.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="/public/remote-sensing.js" defer></script>
+</head>
+<body data-nav-active="remote-sensing">
+  <header class="top-navbar" data-geoatlas-nav></header>
+  <main class="rs-shell">
+    <p class="rs-eyebrow">GeoAtlas · Sentinel-2 L2A</p>
+    <h1>Спутниковый анализ</h1>
+    <p class="rs-intro">Реальные наблюдения 2025 года на небольших пилотных участках. Покрытие не распространяется на весь регион.</p>
+    <div id="rs-status" role="status">Проверка доступности спутниковых данных…</div>
+    <section class="rs-controls" aria-label="Параметры наблюдения">
+      <label>Регион <select id="rs-region"><option value="rostov">Ростовская область</option><option value="krasnodar">Краснодарский край</option></select></label>
+      <label>Дата A <select id="rs-period"></select></label>
+      <label>Изображение / индекс <select id="rs-mode"><option value="natural">Естественные цвета · B04/B03/B02</option><option value="false">Ложные цвета · B08/B04/B03</option><option value="swir">SWIR · B11/B08/B04</option><option value="ndvi">NDVI · растительность</option><option value="ndwi">NDWI McFeeters · открытая вода</option><option value="ndbi">NDBI · застройка</option><option value="mndwi">MNDWI · открытая вода</option><option value="ndmi">NDMI · влажность растительности</option></select></label>
+      <label>Прозрачность <input id="rs-opacity" type="range" min="0" max="100" value="85"></label>
+      <label class="rs-check"><input id="rs-compare" type="checkbox"> Сравнить даты</label>
+      <label id="rs-period-b-wrap" hidden>Дата B <select id="rs-period-b"></select></label>
+      <label class="rs-check"><input id="rs-difference" type="checkbox" disabled> Разность индекса B − A</label>
+      <label class="rs-check"><input id="rs-boundaries" type="checkbox" checked> Границы МО</label>
+      <label class="rs-check"><input id="rs-hydro" type="checkbox"> Реки и водоёмы</label>
+      <label class="rs-check"><input id="rs-centers" type="checkbox"> Административные центры</label>
+      <button id="rs-fullscreen" type="button">Полный экран</button>
+    </section>
+    <section class="rs-workspace">
+      <div class="rs-map-wrap" id="rs-map-wrap"><img id="rs-print-image" alt="Спутниковая карта для печати"><div id="rs-map-a" class="rs-map" aria-label="Спутниковая карта A"></div><div id="rs-map-b" class="rs-map" aria-label="Спутниковая карта B" hidden></div>
+        <div class="rs-map-badge" id="rs-badge-a">A</div><div class="rs-map-badge rs-badge-b" id="rs-badge-b" hidden>B</div>
+        <div class="rs-legend" id="rs-legend"></div>
+        <label class="rs-swipe" id="rs-swipe-wrap" hidden>Сравнение <input id="rs-swipe" type="range" min="10" max="90" value="50" aria-label="Положение разделителя карт"></label>
+        <div class="rs-mobile-switch" id="rs-mobile-switch" hidden><button id="rs-show-a">Карта A</button><button id="rs-show-b">Карта B</button></div>
+      </div>
+      <aside class="rs-panel">
+        <h2>Наблюдение</h2><div id="rs-meta"></div>
+        <h2>Точка и территория</h2><p id="rs-point">Нажмите на карту для численного значения индекса.</p><div id="rs-municipal"></div>
+        <h2>Динамика в точке</h2><div class="rs-chart"><canvas id="rs-chart"></canvas></div>
+        <div class="rs-actions"><button id="rs-png">PNG карты</button><button id="rs-pdf">Печать / PDF</button><button id="rs-csv" disabled>CSV территории</button><a href="/laboratory">Пространственная лаборатория</a></div>
+      </aside>
+    </section>
+    <p class="rs-note">Источник: Copernicus Sentinel data 2025 через Earth Search / Element 84. Подложка © Esri, геометрия © участники OpenStreetMap (ODbL 1.0). Исходные B02/B03/B04/B08 — 10 м, B11/B12 и SCL — 20 м; фактическая численная и экранная сетка пилота — 20 м. Облака, тени и NoData скрыты.</p>
+  </main>
+</body>
+</html>

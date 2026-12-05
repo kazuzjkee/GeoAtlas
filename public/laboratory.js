@@ -20,6 +20,7 @@
         { id: 'tri', title: 'Неоднородность рельефа (TRI)', kind: 'terrain-derived', defaultOn: false, opacity: 0.75, legend: [['#f8fafc', '0 м'], ['#f97316', '50 м'], ['#581c87', '≥150 м']] },
         { id: 'relief', title: 'Локальный перепад высот (5×5)', kind: 'terrain-derived', defaultOn: false, opacity: 0.75, legend: [['#ecfdf5', '0 м'], ['#facc15', '150 м'], ['#7f1d1d', '≥400 м']] },
         { id: 'worldcover', title: 'Земной покров ESA WorldCover 2021', kind: 'wc', defaultOn: false, opacity: 0.75, legend: [['#006400', 'Деревья'], ['#ffff4c', 'Травы'], ['#f096ff', 'Пашня'], ['#fa0000', 'Застройка'], ['#0064c8', 'Водоёмы']] },
+        { id: 'sentinel', title: 'Sentinel-2 NDVI · пилот, весна 2025', kind: 'sentinel', defaultOn: false, opacity: 0.75, legend: [['#313695', 'NDVI −1'], ['#f7f7f7', '0'], ['#006837', '+1; вне участка / облака — NoData']] },
         { id: 'contours', title: 'Горизонтали (MVT z8–z12)', kind: 'contours', defaultOn: false, opacity: 0.85, legend: [['#4A2511', 'Основные горизонтали'], ['#7C4A2D', 'Промежуточные']] },
         { id: 'spotHeights', title: 'Высотные отметки (DSM)', kind: 'spots', defaultOn: false, opacity: 1.0, legend: [['#B45309', 'Отметки высот DSM (м)']] },
     ];
@@ -251,10 +252,10 @@
         state.spotMarkers.forEach((m) => m.remove());
         state.spotMarkers = [];
         try { state.map.setTerrain(null); } catch (_) {}
-        for (const id of ['lab-rivers', 'lab-water', 'lab-settlements', 'lab-hypsometric', 'lab-slope', 'lab-aspect', 'lab-tri', 'lab-relief', 'lab-worldcover', 'lab-contours-minor', 'lab-contours-major']) {
+        for (const id of ['lab-rivers', 'lab-water', 'lab-settlements', 'lab-hypsometric', 'lab-slope', 'lab-aspect', 'lab-tri', 'lab-relief', 'lab-worldcover', 'lab-sentinel', 'lab-contours-minor', 'lab-contours-major']) {
             if (state.map.getLayer(id)) state.map.removeLayer(id);
         }
-        for (const id of ['lab-rivers-data', 'lab-water-data', 'lab-settlements-data', 'lab-dem', 'lab-hypsometric-data', 'lab-slope-data', 'lab-aspect-data', 'lab-tri-data', 'lab-relief-data', 'lab-worldcover-data', 'lab-contours-data']) {
+        for (const id of ['lab-rivers-data', 'lab-water-data', 'lab-settlements-data', 'lab-dem', 'lab-hypsometric-data', 'lab-slope-data', 'lab-aspect-data', 'lab-tri-data', 'lab-relief-data', 'lab-worldcover-data', 'lab-sentinel-data', 'lab-contours-data']) {
             if (state.map.getSource(id)) state.map.removeSource(id);
         }
     }
@@ -331,6 +332,24 @@
                 } else if (state.map.getLayer('lab-worldcover')) {
                     state.map.setLayoutProperty('lab-worldcover', 'visibility', lyr.visible ? 'visible' : 'none');
                     state.map.setPaintProperty('lab-worldcover', 'raster-opacity', lyr.opacity);
+                }
+            } else if (lyr.id === 'sentinel') {
+                if (lyr.visible && !state.map.getSource('lab-sentinel-data')) {
+                    const response = await fetch('/api/remote-sensing/catalog');
+                    const catalog = response.ok ? await response.json() : null;
+                    const info = catalog?.regions?.[reg]?.spring;
+                    if (!info?.available) { setNotice('Пилотный ресурс Sentinel-2 не установлен на сервере.'); continue; }
+                    state.map.addSource('lab-sentinel-data', { type: 'image',
+                        url: `/api/remote-sensing/image?region=${reg}&period=spring&mode=ndvi&v=${catalog.version}`,
+                        coordinates: info.grid.corners_lonlat });
+                    state.map.addLayer({ id: 'lab-sentinel', type: 'raster', source: 'lab-sentinel-data',
+                        paint: { 'raster-opacity': lyr.opacity } }, 'lab-boundaries');
+                    const bounds = info.grid.corners_lonlat.reduce((box, point) => box.extend(point),
+                        new maplibregl.LngLatBounds(info.grid.corners_lonlat[0], info.grid.corners_lonlat[0]));
+                    state.map.fitBounds(bounds, { padding: 55, duration: 0 });
+                } else if (state.map.getLayer('lab-sentinel')) {
+                    state.map.setLayoutProperty('lab-sentinel', 'visibility', lyr.visible ? 'visible' : 'none');
+                    state.map.setPaintProperty('lab-sentinel', 'raster-opacity', lyr.opacity);
                 }
             } else if (['hypsometric', 'slope', 'aspect', 'tri', 'relief'].includes(lyr.id)) {
                 if (lyr.visible) {
@@ -640,6 +659,14 @@
         const data = await res.json();
         if (!res.ok) { $('lab-analysis-output').innerHTML = `<p class="lab-notice">${escapeHtml(data.detail || 'Ошибка анализа')}</p>`; return; }
         state.lastAnalysis = data;
+        if (['Polygon', 'MultiPolygon'].includes(sel.geometry.type) && data.area_km2 <= 25) {
+            try {
+                const satellite = await fetch('/api/remote-sensing/polygon', { method: 'POST',
+                    headers: { 'Content-Type': 'application/json' }, signal: state.abortCtrl.signal,
+                    body: JSON.stringify({ region: state.region, period: 'spring', index: 'ndvi', geometry: sel.geometry }) });
+                if (satellite.ok) state.lastAnalysis.sentinel = await satellite.json();
+            } catch (_) { /* The other laboratory results remain available. */ }
+        }
         await renderAnalysisOutput(data);
     }
 
@@ -652,6 +679,7 @@
         const nearC = (d.nearest_centers || []).slice(0, 3).map((c) => `${escapeHtml(c.name)} (${fmtNum(c.distance_km, 1)} км, ${fmtNum(c.azimuth_deg, 0)}°)`).join(', ');
         const t = d.terrain;
         const wc = d.worldcover;
+        const satellite = d.sentinel;
 
         out.innerHTML = `
             <div class="lab-kpi-grid">
@@ -667,6 +695,7 @@
             <div class="lab-chart-wrap"><canvas id="lab-chart-elev"></canvas></div>
             <div class="lab-chart-wrap"><canvas id="lab-chart-slope"></canvas></div>` : ''}
             ${wc && wc.classes && wc.classes.length ? `<p class="lab-muted">ESA WorldCover 2021: покрытие ${fmtNum(wc.coverage_pct, 1)}% (${escapeHtml(wc.source_resolution)})</p><div class="lab-chart-wrap"><canvas id="lab-chart-wc"></canvas></div>` : ''}
+            ${satellite ? `<p class="lab-muted">Sentinel-2 L2A · NDVI · ${escapeHtml(satellite.date.slice(0, 10))}: среднее ${satellite.mean == null ? 'NoData' : fmtNum(satellite.mean, 3)}, медиана ${satellite.median == null ? 'NoData' : fmtNum(satellite.median, 3)}, P10/P90 ${satellite.p10 == null ? 'NoData' : fmtNum(satellite.p10, 3)} / ${satellite.p90 == null ? 'NoData' : fmtNum(satellite.p90, 3)}. Валидная площадь ${fmtNum(satellite.valid_area_m2 / 1e6, 2)} км² из ${fmtNum(satellite.total_area_m2 / 1e6, 2)} км² внутри пилота; сетка 20 м. Вне участка результат не экстраполируется.</p>` : ''}
             <p class="lab-muted" style="margin-top:6px;">${escapeHtml(d.limitations)}</p>
         `;
 

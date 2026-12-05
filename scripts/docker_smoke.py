@@ -39,7 +39,7 @@ def wait_for_health(container: str, url: str) -> None:
     raise TimeoutError("Uvicorn did not pass /api/health within 60 seconds")
 
 
-def main(image: str, require_terrain: bool = False) -> None:
+def main(image: str, require_terrain: bool = False, require_sentinel: bool = False) -> None:
     suffix = uuid.uuid4().hex[:12]
     container = "geoatlas_smoke_" + suffix
     volume = "geoatlas_smoke_data_" + suffix
@@ -99,6 +99,28 @@ def main(image: str, require_terrain: bool = False) -> None:
         with urllib.request.urlopen(url + "/studio", timeout=10) as response:
             if response.status != 200 or b"studio.js" not in response.read():
                 raise RuntimeError("Map Studio page failed")
+        with urllib.request.urlopen(url + "/remote-sensing", timeout=10) as response:
+            if response.status != 200 or b"remote-sensing.js" not in response.read():
+                raise RuntimeError("Remote Sensing page failed")
+        with urllib.request.urlopen(url + "/api/remote-sensing/catalog", timeout=10) as response:
+            satellite = json.load(response)
+            if satellite.get("collection") != "sentinel-2-l2a":
+                raise RuntimeError("Sentinel catalog failed")
+        installed = all(info["available"] for periods in satellite["regions"].values() for info in periods.values())
+        if require_sentinel and not installed:
+            raise RuntimeError("Verified Sentinel assets are missing from the published image")
+        if installed:
+            docker("exec", container, "python", "-c",
+                   "import sentinel_runtime as s; "
+                   "[s.load(r,p) for r, periods in s.MANIFEST['regions'].items() for p in periods]")
+            for region, lon, lat in (("rostov", 39.75, 47.18), ("krasnodar", 39.2, 45.1)):
+                with urllib.request.urlopen(url + f"/api/remote-sensing/image?region={region}&period=summer&mode=ndvi", timeout=15) as response:
+                    if response.status != 200 or not response.read().startswith(b"\x89PNG"):
+                        raise RuntimeError(f"Sentinel image failed for {region}")
+                with urllib.request.urlopen(url + f"/api/remote-sensing/point?region={region}&period=summer&index=ndvi&lon={lon}&lat={lat}", timeout=10) as response:
+                    point = json.load(response)
+                    if response.status != 200 or point["pixel_size_m"] != 20:
+                        raise RuntimeError(f"Sentinel point failed for {region}")
         for region, count in (("rostov", 55), ("krasnodar", 44)):
             with urllib.request.urlopen(url + f"/api/timeline/series?region={region}&indicator=population_avg", timeout=10) as response:
                 timeline = json.load(response)
@@ -254,7 +276,7 @@ print(f'NumPy {np.__version__}; CPU baseline {sorted(baseline)}; worldcover impo
 if __name__ == "__main__":
     try:
         req_terrain = "--require-terrain" in sys.argv[2:]
-        main(sys.argv[1], require_terrain=req_terrain)
+        main(sys.argv[1], require_terrain=req_terrain, require_sentinel="--require-sentinel" in sys.argv[2:])
     except Exception:
         traceback.print_exc()
         sys.exit(1)

@@ -665,6 +665,7 @@ body.m3d-body {
     background: var(--m3d-sunken);
     border: 1px solid var(--m3d-border);
 }
+.m3d-topo-controls[hidden] { display: none; }
 
 .m3d-measure-grid {
     display: grid;

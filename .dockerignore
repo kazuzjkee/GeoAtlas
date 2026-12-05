@@ -27,6 +27,7 @@ scripts/regions/
 *.tif
 *.tiff
 data/**/terrain/*.mbtiles
+geodata/sentinel-cache/
 .pytest_cache/
 quiz_data/
 *.bak

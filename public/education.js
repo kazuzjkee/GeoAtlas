@@ -246,6 +246,12 @@
             text('p', `Критерии: ${snap.assignment_specification.rubric}`));
         const results = document.createElement('pre'); results.textContent = JSON.stringify({ objects: snap.state.objects || [], compareItems: snap.state.compareItems || [] }, null, 2);
         summary.append(results); body.append(summary);
+        if (snap.state.analysisResults?.sentinel) {
+            const satellite = snap.state.analysisResults.sentinel;
+            summary.append(text('p', `Sentinel-2 L2A · ${satellite.date} · ${satellite.index?.toUpperCase()} · сетка ${satellite.pixel_size_m} м · версия ${satellite.manifest_version}.`));
+            const detail = document.createElement('pre'); detail.textContent = JSON.stringify(satellite, null, 2);
+            summary.append(detail);
+        }
         if (snap.state.timelineAnalysis) {
             const analysis = snap.state.timelineAnalysis;
             summary.append(text('p', `Time Atlas: ${analysis.indicator}; ${analysis.year_a}–${analysis.year_b}; ${analysis.method}; ${analysis.methodology || ''}`));
