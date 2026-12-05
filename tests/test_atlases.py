@@ -71,7 +71,7 @@ def test_v5_migration_from_v4_preserving_data_and_backup_restore(tmp_path, monke
     db.init_db()  # idempotent second run
     with db._conn() as conn:
         vers = [r["version"] for r in conn.execute("SELECT version FROM schema_migrations ORDER BY version").fetchall()]
-        assert vers == [1, 2, 3, 4, 5]
+        assert vers == [v for v, _, _ in db.SCHEMA_MIGRATIONS]
         assert conn.execute("SELECT full_name FROM users WHERE id=77").fetchone()[0] == "Сохранённый Пользователь"
         assert conn.execute("PRAGMA journal_mode").fetchone()[0].lower() == "wal"
 

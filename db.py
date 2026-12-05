@@ -458,12 +458,87 @@ def _migrate_v5_edu_atlases(conn: sqlite3.Connection) -> None:
     """)
 
 
+def _migrate_v6_legal_compliance(conn: sqlite3.Connection) -> None:
+    """Create schema tables for legal document versioning, consents, privacy requests, and moderation."""
+    conn.executescript("""
+        CREATE TABLE IF NOT EXISTS legal_document_versions (
+            doc_key TEXT NOT NULL,
+            version TEXT NOT NULL,
+            title TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'draft',
+            effective_at REAL,
+            content_sha256 TEXT NOT NULL,
+            approved_by_label TEXT NOT NULL DEFAULT '',
+            updated_at REAL NOT NULL,
+            PRIMARY KEY(doc_key, version)
+        );
+
+        CREATE TABLE IF NOT EXISTS user_consents (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES users(id),
+            doc_key TEXT NOT NULL,
+            doc_version TEXT NOT NULL,
+            purpose TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'granted',
+            granted_at REAL NOT NULL,
+            revoked_at REAL,
+            doc_sha256 TEXT NOT NULL DEFAULT '',
+            evidence_json TEXT NOT NULL DEFAULT '{}'
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_consents_user ON user_consents(user_id, doc_key, granted_at DESC);
+
+        CREATE TABLE IF NOT EXISTS privacy_requests (
+            id TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL REFERENCES users(id),
+            request_type TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'open',
+            payload_json TEXT NOT NULL DEFAULT '{}',
+            resolution_note TEXT NOT NULL DEFAULT '',
+            reviewed_by INTEGER REFERENCES users(id),
+            created_at REAL NOT NULL,
+            updated_at REAL NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_privacy_requests_user ON privacy_requests(user_id, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS user_privacy_prefs (
+            user_id INTEGER PRIMARY KEY REFERENCES users(id),
+            optional_email_notifications INTEGER NOT NULL DEFAULT 0,
+            updated_at REAL NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS content_reports (
+            id TEXT PRIMARY KEY,
+            reporter_user_id INTEGER REFERENCES users(id),
+            target_type TEXT NOT NULL,
+            target_id TEXT NOT NULL,
+            reason TEXT NOT NULL,
+            details TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'open',
+            admin_note TEXT NOT NULL DEFAULT '',
+            reviewed_by INTEGER REFERENCES users(id),
+            created_at REAL NOT NULL,
+            updated_at REAL NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_content_reports_status ON content_reports(status, created_at DESC);
+
+        CREATE TABLE IF NOT EXISTS content_restrictions (
+            target_type TEXT NOT NULL,
+            target_id TEXT NOT NULL,
+            restricted_at REAL NOT NULL,
+            restricted_by INTEGER REFERENCES users(id),
+            reason TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY(target_type, target_id)
+        );
+    """)
+
+
 SCHEMA_MIGRATIONS = (
     (1, "2.3.1_core_and_lab_projects", _migrate_v1_core_columns_and_indexes),
     (2, "2.3.1_lab_and_error_indexes", _migrate_v2_lab_and_error_indexes),
     (3, "2.3.2_education", _migrate_v3_education),
     (4, "2.3.2_education_work", _migrate_v4_education_work),
     (5, "3.0.0_edu_atlases", _migrate_v5_edu_atlases),
+    (6, "3.0.0_rc2_legal_compliance", _migrate_v6_legal_compliance),
 )
 
 

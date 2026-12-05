@@ -344,11 +344,18 @@ def list_library(
 
         q_low = q.strip().lower()
         disc_low = discipline.strip().lower()
+        restricted_ids = {
+            r["target_id"]
+            for r in conn.execute("SELECT target_id FROM content_restrictions WHERE target_type='atlas'").fetchall()
+        }
+        is_admin = bool(user and user.get("role") == "admin")
         out: list[dict[str, Any]] = []
         for raw in rows:
             row = dict(raw)
             aid = row["id"]
             is_owner = uid is not None and row["owner_id"] == uid
+            if aid in restricted_ids and not (is_owner or is_admin):
+                continue
             is_pub = row["visibility"] == "published" and row["status"] == "published"
             is_assigned = aid in assigned_ids and row["status"] != "archived"
 
@@ -547,6 +554,11 @@ def get_atlas_detail(user: dict[str, Any] | None, atlas_id: str) -> dict[str, An
         )
         if not row:
             raise AtlasError(404, "Атлас не найден")
+        restricted = conn.execute(
+            "SELECT 1 FROM content_restrictions WHERE target_type='atlas' AND target_id=?", (atlas_id,)
+        ).fetchone()
+        if restricted and not ((uid is not None and row["owner_id"] == uid) or (user and user.get("role") == "admin")):
+            raise AtlasError(451, "Доступ к материалу временно ограничен администратором по обращению")
         if not _user_can_read_atlas(conn, row, uid, is_teacher):
             raise AtlasError(403, "Доступ к атласу запрещён")
         versions = [
@@ -579,6 +591,11 @@ def get_atlas_version(user: dict[str, Any] | None, atlas_id: str, version: int) 
         )
         if not atlas:
             raise AtlasError(404, "Атлас не найден")
+        restricted = conn.execute(
+            "SELECT 1 FROM content_restrictions WHERE target_type='atlas' AND target_id=?", (atlas_id,)
+        ).fetchone()
+        if restricted and not ((uid is not None and atlas["owner_id"] == uid) or (user and user.get("role") == "admin")):
+            raise AtlasError(451, "Доступ к материалу временно ограничен администратором по обращению")
         if not _user_can_read_atlas(conn, atlas, uid, is_teacher):
             raise AtlasError(403, "Нет доступа к этой версии атласа")
         if version == 0:

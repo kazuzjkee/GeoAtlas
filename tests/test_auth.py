@@ -64,6 +64,7 @@ def test_registration_verification_login_and_logout(anon_client):
         "full_name": "Test User",
         "group_num": "G1",
         "accept_terms": True,
+        "accept_pd_consent": True,
     })
     assert weak.status_code == 400
 
@@ -75,6 +76,7 @@ def test_registration_verification_login_and_logout(anon_client):
         "full_name": "Иван Тестов",
         "group_num": "ИТ-101",
         "accept_terms": True,
+        "accept_pd_consent": True,
         "role": "admin",
         "university_verified": True,
         "badge": "Сообщество ЮФУ",
@@ -136,6 +138,7 @@ def test_registration_verification_login_and_logout(anon_client):
         "full_name": "Clone",
         "group_num": "G2",
         "accept_terms": True,
+        "accept_pd_consent": True,
     })
     assert dup.status_code == 200
     assert len(auth_service.MOCK_MAILBOX) == before_count
@@ -178,6 +181,7 @@ def test_verification_max_attempts_and_expired_code(anon_client):
         "full_name": "Lockout Test",
         "group_num": "L1",
         "accept_terms": True,
+        "accept_pd_consent": True,
     })
     real_code = _extract_code("lockout@gmail.com")
     wrong_code = "999999" if real_code != "999999" else "888888"
@@ -214,6 +218,7 @@ def test_verification_max_attempts_and_expired_code(anon_client):
         "full_name": "Expired Code",
         "group_num": "L2",
         "accept_terms": True,
+        "accept_pd_consent": True,
     })
     exp_code = _extract_code("expired_code@gmail.com")
     with db._lock:
@@ -244,6 +249,7 @@ def test_missing_smtp_returns_503(anon_client, monkeypatch):
         "full_name": "No SMTP",
         "group_num": "G1",
         "accept_terms": True,
+        "accept_pd_consent": True,
     })
     assert r.status_code == 503
 
@@ -256,6 +262,7 @@ def test_forgot_and_reset_password_invalidates_old_sessions(anon_client):
         "full_name": "Reset User",
         "group_num": "R1",
         "accept_terms": True,
+        "accept_pd_consent": True,
     })
     code = _extract_code("resetme@gmail.com")
     v = anon_client.post("/api/auth/verify-code", json={"email": "resetme@gmail.com", "code": code})
@@ -348,6 +355,7 @@ def test_guest_access_restrictions_and_authenticated_access(anon_client):
         "full_name": "Access Student",
         "group_num": "A1",
         "accept_terms": True,
+        "accept_pd_consent": True,
     })
     code = _extract_code("access_student@gmail.com")
     anon_client.post("/api/auth/verify-code", json={"email": "access_student@gmail.com", "code": code})
@@ -366,6 +374,7 @@ def test_sfedu_email_badge_and_admin_university_verify(anon_client, auth_headers
         "full_name": "Иванов ЮФУ",
         "group_num": "Г-11",
         "accept_terms": True,
+        "accept_pd_consent": True,
     })
     code = _extract_code("ivanov@sfedu.ru")
     v = anon_client.post("/api/auth/verify-code", json={"email": "ivanov@sfedu.ru", "code": code})
@@ -534,6 +543,7 @@ def test_csrf_origin_and_referer_validation(anon_client, monkeypatch):
         "full_name": "CSRF User",
         "group_num": "G1",
         "accept_terms": True,
+        "accept_pd_consent": True,
     }
 
     # 1. Production public Origin accepted even with internal container Host
@@ -600,6 +610,7 @@ def test_full_auth_lifecycle_first_login_reload_logout_and_reset(anon_client):
         "full_name": "First Login User",
         "group_num": "G-1",
         "accept_terms": True,
+        "accept_pd_consent": True,
     })
     assert reg.status_code == 200
     code = _extract_code("user.firstlogin@example.com")

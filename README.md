@@ -445,6 +445,16 @@ docker run -p 8000:8000 geoatlas
 - [Демонстрационный сценарий защиты](docs/release/demo-scenario.md)
 - [Матрица готовности и решение GO / NO-GO](docs/release/readiness.md)
 
+## ⚖️ Правовое соответствие РФ и лицензии (`GeoAtlas 3.0.0-rc2`)
+
+- [Матрица нормативного соответствия РФ](docs/legal/compliance-matrix.md)
+- [Реестр персональных данных и внешних обращений](docs/legal/personal-data-register.md)
+- [Вопросы к юридической службе и Отделу защиты ПДн ЮФУ](docs/legal/operator-responsibilities.md)
+- [Проекты документов: Политика ПДн, Соглашение, Согласие, Хранение, Инциденты](docs/legal/privacy-draft.md) ([Соглашение](docs/legal/terms-draft.md), [Отдельное согласие](docs/legal/consent-draft.md), [Хранение](docs/legal/retention-policy-draft.md), [Инциденты](docs/legal/incident-response-draft.md))
+- [Картографическое соответствие (431-ФЗ / П/0559)](docs/legal/cartographic-compliance.md) и [Лицензионный аудит геоданных](docs/legal/geodata-licenses.md)
+- [Предрелизный чек-лист и блокирующие условия](docs/legal/release-checklist.md)
+- [Сторонние лицензии и уведомления (THIRD_PARTY_NOTICES)](THIRD_PARTY_NOTICES.md)
+
 ---
 
 ## 📄 Лицензия

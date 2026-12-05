@@ -479,3 +479,29 @@
 
 - **Python 3.11.18**: `pytest -v --tb=short` — **`239 passed, 85 skipped, 2 warnings`** (сторонние Starlette и `sentinel_runtime`); пропущенные тесты — opt-in Playwright и опциональные архивы.
 - **Прочие локальные проверки**: `node --check public/hydrology.js public/atlases.js` — OK; изолированный `import server` — OK; `scripts/check_geodata_quality.py` — `total=9, pass=8, warn=1, fail=0`; офлайн-сверка SHA-256 12 локальных MBTiles (`terrain_manifest.json` + `topo_manifest.json`) — 12/12 OK; `docker compose config -q` — OK; `git diff --check` — OK. Локальный Docker Desktop daemon недоступен (`npipe`); Docker build, smoke test и GHCR подтверждаются удалённо после push в `main`. Production не развёртывался.
+
+## GeoAtlas 3.0.0-rc2 — блок 1: миграция v6, хранилище согласий и API приватности (06.12.2026)
+
+- **Схема SQLite (`db.py`)**: добавлена идемпотентная миграция `v6` (`3.0.0_rc2_legal_compliance`): таблицы `legal_document_versions`, `user_consents`, `privacy_requests`, `user_privacy_prefs`, `content_reports`, `content_restrictions` и индексы.
+- **Серверный слой (`legal_store.py`, `routers/legal.py`, `atlas_store.py`, `server.py`)**:
+  - Управляемое версионирование 6 документов (`/privacy`, `/terms`, `/consent`, `/cookies`, `/licenses`, `/legal`) со статусом `draft` по умолчанию (переключается в `approved` только при наличии подтверждённых реквизитов оператора в env).
+  - Раздельная фиксация согласия при регистрации (`accept_terms` + отдельное `accept_pd_consent` по ч. 1 ст. 9 152-ФЗ в редакции с 01.09.2025, необязательный `notify_optional`) с сохранением версии, SHA-256 документа и хешированного IP (без сохранения открытого IP и без создания фиктивных согласий для ранее созданных аккаунтов).
+  - API кабинета конфиденциальности `/api/privacy/*` (просмотр/отзыв согласий, уточнение профиля, управление необязательными уведомлениями, справка о данных JSON, обращения на удаление/доступ с ручным рассмотрением для образовательных записей, управление активными сессиями), API жалоб `/api/legal/reports`, административное ограничение спорных атласов (`HTTP 451`) и актуализация `APP_VERSION` (`3.0.0-rc2`).
+  - Целевые проверки (`test_auth.py`, `test_atlases.py`, `test_geodata_quality.py`): запуск на подтверждении.
+
+## GeoAtlas 3.0.0-rc2 — блок 2: юридические страницы, регистрация с раздельным согласием и кабинет ПДн (06.12.2026)
+
+- **Публичные юридические маршруты**: созданы [legal.html](file:///c:/Users/nevex/Desktop/Диплом/legal.html), `public/legal.css`, `public/legal.js` для маршрутов `/privacy`, `/terms`, `/consent`, `/cookies`, `/licenses`, `/legal`, доступных до регистрации и отображающих явный баннер статуса «ЧЕРНОВИК / ПРОЕКТ» до утверждения оператором.
+- **Регистрация и кабинет конфиденциальности (`/account/privacy`)**: в `auth.html` добавлены раздельные не предзаполненные обязательные флажки (`#reg-terms` и `#reg-consent` по ст. 9 152-ФЗ) и отдельный необязательный `#reg-notify`; созданы [privacy.html](file:///c:/Users/nevex/Desktop/Диплом/privacy.html) и `public/privacy.js` (исправление профиля, история/отзыв согласий, переходный баннер без блокировки учёбы, выгрузка JSON-справки, обращения на удаление/доступ, управление сессиями).
+- **Навигация, жалобы и smoke**: добавлены ссылки в подвал `index.html`, меню `public/nav.js`, шапку `education.html`, кнопка жалобы `🚩 Пожаловаться` в `atlases.html`/`public/atlases.js`, обновлены `sw.js` (`geoatlas-public-v11`) и `scripts/docker_smoke.py` (проверка юридических маршрутов и миграции `>= 6`).
+
+## GeoAtlas 3.0.0-rc2 — блок 3: юридическая документация и аудит лицензий (06.12.2026)
+
+- Подготовлен пакет из 11 документов в `docs/legal/` (`compliance-matrix.md`, `personal-data-register.md`, `operator-responsibilities.md`, `privacy-draft.md`, `terms-draft.md`, `consent-draft.md`, `retention-policy-draft.md`, `incident-response-draft.md`, `cartographic-compliance.md`, `geodata-licenses.md`, `release-checklist.md`) и корневой реестр [THIRD_PARTY_NOTICES.md](file:///c:/Users/nevex/Desktop/Диплом/THIRD_PARTY_NOTICES.md).
+- Учтены действующие редакции 152-ФЗ (в т.ч. ч. 1 ст. 9 с 01.09.2025 и ч. 3.1 ст. 21 24/72 ч), 149-ФЗ, 273-ФЗ, 431-ФЗ, Приказа ФСТЭК № 117 (с 01.03.2026), Приказа Росреестра № П/0559, ПП РФ № 1119 и № 1678; без вымышленных реквизитов ЮФУ, без самостоятельного присвоения УЗ/аттестации и без переписывания истории Git.
+
+## GeoAtlas 3.0.0-rc2 — блок 4: тестирование, финальные проверки и отправка (06.12.2026)
+
+- **Целевые и браузерные тесты**: `tests/test_legal_compliance.py` (`3 passed`), `tests/test_legal_browser.py` + `tests/test_landing_browser.py` (`9 passed`: все 6 юридических страниц до входа на `390/1366 px` и в обеих темах, два раздельных обязательных чекбокса и необязательные уведомления на `/register`, кабинет `/account/privacy`, слайд-шоу главной страницы 8/8).
+- **Полный `pytest` (Python 3.11.18)**: **`242 passed, 86 skipped, 2 warnings`** (сторонние Starlette и `sentinel_runtime`; пропуски относятся к opt-in браузерным тестам и опциональным геоданным).
+- **Синтаксис, качество данных и конфиг**: `node --check` (`legal.js`, `privacy.js`, `nav.js`, `atlases.js`, `sw.js`) — OK; изолированный `import server` — OK; `scripts/check_geodata_quality.py` — `total=9, pass=8, warn=1, fail=0`; `docker compose config -q` — OK; `git diff --check` — OK. Локальный Docker Desktop daemon недоступен (`npipe`); Docker build и `docker_smoke.py` подтверждаются удалённым workflow после push.

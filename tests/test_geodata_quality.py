@@ -147,6 +147,7 @@ def test_admin_quality_endpoints_and_public_sources_safety(anon_client, client, 
         "password_confirm": "Password123",
         "full_name": "DQ Student",
         "accept_terms": True,
+        "accept_pd_consent": True,
     })
     import auth_service, re
     code = next(m["code"] for m in reversed(auth_service.MOCK_MAILBOX) if m["to"] == "dq_student@gmail.com")

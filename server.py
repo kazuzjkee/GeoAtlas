@@ -546,7 +546,7 @@ async def security_headers(request: Request, call_next):
     )
 
     path = request.url.path
-    private_prefixes = ("/api/auth/", "/api/student/", "/api/results/", "/api/admin/", "/api/exam/", "/api/duel/", "/public/maps/", "/map", "/region/")
+    private_prefixes = ("/api/auth/", "/api/student/", "/api/results/", "/api/admin/", "/api/exam/", "/api/duel/", "/api/privacy/", "/account/", "/public/maps/", "/map", "/region/")
     if (response.status_code in (200, 304) and re.fullmatch(
         r"/public/maps/(rostov|krasnodar|russia)_(rivers|water_bodies)_[a-f0-9]{16}\.geojson", path
     )):
@@ -631,6 +631,10 @@ class RegisterRequest(BaseModel):
     password: str
     password_confirm: str
     accept_terms: bool = False
+    accept_pd_consent: bool = False
+    terms_version: str = ""
+    consent_version: str = ""
+    notify_optional: bool = False
     group_num: str = ""
 
 class LoginRequest(BaseModel):
@@ -1567,6 +1571,16 @@ _register_atlas_routes(
     get_optional_user=get_optional_current_user,
 )
 
+from routers.legal import register_legal_routes as _register_legal_routes
+_register_legal_routes(
+    app,
+    base_dir=BASE_DIR,
+    require_authenticated_user=require_authenticated_user,
+    check_strict_admin=check_strict_admin,
+    session_cookie_name=SESSION_COOKIE_NAME,
+    check_rate_limit=check_rate_limit,
+)
+
 
 @app.get("/api/terrain/{region}/metadata")
 def api_terrain_metadata(region: str) -> Dict[str, Any]:
@@ -2045,10 +2059,12 @@ def register_account(req: RegisterRequest, request: Request) -> Dict[str, Any]:
     if req.password != req.password_confirm:
         raise HTTPException(status_code=400, detail="Пароли не совпадают.")
     if not req.accept_terms:
-        raise HTTPException(status_code=400, detail="Необходимо согласиться с условиями использования и политикой обработки данных.")
+        raise HTTPException(status_code=400, detail="Необходимо подтвердить ознакомление с Пользовательским соглашением и Политикой обработки данных.")
+    if not req.accept_pd_consent:
+        raise HTTPException(status_code=400, detail="Необходимо оформить отдельное согласие на обработку персональных данных (ст. 9 152-ФЗ).")
 
     pw_hash = auth_service.hash_password(req.password)
-    _, already_verified = db.upsert_pending_registration_user(
+    pending_user, already_verified = db.upsert_pending_registration_user(
         email=email,
         full_name=req.full_name.strip(),
         password_hash=pw_hash,
@@ -2058,6 +2074,16 @@ def register_account(req: RegisterRequest, request: Request) -> Dict[str, Any]:
     generic_msg = "Если указанный адрес доступен для регистрации, мы отправили на него 6-значный код подтверждения."
     if already_verified:
         return {"status": "ok", "message": generic_msg}
+
+    import legal_store
+    ip_hash = auth_service.hash_token(client_ip, "consent-ip")
+    ua = request.headers.get("user-agent", "")
+    uid = int(pending_user["id"])
+    legal_store.record_consent(uid, "terms", "terms_of_use", doc_version=req.terms_version, ip_hash=ip_hash, user_agent=ua, extra={"source": "register"})
+    legal_store.record_consent(uid, "consent", "personal_data_processing", doc_version=req.consent_version, ip_hash=ip_hash, user_agent=ua, extra={"source": "register"})
+    if req.notify_optional:
+        legal_store.record_consent(uid, "privacy", "optional_notifications", doc_version=req.terms_version, ip_hash=ip_hash, user_agent=ua, extra={"source": "register"})
+    legal_store.update_privacy_prefs(uid, bool(req.notify_optional))
 
     code = f"{secrets.randbelow(900000) + 100000}"
     code_hash = auth_service.hash_token(code, f"register:{email}")
@@ -2773,7 +2799,7 @@ def get_admin_system_health(
     return {
         "checked_at_msk": checked_at_msk,
         "app_status": "ok" if db_ok else "degraded",
-        "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "3.0.0-rc1",
+        "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "3.0.0-rc2",
         "git_commit": git_commit if git_commit and git_commit != "unknown" else None,
         "image_build_date": os.environ.get("GEOATLAS_BUILD_DATE") or None,
         "app_started_at_msk": datetime.fromtimestamp(started_at, msk).strftime("%Y-%m-%d %H:%M:%S"),
@@ -2875,7 +2901,7 @@ def get_admin_overview(
         "system": {
             "checked_at_msk": health["checked_at_msk"],
             "app_status": health["app_status"],
-            "app_version": health.get("app_version", "3.0.0-rc1"),
+            "app_version": health.get("app_version", "3.0.0-rc2"),
             "sqlite_ok": health["sqlite_ok"],
             "geodata_available": health["geodata_available"],
             "worldcover_mbtiles_ok": health["geodata"]["worldcover_mbtiles_ok"],

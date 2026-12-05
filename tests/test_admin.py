@@ -120,6 +120,7 @@ def test_user_analytics_periods_verified_activity_and_student_forbidden(tmp_path
         "password_confirm": "Password123",
         "full_name": "Student Reg",
         "accept_terms": True,
+        "accept_pd_consent": True,
     })
     code = next(m["code"] for m in reversed(auth_service.MOCK_MAILBOX) if m["to"] == "student_reg@gmail.com")
     anon_client.post("/api/auth/verify-code", json={"email": "student_reg@gmail.com", "code": code})

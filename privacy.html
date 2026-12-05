@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Конфиденциальность и согласия — GeoAtlas</title>
+  <link rel="icon" href="/public/images/logo-sfedu-on-dark.png">
+  <link rel="stylesheet" href="/public/design-system.css">
+  <link rel="stylesheet" href="/public/nav.css">
+  <link rel="stylesheet" href="/public/legal.css">
+  <script src="/public/theme.js"></script>
+  <script src="/public/nav.js" defer></script>
+  <script src="/public/privacy.js" defer></script>
+</head>
+<body>
+  <header class="top-navbar" data-geoatlas-nav></header>
+  <main class="lg-shell">
+    <div class="lg-hero">
+      <p class="lg-eyebrow">GEOATLAS · ПЕРСОНАЛЬНЫЕ ДАННЫЕ (152-ФЗ)</p>
+      <h1>Кабинет конфиденциальности</h1>
+      <p id="pr-status" class="lg-banner" role="status">Загрузка сведений профиля…</p>
+    </div>
+
+    <div id="pr-auth-prompt" class="lg-card" hidden>
+      <p>Для просмотра истории согласий, управления сессиями и подачи обращений по персональным данным выполните вход.</p>
+      <a href="/login?next=/account/privacy" class="ga-btn ga-btn-primary">Войти в аккаунт</a>
+    </div>
+
+    <div id="pr-content" hidden>
+      <div id="pr-consent-transition" class="lg-banner" hidden>
+        Для вашего ранее созданного аккаунта не зафиксировано отдельное согласие версии <strong id="pr-cur-ver"></strong> (ст. 9 152-ФЗ). Доступ к обязательным учебным материалам не блокируется; вы можете оформить актуальное согласие добровольно ниже.
+        <div class="lg-actions">
+          <a href="/consent" target="_blank" class="ga-btn">Открыть текст согласия</a>
+          <button id="pr-grant-consent" type="button" class="ga-btn ga-btn-primary">Подтвердить отдельное согласие ПДн</button>
+        </div>
+      </div>
+
+      <div class="lg-grid-2">
+        <section class="lg-card">
+          <h2>1. Мои данные и исправление</h2>
+          <form id="pr-profile-form" class="lg-form">
+            <label>Электронная почта (идентификатор) <input id="pr-email" disabled></label>
+            <label>Имя / ФИО <input id="pr-name" maxlength="120" required></label>
+            <label>Учебная группа <input id="pr-grp" maxlength="60"></label>
+            <label class="lg-check-inline">
+              <input id="pr-notify" type="checkbox">
+              <span>Необязательные информационные e-mail уведомления</span>
+            </label>
+            <button type="submit" class="ga-btn ga-btn-primary">Сохранить изменения</button>
+          </form>
+        </section>
+
+        <section class="lg-card">
+          <h2>2. Справка и обращения субъекта ПДн</h2>
+          <p class="lg-muted">Вы можете получить машиночитаемую справку о своих данных или подать обращение оператору (ст. 14, 21 152-ФЗ). Результаты обучения по 273-ФЗ не удаляются автоматически и рассматриваются ответственным сотрудником.</p>
+          <div class="lg-actions">
+            <button id="pr-export-btn" type="button" class="ga-btn">⬇ Получить справку (JSON)</button>
+          </div>
+          <form id="pr-request-form" class="lg-form" style="margin-top:.75rem">
+            <label>Тип обращения
+              <select id="pr-req-type">
+                <option value="access_info">Запрос сведений об обработке ПДн</option>
+                <option value="delete_account">Запрос на удаление / обезличивание аккаунта</option>
+                <option value="rectify">Обращение об уточнении данных</option>
+              </select>
+            </label>
+            <label>Комментарий <textarea id="pr-req-note" rows="2" maxlength="1000"></textarea></label>
+            <button type="submit" class="ga-btn ga-btn-primary">Отправить обращение</button>
+          </form>
+          <div id="pr-requests-list"></div>
+        </section>
+      </div>
+
+      <section class="lg-card">
+        <h2>3. История согласий и отзыв</h2>
+        <div id="pr-consents-list"></div>
+      </section>
+
+      <section class="lg-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap">
+          <h2 style="margin:0">4. Активные сессии</h2>
+          <button id="pr-revoke-others" type="button" class="ga-btn">Завершить все другие сессии</button>
+        </div>
+        <div id="pr-sessions-list"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

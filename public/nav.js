@@ -35,6 +35,8 @@
                             ${link('/studio', 'studio', '🎨 Конструктор карт', 'nav-more-item')}
                             ${link('/practicum', 'practicum', '🎯 Практикум на карте', 'nav-more-item')}
                             ${link('/methodology', 'methodology', '📚 Источники и методология', 'nav-more-item')}
+                            ${link('/legal', 'legal', '⚖️ Правовая информация', 'nav-more-item')}
+                            ${link('/account/privacy', 'privacy-cabinet', '🔒 Конфиденциальность', 'nav-more-item')}
                             <div class="nav-more-divider" role="separator"></div>
                             <div class="nav-more-group-title">Разделы главной</div>
                             <a href="/#hero-section" class="nav-more-item" role="menuitem">🏢 О комплексе</a>
@@ -57,7 +59,9 @@
                     ${link('/analytics', 'analytics', '📊 Аналитика', 'nav-drawer-link')}${link('/timeline', 'timeline', '⏳ Атлас во времени', 'nav-drawer-link')}${link('/studio', 'studio', '🎨 Конструктор карт', 'nav-drawer-link')}${link('/remote-sensing', 'remote-sensing', '🛰️ Спутниковый анализ', 'nav-drawer-link')}${link('/hydrology', 'hydrology', '💧 Гидрология', 'nav-drawer-link')}${link('/maps3d', 'maps3d', '🧊 3D-карты', 'nav-drawer-link')}${link('/laboratory', 'laboratory', '🔬 Лаборатория', 'nav-drawer-link')}
                 </div><div class="nav-drawer-section-title">Обучение и справочник</div><div class="nav-drawer-grid">
                     ${link('/dictionary', 'dictionary', '📖 Словарь', 'nav-drawer-link')}${link('/atlases', 'atlases', '📚 Учебные атласы', 'nav-drawer-link')}${link('/education', 'education', '🎓 Учебная деятельность', 'nav-drawer-link')}<a href="/education#notifications" class="nav-drawer-link">🔔 Уведомления <span id="ga-mobile-notification-count" hidden></span></a>${link('/practicum', 'practicum', '🎯 Практикум', 'nav-drawer-link')}${link('/methodology', 'methodology', '📚 Методология', 'nav-drawer-link')}
-                </div><div class="nav-drawer-section-title">Кабинет</div><div class="nav-drawer-grid">
+                </div><div class="nav-drawer-section-title">Кабинет и право</div><div class="nav-drawer-grid">
+                    <a href="/account/privacy" class="nav-drawer-link">🔒 Конфиденциальность</a>
+                    <a href="/legal" class="nav-drawer-link">⚖️ Правовая информация</a>
                     <a href="/admin" class="nav-drawer-link ga-role-admin" hidden>👨‍🏫 Кабинет преподавателя</a>
                     <button type="button" class="nav-drawer-link ga-account-link">🎓 Вход</button>
                 </div>

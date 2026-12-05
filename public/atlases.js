@@ -174,6 +174,7 @@
       $('at-reader-title').textContent = c.title;
       $('at-reader-sub').textContent = `${c.discipline} · ${REGION_NAMES[c.region] || c.region} · Версия v${vdata.version} · Автор: ${vdata.author_name}`;
       $('at-edit-atlas-btn').hidden = !detail.can_edit;
+      if ($('at-report-btn')) $('at-report-btn').hidden = !(state.user && !detail.is_system);
       $('at-open-assign-btn').hidden = !(state.isTeacher && detail.current_version > 0);
       $('at-assign-panel').hidden = true;
       history.replaceState(null, '', `/atlases?atlas=${encodeURIComponent(atlasId)}&version=${ver}`);
@@ -679,6 +680,15 @@
     $('at-b-back').onclick = () => { showView('library'); loadLibrary(); };
     $('at-ver-select').onchange = () => openReader(state.currentDetail.id, Number($('at-ver-select').value));
     $('at-pdf-btn').onclick = exportAtlasPdf;
+    if ($('at-report-btn')) $('at-report-btn').onclick = async () => {
+      if (!state.currentDetail) return;
+      const reason = window.prompt('Укажите причину обращения по атласу (кратко):');
+      if (!reason || !reason.trim()) return;
+      try {
+        await api('/api/legal/reports', { method: 'POST', body: JSON.stringify({ target_type: 'atlas', target_id: state.currentDetail.id, reason: reason.trim() }) });
+        status('Обращение зарегистрировано для проверки администратором.');
+      } catch (err) { status(err.message); }
+    };
     $('at-edit-atlas-btn').onclick = () => openBuilder(state.currentDetail.id);
     $('at-open-assign-btn').onclick = openAssignPanel;
     $('at-close-assign-btn').onclick = () => { $('at-assign-panel').hidden = true; };
