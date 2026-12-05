@@ -42,48 +42,92 @@
 * **Конструктор карт (`/studio`)**: картограммы, пропорциональные круги и картодиаграммы по существующим рядам БДМО, муниципальным агрегатам рельефа, классам ESA WorldCover или собственному CSV с точным ОКТМО. Поддерживает классификацию, оформление, печатный макет, экспорт и сохранение в существующих личных проектах лаборатории. Методика и ограничения — в [документации Map Studio](docs/studio.md).
 * **Спутниковый анализ (`/remote-sensing`)**: реальные Sentinel-2 L2A снимки шести дат 2025 года, RGB-композиции и пять индексов, сравнение и разность, численные значения в точке и внутри пилотного участка муниципалитета или пользовательского полигона. Пилотный слой также доступен на реальном DEM в `/maps3d`. Два участка по 104,86 км² не представляют полное покрытие регионов. Подробности и доставка ресурсов — в [документации Remote Sensing](docs/remote-sensing.md).
 * **Гидрология (`/hydrology`)**: учебный анализ водосборных бассейнов HydroBASINS v1.c (уровень 6) и модельной речной сети HydroRIVERS v1.0 с полным вышележащим замыканием, иерархией, густотой сети, продольными профилями поверхности по Copernicus DEM DSM, интеграцией с паспортами, 3D-рельефом, пространственной лабораторией и Sentinel-2. Ввиду условий лицензии HydroSHEDS v1 производный ресурс устанавливается оператором локально и не включается в Git/GHCR. Подробности и методика — в [документации Hydrology](docs/hydrology.md).
+* **Учебные атласы (`/atlases` — GeoAtlas 3.0 Edu)**: конструктор версионированных образовательных атласов с главами и 13 безопасными структурированными типами блоков (тексты, карты, паспорта, графики, 3D-рельеф, Time Atlas, Map Studio, ДЗЗ, гидрология, практические задания и вопросы), библиотекой с поиском и фильтрацией, двумя встроенными демонстрационными атласами (Ростовская область и Краснодарский край, по 8 глав), раздельным учётом просмотра и прохождения, интеграцией с учебными группами Education и экспортом статического учебного пособия в PDF. Подробности, схема БД и руководства — в [документации Atlases](docs/atlases.md).
 
 ---
 
-## 🏗️ Архитектура системы
+## 🏗️ Архитектура и схемы системы (GeoAtlas 3.0)
 
+### 1. Платформа и модули
 ```mermaid
 flowchart TD
-    subgraph DataLayer["📁 Пространственные данные и хранилище"]
-        SHP_Districts["Границы районов / субъектов\n(GADM / OpenStreetMap)"]
-        SHP_Rivers["Гидрографическая сеть\n(Реки и водоемы)"]
-        SHP_Centers["Административные центры\n(Города и координаты)"]
-        DB_SQLite["SQLite Database (db.py)\nWAL mode: результаты, группы, брендинг"]
-    end
-
-    subgraph Compiler["⚙️ Картографический движок (main.py)"]
-        GeoPandasEngine["GeoPandas & Shapely\nТопологический анализ"]
-        ChoroplethBuilder["Choropleth Генератор\n(муниципальная статистика)"]
-        FoliumLeaflet["Сборщик Folium / Leaflet\nИнъекция скриптов и стилей"]
-    end
-
-    subgraph ClientEngine["💻 Клиентское приложение (HTML / CSS / JS / PWA)"]
-        UI_Landing["Главная и методология\n(index.html, /methodology)"]
-        UI_Maps["Обычные карты, аналитика, словарь\n(Leaflet / Chart.js)"]
-        UI_3D_Lab["3D-карты, топография и лаборатория\n(MapLibre GL: /maps3d, /laboratory)"]
-        PWAModule["Единая дизайн-система и PWA\n(design-system.css, nav.js, sw.js)"]
+    subgraph DataLayer["📁 Данные и SQLite WAL"]
+        Vector["OSM Границы, реки, центры (ODbL 1.0)"]
+        Raster["Copernicus DEM GLO-30 · ESA WorldCover · Sentinel-2 (20 м)"]
+        Stats["БДМО / паспорта 99 МО · Словарь"]
+        HydroOpt["Опционально: HydroSHEDS v1 (оператор, вне GHCR)"]
+        DB_SQLite["SQLite WAL (db.py, schema_migrations v1–v5)"]
     end
 
     subgraph ServerBackend["🚀 Модульный бэкенд (FastAPI)"]
-        API_Core["server.py + routers/\n(Auth, Maps, Analytics, Admin 2.0, Methodology)"]
-        SpatialEngine["lab_engine.py, terrain.py,\nterrain_metrics.py, terrain_contours.py"]
-        WebSocket_Server["WebSocket Server\n(Дуэли 1v1)"]
+        Core["server.py (Auth, CSRF, Maps, Passports, Admin 2.0, WS)"]
+        Routers["routers/: laboratory, education, timeline, studio, remote_sensing, hydrology, atlases, methodology"]
+        Engines["lab_engine.py, terrain*.py, sentinel_runtime.py, hydrology_runtime.py, atlas_store.py"]
     end
 
-    DataLayer --> Compiler
-    Compiler --> UI_Maps
-    UI_Landing --> UI_Maps
-    UI_Maps <--> ClientEngine
-    ClientEngine -- "REST API" --> ServerBackend
-    ClientEngine <--> WebSocket_Server
-    ServerBackend --> DB_SQLite
-    ServerBackend --> AdminDashboard
-    AdminDashboard --> CSV_Exporter
+    subgraph ClientEngine["💻 Клиентский слой (Design System + PWA)"]
+        Home["Главная (index.html, слайд-шоу + Bento)"]
+        GIS["Карты, 3D/Топо, Лаборатория, Time Atlas, Map Studio, ДЗЗ, Гидрология"]
+        Edu["Education (/education) и Учебные атласы (/atlases)"]
+    end
+
+    DataLayer --> Engines
+    Engines --> Routers
+    Core --> DB_SQLite
+    Routers --> DB_SQLite
+    ClientEngine <-->|"REST JSON / PNG / PBF / WS"| Core
+    ClientEngine <-->|"REST JSON"| Routers
+```
+
+### 2. Конвейер геоданных
+```mermaid
+flowchart LR
+    OSM["OSM / БДМО JSON"] --> Validate["Проверка ОКТМО, валидация WGS84/Albers"]
+    CopDEM["Copernicus DEM COG 30м"] --> Terrarium["Terrarium MBTiles + Horn 1981 + MVT z8–z12"]
+    S2["Sentinel-2 L2A (пилот 104,86 км²)"] --> S2Idx["NDVI / NDWI / MNDWI / NDBI / NDMI (SCL mask)"]
+    HS["HydroBASINS/HydroRIVERS 15″"] -->|"Только локально"| HydroPkg["hydro_local_v1.json.gz (SHA-256)"]
+    Validate & Terrarium & S2Idx --> Runtime["API GeoAtlas + /methodology"]
+    HydroPkg -.->|"GEOATLAS_HYDROLOGY_ENABLED=1"| Runtime
+```
+
+### 3. Схема базы данных Education и Атласов (`v5`)
+```mermaid
+erDiagram
+    users ||--o{ lab_projects : saves
+    users ||--o{ edu_groups : owns
+    edu_groups ||--o{ edu_members : contains
+    edu_groups ||--o{ edu_assignments : hosts
+    edu_assignments ||--o{ edu_submissions : collects
+    edu_submissions ||--o{ edu_reviews : graded_by
+    users ||--o{ edu_atlases : authors
+    edu_atlases ||--o{ edu_atlas_versions : snapshots
+    edu_groups ||--o{ edu_atlas_assignments : receives
+    users ||--o{ edu_atlas_progress : chapter_progress
+```
+
+### 4. Взаимодействие преподавателя и студента (Education + Атласы)
+```mermaid
+sequenceDiagram
+    participant T as Преподаватель
+    participant API as GeoAtlas API
+    participant S as Студент
+    T->>API: Создать/опубликовать атлас (edu_atlas_versions vN)
+    T->>API: Назначить атлас группе + связать задания (edu_atlas_assignments)
+    S->>API: Открыть назначенный атлас (версия vN фиксирована)
+    S->>API: Отметить просмотр/прохождение главы (edu_atlas_progress)
+    S->>API: Сохранить исследование (lab_projects) и отправить снимок (edu_submissions)
+    T->>API: Проверить снимок и выставить балл (edu_reviews)
+    S->>API: Получить оценку и комментарий (уведомления)
+```
+
+### 5. Жизненный цикл учебного атласа
+```mermaid
+flowchart LR
+    Draft["Черновик (edu_atlases.draft_json, rev N)"] -->|"Публикация"| Ver["Версия v1 (неизменяемый снимок)"]
+    Ver -->|"Правка черновика"| Draft2["Черновик rev N+1 (v1 не затронут)"]
+    Ver -->|"Назначение"| Group["Группа Education + главы + задания"]
+    Ver -->|"Печать"| PDF["Статическое пособие PDF A4"]
+    Draft2 -->|"Архивирование"| Arch["Статус archived"]
 ```
 
 ---

@@ -87,14 +87,18 @@ async def run_sustained_mixed(
             nonlocal errors, total
             step = wid
             while time.perf_counter() < deadline:
-                mod = step % 10
+                mod = step % 12
                 if mod < 3:
                     path, lat, ok = await _hit(client, "GET", "/")
-                elif mod < 6:
+                elif mod < 5:
                     path, lat, ok = await _hit(client, "GET", "/api/methodology")
-                elif mod < 8:
+                elif mod < 7:
                     path, lat, ok = await _hit(client, "GET", "/analytics")
-                elif mod == 8:
+                elif mod < 9:
+                    path, lat, ok = await _hit(client, "GET", "/api/atlases")
+                elif mod == 9:
+                    path, lat, ok = await _hit(client, "GET", "/atlases")
+                elif mod == 10:
                     path, lat, ok = await _hit(client, "POST", "/api/laboratory/spatial/buffer",
                                                {"geometry": SAMPLE_POINT, "radius_m": 2500})
                 else:

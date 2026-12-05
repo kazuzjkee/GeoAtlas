@@ -7,7 +7,7 @@
         const path = location.pathname;
         const active = path === '/' ? 'home' : path.startsWith('/dictionary') ? 'dictionary'
             : path.startsWith('/analytics') ? 'analytics' : path.startsWith('/timeline') ? 'timeline' : path.startsWith('/maps3d') ? 'maps3d'
-            : path.startsWith('/laboratory') ? 'laboratory' : path.startsWith('/studio') ? 'studio' : path.startsWith('/remote-sensing') ? 'remote-sensing' : path.startsWith('/hydrology') ? 'hydrology' : path.startsWith('/education') ? 'education'
+            : path.startsWith('/laboratory') ? 'laboratory' : path.startsWith('/studio') ? 'studio' : path.startsWith('/remote-sensing') ? 'remote-sensing' : path.startsWith('/hydrology') ? 'hydrology' : path.startsWith('/atlases') ? 'atlases' : path.startsWith('/education') ? 'education'
             : path.startsWith('/methodology') ? 'methodology'
             : path.startsWith('/practicum') ? 'practicum' : path.startsWith('/admin') ? 'admin' : '';
         const link = (href, key, label, cls = 'nav-flat-link') => `<a href="${href}" class="${cls}${active === key ? ' active' : ''}"${active === key ? ' aria-current="page"' : ''}>${label}</a>`;
@@ -24,9 +24,10 @@
                     ${link('/', 'home', '🏠 Главная')}${link('/#regions-section', 'maps', '🗺️ Карты')}
                     ${link('/dictionary', 'dictionary', '📖 Словарь')}${link('/analytics', 'analytics', '📊 Аналитика')}
                     ${link('/maps3d', 'maps3d', '🧊 3D-карты')}${link('/laboratory', 'laboratory', '🔬 Лаборатория')}
-                    <div class="nav-more-wrap"><button type="button" id="ga-more-btn" class="nav-flat-link${active === 'practicum' || active === 'methodology' || active === 'education' || active === 'timeline' || active === 'studio' || active === 'remote-sensing' || active === 'hydrology' ? ' active' : ''}" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Ещё ▾</button>
+                    <div class="nav-more-wrap"><button type="button" id="ga-more-btn" class="nav-flat-link${active === 'practicum' || active === 'methodology' || active === 'education' || active === 'atlases' || active === 'timeline' || active === 'studio' || active === 'remote-sensing' || active === 'hydrology' ? ' active' : ''}" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Ещё ▾</button>
                         <div id="ga-more-menu" class="nav-more-menu" role="menu">
                             <div class="nav-more-group-title">Обучение и методика</div>
+                            ${link('/atlases', 'atlases', '📚 Учебные атласы', 'nav-more-item')}
                             ${link('/education', 'education', '🎓 Учебная деятельность', 'nav-more-item')}
                             ${link('/timeline', 'timeline', '⏳ Атлас во времени', 'nav-more-item')}
                             ${link('/remote-sensing', 'remote-sensing', '🛰️ Спутниковый анализ', 'nav-more-item')}
@@ -55,7 +56,7 @@
                     ${link('/', 'home', '🏠 Главная', 'nav-drawer-link')}${link('/#regions-section', 'maps', '🗺️ Карты', 'nav-drawer-link')}
                     ${link('/analytics', 'analytics', '📊 Аналитика', 'nav-drawer-link')}${link('/timeline', 'timeline', '⏳ Атлас во времени', 'nav-drawer-link')}${link('/studio', 'studio', '🎨 Конструктор карт', 'nav-drawer-link')}${link('/remote-sensing', 'remote-sensing', '🛰️ Спутниковый анализ', 'nav-drawer-link')}${link('/hydrology', 'hydrology', '💧 Гидрология', 'nav-drawer-link')}${link('/maps3d', 'maps3d', '🧊 3D-карты', 'nav-drawer-link')}${link('/laboratory', 'laboratory', '🔬 Лаборатория', 'nav-drawer-link')}
                 </div><div class="nav-drawer-section-title">Обучение и справочник</div><div class="nav-drawer-grid">
-                    ${link('/dictionary', 'dictionary', '📖 Словарь', 'nav-drawer-link')}${link('/education', 'education', '🎓 Учебная деятельность', 'nav-drawer-link')}<a href="/education#notifications" class="nav-drawer-link">🔔 Уведомления <span id="ga-mobile-notification-count" hidden></span></a>${link('/practicum', 'practicum', '🎯 Практикум', 'nav-drawer-link')}${link('/methodology', 'methodology', '📚 Методология', 'nav-drawer-link')}
+                    ${link('/dictionary', 'dictionary', '📖 Словарь', 'nav-drawer-link')}${link('/atlases', 'atlases', '📚 Учебные атласы', 'nav-drawer-link')}${link('/education', 'education', '🎓 Учебная деятельность', 'nav-drawer-link')}<a href="/education#notifications" class="nav-drawer-link">🔔 Уведомления <span id="ga-mobile-notification-count" hidden></span></a>${link('/practicum', 'practicum', '🎯 Практикум', 'nav-drawer-link')}${link('/methodology', 'methodology', '📚 Методология', 'nav-drawer-link')}
                 </div><div class="nav-drawer-section-title">Кабинет</div><div class="nav-drawer-grid">
                     <a href="/admin" class="nav-drawer-link ga-role-admin" hidden>👨‍🏫 Кабинет преподавателя</a>
                     <button type="button" class="nav-drawer-link ga-account-link">🎓 Вход</button>

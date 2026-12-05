@@ -150,12 +150,21 @@ def main(image: str, require_terrain: bool = False, require_sentinel: bool = Fal
         except urllib.error.HTTPError as error:
             if error.code not in (401, 403):
                 raise
+        with urllib.request.urlopen(url + "/atlases", timeout=10) as response:
+            if response.status != 200 or b"atlases.js" not in response.read():
+                raise RuntimeError("Atlases page failed")
+        with urllib.request.urlopen(url + "/api/atlases", timeout=10) as response:
+            atl_data = json.load(response)
+            ids = {a["id"] for a in atl_data.get("atlases") or []}
+            if not {"demo-rostov-nature-economy", "demo-krasnodar-physical-geo"}.issubset(ids):
+                raise RuntimeError(f"Built-in demo atlases missing: {ids}")
         docker("exec", container, "python", "-c",
-               "import db, education_store, education_templates; "
+               "import db, education_store, education_templates, atlas_store; "
                "assert len(education_templates.TEMPLATES) >= 6; "
                "c=db._conn(); "
-               "assert c.execute(\"SELECT max(version) FROM schema_migrations\").fetchone()[0] >= 4; "
+               "assert c.execute(\"SELECT max(version) FROM schema_migrations\").fetchone()[0] >= 5; "
                "assert c.execute(\"SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='edu_submissions'\").fetchone()[0] == 1; "
+               "assert c.execute(\"SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='edu_atlases'\").fetchone()[0] == 1; "
                "c.close()")
         has_builtin_terrain = docker(
             "exec", container, "python", "-c",

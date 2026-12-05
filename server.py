@@ -828,7 +828,7 @@ def _verify_basic_teacher_header(auth_header: str, client_ip: str = "unknown") -
     return None
 
 
-def get_optional_current_user(request: Any) -> Optional[Dict[str, Any]]:
+def get_optional_current_user(request: Request) -> Optional[Dict[str, Any]]:
     cookies = getattr(request, "cookies", None) or {}
     raw_cookie = cookies.get(SESSION_COOKIE_NAME)
     if raw_cookie:
@@ -1558,6 +1558,14 @@ from routers.remote_sensing import register_remote_sensing_routes as _register_r
 _register_remote_sensing_routes(app, base_dir=BASE_DIR, load_bundle=_load_analytics_region_bundle)
 from routers.hydrology import register_hydrology_routes as _register_hydrology_routes
 _register_hydrology_routes(app, base_dir=BASE_DIR, load_bundle=_load_analytics_region_bundle)
+
+from routers.atlases import register_atlas_routes as _register_atlas_routes
+_register_atlas_routes(
+    app,
+    base_dir=BASE_DIR,
+    require_authenticated_user=require_authenticated_user,
+    get_optional_user=get_optional_current_user,
+)
 
 
 @app.get("/api/terrain/{region}/metadata")

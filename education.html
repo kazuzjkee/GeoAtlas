@@ -18,8 +18,8 @@
     <main class="edu-shell">
         <div class="edu-title-row">
             <div><p class="edu-kicker">GeoAtlas · Обучение</p><h1>Учебная деятельность</h1>
-                <p class="edu-muted">Группы, исследования, задания и обратная связь в одном месте.</p></div>
-            <a class="ga-btn" href="/laboratory">Открыть лабораторию</a>
+                <p class="edu-muted">Группы, исследования, задания, учебные атласы и обратная связь в одном месте.</p></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;"><a class="ga-btn" href="/atlases">📚 Учебные атласы</a><a class="ga-btn" href="/laboratory">Открыть лабораторию</a></div>
         </div>
         <div id="edu-status" class="edu-status" role="status">Загрузка…</div>
         <div id="edu-overview" class="edu-overview" hidden></div>
@@ -84,14 +84,32 @@
                         <button class="ga-btn ga-btn-primary">Присоединиться</button></form>
                     <div id="edu-student-groups" class="edu-list"></div></section>
                 <section class="edu-card"><h2>Мои исследования</h2>
-                    <p class="edu-muted">Сохраняйте исследования в лаборатории, затем прикрепляйте их к заданию. Отправленная копия останется неизменной.</p>
+                    <p class="edu-muted">Единое хранилище исследований лаборатории, Map Studio, Time Atlas, ДЗЗ и гидрологии. Отправленная копия остаётся неизменной.</p>
+                    <div class="edu-form-row" style="margin-bottom:8px;">
+                        <input id="edu-proj-q" type="search" placeholder="Поиск по названию…" aria-label="Поиск исследований">
+                        <select id="edu-proj-mod" aria-label="Фильтр по модулю">
+                            <option value="all">Все модули</option>
+                            <option value="laboratory">Пространственная лаборатория</option>
+                            <option value="studio">Map Studio</option>
+                            <option value="timeline">Атлас во времени</option>
+                            <option value="sentinel">Спутниковый анализ</option>
+                            <option value="hydrology">Гидрология</option>
+                        </select>
+                        <select id="edu-proj-sort" aria-label="Сортировка">
+                            <option value="date">По дате</option>
+                            <option value="title">По названию</option>
+                            <option value="region">По региону</option>
+                        </select>
+                    </div>
                     <div id="edu-projects" class="edu-list"></div>
                     <a class="ga-btn" href="/laboratory">Создать исследование</a>
                 </section>
             </div>
             <div class="edu-grid">
                 <section class="edu-card"><h2>Активные задания</h2><div id="edu-student-assignments" class="edu-list"></div></section>
-                <section class="edu-card"><h2>Мои работы и оценки</h2><div id="edu-student-submissions" class="edu-list"></div></section>
+                <section class="edu-card"><h2>Мои работы и оценки</h2><div id="edu-student-submissions" class="edu-list"></div>
+                    <h2 style="margin-top:16px;">Назначенные учебные атласы</h2><div id="edu-assigned-atlases" class="edu-list"></div>
+                </section>
             </div>
         </section>
 

@@ -50,6 +50,7 @@
                 ['Проверено', state.submissions.filter((entry) => entry.status === 'reviewed').length]]);
         } else {
             state.projects = (await api('/api/laboratory/projects')).projects;
+            state.assignedAtlases = (await api('/api/atlases/assigned/me').catch(() => ({ assigned: [] }))).assigned || [];
             renderStudent();
             const dashboard = await api('/api/student/dashboard');
             renderOverview([['Мои группы', state.groups.length], ['Активные задания', state.assignments.length],
@@ -173,6 +174,40 @@
         });
     }
 
+    function projectModule(project) {
+        if (project.state?.hydrology) return { key: 'hydrology', label: 'Гидрология', path: '/hydrology' };
+        if (project.state?.studio || project.title?.startsWith('Map Studio · ')) return { key: 'studio', label: 'Map Studio', path: '/studio' };
+        if (project.state?.timeline) return { key: 'timeline', label: 'Атлас во времени', path: '/timeline' };
+        if (project.state?.sentinel || (project.state?.layers || []).some((l) => l.id === 'sentinel' && l.visible)) return { key: 'sentinel', label: 'ДЗЗ Sentinel-2', path: '/laboratory' };
+        return { key: 'laboratory', label: 'Лаборатория', path: '/laboratory' };
+    }
+
+    function renderFilteredProjects() {
+        const projects = $('edu-projects');
+        if (!projects) return;
+        const q = ($('edu-proj-q')?.value || '').trim().toLowerCase();
+        const mod = $('edu-proj-mod')?.value || 'all';
+        const sort = $('edu-proj-sort')?.value || 'date';
+        const filtered = state.projects.filter((project) => {
+            const pm = projectModule(project);
+            if (mod !== 'all' && pm.key !== mod) return false;
+            if (q && !(project.title || '').toLowerCase().includes(q)) return false;
+            return true;
+        });
+        filtered.sort((a, b) => sort === 'title'
+            ? (a.title || '').localeCompare(b.title || '', 'ru')
+            : sort === 'region'
+                ? (a.region || '').localeCompare(b.region || '', 'ru')
+                : (b.updated_at || 0) - (a.updated_at || 0));
+        empty(projects, filtered.length ? '' : 'Сохранённых исследований пока нет.');
+        filtered.forEach((project) => {
+            const pm = projectModule(project);
+            const row = item(project.title, `${pm.label} · ${project.region} · ${date(project.updated_at)}`);
+            actions(row, button('Открыть', () => { location.href = `${pm.path}?project=${project.id}`; }));
+            projects.append(row);
+        });
+    }
+
     function renderStudent() {
         const groups = $('edu-student-groups');
         empty(groups, state.groups.length ? '' : 'Пока нет учебных групп. Введите приглашение преподавателя.');
@@ -184,13 +219,17 @@
             }));
             groups.append(row);
         });
-        const projects = $('edu-projects');
-        empty(projects, state.projects.length ? '' : 'Сохранённых исследований пока нет.');
-        state.projects.forEach((project) => {
-            const row = item(project.title, project.region);
-            actions(row, button('Открыть', () => { location.href = `${project.state?.hydrology ? '/hydrology' : project.title.startsWith('Map Studio · ') ? '/studio' : '/laboratory'}?project=${project.id}`; }));
-            projects.append(row);
-        });
+        renderFilteredProjects();
+        const atlBox = $('edu-assigned-atlases');
+        if (atlBox) {
+            const atlases = state.assignedAtlases || [];
+            empty(atlBox, atlases.length ? '' : 'Назначенных атласов пока нет.');
+            atlases.forEach((a) => {
+                const row = item(`${a.title} (v${a.version})`, `${a.group_name} · отмечено ${a.self_completed_chapters}/${a.total_chapters} гл. · просмотрено ${a.viewed_chapters}/${a.total_chapters}`);
+                actions(row, button('Открыть атлас', () => { location.href = `/atlases?atlas=${encodeURIComponent(a.atlas_id)}&version=${a.version}`; }));
+                atlBox.append(row);
+            });
+        }
         const assignments = $('edu-student-assignments');
         empty(assignments, state.assignments.length ? '' : 'Опубликованных заданий пока нет.');
         state.assignments.forEach((entry) => {
@@ -324,6 +363,9 @@
     }
 
     function bind() {
+        $('edu-proj-q')?.addEventListener('input', renderFilteredProjects);
+        $('edu-proj-mod')?.addEventListener('change', renderFilteredProjects);
+        $('edu-proj-sort')?.addEventListener('change', renderFilteredProjects);
         $('edu-group-form').addEventListener('submit', (event) => { event.preventDefault(); run(async () => {
             const form = event.target;
             await api('/api/education/groups', { method: 'POST', body: JSON.stringify({ name: formValue(form, 'name'),

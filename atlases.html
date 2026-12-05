@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Учебные атласы — GeoAtlas Edu</title>
+  <link rel="icon" href="/public/images/logo-sfedu-on-dark.png">
+  <link rel="stylesheet" href="/public/design-system.css">
+  <link rel="stylesheet" href="/public/nav.css">
+  <link rel="stylesheet" href="/public/atlases.css">
+  <script src="/public/theme.js"></script>
+  <script src="/public/nav.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="/public/atlases.js" defer></script>
+</head>
+<body data-nav-active="atlases">
+  <header class="top-navbar" data-geoatlas-nav></header>
+  <main class="at-shell">
+    <div class="at-hero-row">
+      <div>
+        <p class="at-eyebrow">GeoAtlas 3.0 · GeoAtlas Edu</p>
+        <h1>Учебные атласы</h1>
+        <p class="at-muted">Библиотека региональных атласов ЮФУ, интерактивный учебник с проверкой прогресса, конструктор глав и печатный экспорт в PDF.</p>
+      </div>
+      <div class="at-hero-actions">
+        <a class="ga-btn" href="/education">🎓 Учебная деятельность</a>
+        <button id="at-new-btn" type="button" class="ga-btn ga-btn-primary" hidden>+ Создать атлас</button>
+      </div>
+    </div>
+    <p id="at-status" class="at-status" role="status">Загрузка библиотеки…</p>
+
+    <!-- 1. БИБЛИОТЕКА АТЛАСОВ -->
+    <section id="at-library-view">
+      <div class="at-filters">
+        <input id="at-q" type="search" placeholder="Поиск по названию или описанию…" aria-label="Поиск атласов">
+        <select id="at-region" aria-label="Фильтр по региону">
+          <option value="">Все регионы</option>
+          <option value="rostov">Ростовская область</option>
+          <option value="krasnodar">Краснодарский край</option>
+          <option value="both">Оба региона</option>
+        </select>
+        <select id="at-category" aria-label="Фильтр по категории">
+          <option value="">Все категории</option>
+          <option value="regional">Региональная география</option>
+          <option value="physical">Физическая география</option>
+          <option value="economic">Социально-экономическая</option>
+          <option value="environmental">Природопользование</option>
+          <option value="methodology">Методология и ДЗЗ</option>
+          <option value="custom">Авторский курс</option>
+        </select>
+        <input id="at-discipline" type="search" placeholder="Дисциплина…" aria-label="Фильтр по дисциплине">
+        <select id="at-scope" aria-label="Доступность">
+          <option value="all">Все доступные</option>
+          <option value="published">Опубликованные</option>
+          <option value="assigned">Назначенные мне</option>
+          <option value="mine">Мои черновики и курсы</option>
+        </select>
+      </div>
+      <div id="at-library-grid" class="at-library-grid"></div>
+    </section>
+
+    <!-- 2. СТУДЕНЧЕСКИЙ РИДЕР И ЭКСПОРТ -->
+    <section id="at-reader-view" hidden>
+      <div class="at-toolbar">
+        <div class="at-toolbar-left">
+          <button id="at-back-lib" type="button" class="ga-btn">← Библиотека</button>
+          <div class="at-reader-meta">
+            <h2 id="at-reader-title">Атлас</h2>
+            <p id="at-reader-sub" class="at-muted"></p>
+          </div>
+        </div>
+        <div class="at-toolbar-right">
+          <label class="at-inline-lbl">Версия <select id="at-ver-select"></select></label>
+          <button id="at-pdf-btn" type="button" class="ga-btn">📄 Экспорт в PDF</button>
+          <button id="at-open-assign-btn" type="button" class="ga-btn" hidden>👥 Назначить группе</button>
+          <button id="at-edit-atlas-btn" type="button" class="ga-btn ga-btn-primary" hidden>✏️ Конструктор</button>
+        </div>
+      </div>
+
+      <div class="at-reader-layout">
+        <aside class="at-sidebar">
+          <div class="at-sidebar-hdr">
+            <strong>Содержание</strong>
+            <span id="at-progress-summary" class="at-muted"></span>
+          </div>
+          <nav id="at-chapters-nav" class="at-chapters-nav" aria-label="Главы атласа"></nav>
+          <div id="at-linked-assignments" class="at-linked-box" hidden></div>
+        </aside>
+        <article class="at-chapter-stage">
+          <div id="at-chapter-body">Выберите главу слева.</div>
+          <footer id="at-chapter-footer" class="at-chapter-footer" hidden>
+            <div class="at-progress-actions">
+              <button id="at-self-complete-btn" type="button" class="ga-btn">✓ Отметить главу пройденной</button>
+              <span id="at-chapter-progress-note" class="at-muted"></span>
+            </div>
+            <div class="at-nav-steps">
+              <button id="at-prev-ch" type="button" class="ga-btn">← Назад</button>
+              <button id="at-next-ch" type="button" class="ga-btn ga-btn-primary">Следующая глава →</button>
+            </div>
+          </footer>
+        </article>
+      </div>
+
+      <section id="at-assign-panel" class="at-card at-assign-panel" hidden>
+        <h3>Назначение атласа учебной группе и контроль прогресса</h3>
+        <form id="at-assign-form" class="at-assign-form">
+          <label>Учебная группа <select id="at-assign-group" required></select></label>
+          <label>Срок изучения <input id="at-assign-due" type="datetime-local"></label>
+          <label>Главы (удерживайте Ctrl или оставьте пустым для всех) <select id="at-assign-chapters" multiple size="4"></select></label>
+          <label>Связанные задания Education <select id="at-assign-tasks" multiple size="4"></select></label>
+          <div class="at-assign-btns">
+            <button type="submit" class="ga-btn ga-btn-primary">Назначить группе</button>
+            <button type="button" id="at-close-assign-btn" class="ga-btn">Скрыть</button>
+          </div>
+        </form>
+        <h4>Прогресс участников по главам и заданиям</h4>
+        <div id="at-group-progress-wrap" class="at-table-wrap"></div>
+      </section>
+    </section>
+
+    <!-- 3. КОНСТРУКТОР АТЛАСА И ГЛАВ (ДЛЯ ПРЕПОДАВАТЕЛЯ) -->
+    <section id="at-builder-view" hidden>
+      <div class="at-toolbar">
+        <div class="at-toolbar-left">
+          <button id="at-b-back" type="button" class="ga-btn">← Библиотека</button>
+          <h2 id="at-b-heading">Конструктор атласа</h2>
+        </div>
+        <div class="at-toolbar-right">
+          <button id="at-b-save" type="button" class="ga-btn ga-btn-primary">💾 Сохранить черновик</button>
+          <select id="at-b-pub-vis" aria-label="Видимость при публикации">
+            <option value="published">Опубликовать в библиотеку</option>
+            <option value="group">Только для назначенных групп</option>
+          </select>
+          <button id="at-b-publish" type="button" class="ga-btn">🚀 Опубликовать версию</button>
+          <button id="at-b-preview" type="button" class="ga-btn">👁️ Открыть</button>
+          <button id="at-b-archive" type="button" class="ga-btn">📦 Архив</button>
+        </div>
+      </div>
+
+      <div class="at-card at-meta-grid">
+        <label>Название <input id="at-b-title" maxlength="160" required></label>
+        <label>Дисциплина <input id="at-b-discipline" maxlength="120" required></label>
+        <label>Регион
+          <select id="at-b-region">
+            <option value="rostov">Ростовская область</option>
+            <option value="krasnodar">Краснодарский край</option>
+            <option value="both">Оба региона</option>
+          </select>
+        </label>
+        <label>Категория
+          <select id="at-b-category">
+            <option value="regional">Региональная география</option>
+            <option value="physical">Физическая география</option>
+            <option value="economic">Социально-экономическая</option>
+            <option value="environmental">Природопользование</option>
+            <option value="methodology">Методология и ДЗЗ</option>
+            <option value="custom">Авторский курс</option>
+          </select>
+        </label>
+        <label class="at-span-2">Описание <textarea id="at-b-desc" rows="2" maxlength="2000"></textarea></label>
+        <label class="at-span-2">Учебные цели <textarea id="at-b-goals" rows="2" maxlength="2000"></textarea></label>
+      </div>
+
+      <div class="at-builder-layout">
+        <aside class="at-card">
+          <div class="at-sidebar-hdr">
+            <strong>Главы</strong>
+            <button id="at-b-add-ch" type="button" class="ga-btn">+ Глава</button>
+          </div>
+          <div id="at-b-chapters" class="at-b-list"></div>
+        </aside>
+        <section class="at-card">
+          <div id="at-b-ch-editor">Выберите или добавьте главу.</div>
+        </section>
+      </div>
+    </section>
+
+    <!-- ПЕЧАТНОЕ УЧЕБНОЕ ПОСОБИЕ (A4 PDF) -->
+    <section id="at-print-book" class="at-print-book" aria-hidden="true"></section>
+  </main>
+</body>
+</html>

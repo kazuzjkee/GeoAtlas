@@ -392,11 +392,78 @@ def _migrate_v4_education_work(conn: sqlite3.Connection) -> None:
     conn.execute("CREATE INDEX IF NOT EXISTS idx_edu_work_student ON edu_work(student_id)")
 
 
+def _migrate_v5_edu_atlases(conn: sqlite3.Connection) -> None:
+    conn.executescript("""
+        CREATE TABLE IF NOT EXISTS edu_atlases (
+            id TEXT PRIMARY KEY,
+            owner_id INTEGER REFERENCES users(id),
+            is_system INTEGER NOT NULL DEFAULT 0 CHECK(is_system IN (0,1)),
+            title TEXT NOT NULL,
+            discipline TEXT NOT NULL,
+            region TEXT NOT NULL CHECK(region IN ('rostov','krasnodar','both')),
+            category TEXT NOT NULL DEFAULT 'regional',
+            description TEXT NOT NULL DEFAULT '',
+            goals TEXT NOT NULL DEFAULT '',
+            visibility TEXT NOT NULL DEFAULT 'private' CHECK(visibility IN ('private','group','published')),
+            status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','published','archived')),
+            current_version INTEGER NOT NULL DEFAULT 0,
+            draft_json TEXT NOT NULL,
+            draft_rev INTEGER NOT NULL DEFAULT 1,
+            created_at REAL NOT NULL,
+            updated_at REAL NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_edu_atlases_owner ON edu_atlases(owner_id, status, updated_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_edu_atlases_pub ON edu_atlases(visibility, status, region);
+
+        CREATE TABLE IF NOT EXISTS edu_atlas_versions (
+            atlas_id TEXT NOT NULL REFERENCES edu_atlases(id) ON DELETE CASCADE,
+            version INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            discipline TEXT NOT NULL,
+            region TEXT NOT NULL,
+            category TEXT NOT NULL,
+            description TEXT NOT NULL,
+            goals TEXT NOT NULL,
+            snapshot_json TEXT NOT NULL,
+            published_by INTEGER REFERENCES users(id),
+            published_at REAL NOT NULL,
+            PRIMARY KEY(atlas_id, version)
+        );
+
+        CREATE TABLE IF NOT EXISTS edu_atlas_assignments (
+            id TEXT PRIMARY KEY,
+            atlas_id TEXT NOT NULL REFERENCES edu_atlases(id),
+            atlas_version INTEGER NOT NULL,
+            group_id TEXT NOT NULL REFERENCES edu_groups(id),
+            chapter_ids_json TEXT NOT NULL DEFAULT '[]',
+            linked_assignment_ids_json TEXT NOT NULL DEFAULT '[]',
+            due_at REAL,
+            assigned_by INTEGER NOT NULL REFERENCES users(id),
+            created_at REAL NOT NULL,
+            UNIQUE(atlas_id, group_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_edu_atlas_assign_group ON edu_atlas_assignments(group_id, due_at);
+
+        CREATE TABLE IF NOT EXISTS edu_atlas_progress (
+            user_id INTEGER NOT NULL REFERENCES users(id),
+            atlas_id TEXT NOT NULL REFERENCES edu_atlases(id),
+            atlas_version INTEGER NOT NULL,
+            chapter_id TEXT NOT NULL,
+            viewed_at REAL,
+            self_completed_at REAL,
+            updated_at REAL NOT NULL,
+            PRIMARY KEY(user_id, atlas_id, atlas_version, chapter_id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_edu_atlas_prog_user ON edu_atlas_progress(user_id, atlas_id);
+    """)
+
+
 SCHEMA_MIGRATIONS = (
     (1, "2.3.1_core_and_lab_projects", _migrate_v1_core_columns_and_indexes),
     (2, "2.3.1_lab_and_error_indexes", _migrate_v2_lab_and_error_indexes),
     (3, "2.3.2_education", _migrate_v3_education),
     (4, "2.3.2_education_work", _migrate_v4_education_work),
+    (5, "3.0.0_edu_atlases", _migrate_v5_edu_atlases),
 )
 
 

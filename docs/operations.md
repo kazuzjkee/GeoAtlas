@@ -70,6 +70,15 @@ PY
 
 `docker-compose.yml` публикует `8067:8000` без привязки к loopback, а Docker CMD запускает Uvicorn с `--forwarded-allow-ips='*'`. До обновления оператор должен подтвердить фактическую изоляцию порта правилами хоста/сети ЮФУ и список доверенных IP reverse proxy. Не подставляйте вымышленные адреса.
 
+## Чек-лист перед развёртыванием GeoAtlas 3.0 (миграция v4 → v5 и HydroSHEDS)
+
+1. **Обязательное резервное копирование рабочей БД**: до обновления контейнера в Portainer выполните `python /app/scripts/backup_sqlite.py --retention-days 30` на действующем volume `/app/data`, выгрузите `.db`, `.json` и `.sha256` во внешнее защищённое хранилище и проверьте восстановление на временном volume. **Не запускайте миграции или тесты на рабочей пользовательской SQLite.**
+2. **Проверка миграции `v4 -> v5`**: убедитесь на копии, что `schema_migrations` содержит версию `5` (`3.0.0_edu_atlases`), созданы `edu_atlases`, `edu_atlas_versions`, `edu_atlas_assignments`, `edu_atlas_progress`, сохранены старые записи и режим `WAL`.
+3. **Юридический статус и установка `HydroSHEDS v1`**:
+   - Производный архив `geodata/hydrology/hydro_local_v1.json.gz` (2 133 274 байта) **не входит** в публичный образ GHCR и Git.
+   - По условиям **HydroSHEDS v1 License Agreement** (для `HydroBASINS v1.c` и `HydroRIVERS v1.0`) отключение кнопки скачивания GeoJSON само по себе недостаточно для публичного перераспределения без передачи лицензионного соглашения конечным пользователям.
+   - При наличии подтверждения оператора/правообладателя смонтируйте проверенный каталог в отдельный read-only том `-v /host/hydro:/app/geodata/hydrology:ro` (не скрывая `/app/data`) и установите `GEOATLAS_HYDROLOGY_ENABLED=1`. При отсутствии ресурса главы атласов и `/hydrology` автоматически отображают ограничение и альтернативные материалы (реки и водоёмы OSM / DSM).
+
 ```bash
 docker inspect geoatlas_app --format '{{json .NetworkSettings.Ports}}'
 ss -ltn '( sport = :8067 )'

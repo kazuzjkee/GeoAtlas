@@ -237,7 +237,7 @@ def test_upgrade_from_existing_schema_and_notification_isolation(education_db):
     with db._conn() as conn:
         assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 4
         assert conn.execute("SELECT state_json FROM lab_projects WHERE id=?", (project["id"],)).fetchone()[0] == '{"value": 7}'
-        assert [row[0] for row in conn.execute("SELECT version FROM schema_migrations ORDER BY version")] == [1, 2, 3, 4]
+        assert [row[0] for row in conn.execute("SELECT version FROM schema_migrations ORDER BY version")] == [v for v, _, _ in db.SCHEMA_MIGRATIONS]
 
     teacher = _client(1, "teacher")
     group_id = teacher.post("/api/education/groups", json={"name": "Тест", "discipline": "ГИС"}).json()["group"]["id"]
