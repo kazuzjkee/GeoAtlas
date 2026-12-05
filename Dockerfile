@@ -23,6 +23,7 @@ RUN mkdir -p /app/data /app/geodata/terrain
 ENV PORT=8000
 ENV GEOATLAS_DATA_DIR=/app/data
 ENV GEOATLAS_TERRAIN_DIR=/app/geodata/terrain
+ENV GEOATLAS_SENTINEL_DIR=/app/geodata/sentinel
 ENV DUEL_DATA_DIR=/app/data
 ENV ENVIRONMENT=production
 
