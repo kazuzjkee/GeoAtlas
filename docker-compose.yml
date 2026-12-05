@@ -2,7 +2,7 @@ name: geoatlas
 
 services:
   geoatlas:
-    image: ghcr.io/kazuzjkee/geoatlas:main
+    image: ghcr.io/kazuzjkee/geoatlas:${GEOATLAS_IMAGE_TAG:-main}
     pull_policy: always
     container_name: geoatlas_app
     ports:
@@ -23,6 +23,7 @@ services:
       - SMTP_USE_TLS=${SMTP_USE_TLS:-true}
       - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-https://geoatlas.sfedu.ru}
       - CSRF_TRUSTED_ORIGINS=${CSRF_TRUSTED_ORIGINS:-https://geoatlas.sfedu.ru}
+      - FORWARDED_ALLOW_IPS=${FORWARDED_ALLOW_IPS:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
       - ADMIN_BOOTSTRAP_USERNAME=${ADMIN_BOOTSTRAP_USERNAME:-}
       - ADMIN_BOOTSTRAP_PASSWORD=${ADMIN_BOOTSTRAP_PASSWORD:-}
     volumes:

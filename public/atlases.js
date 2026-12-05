@@ -176,6 +176,7 @@
       $('at-edit-atlas-btn').hidden = !detail.can_edit;
       $('at-open-assign-btn').hidden = !(state.isTeacher && detail.current_version > 0);
       $('at-assign-panel').hidden = true;
+      history.replaceState(null, '', `/atlases?atlas=${encodeURIComponent(atlasId)}&version=${ver}`);
 
       const chs = c.chapters || [];
       let idx = 0;
@@ -189,7 +190,6 @@
       renderLinkedAssignments();
       if (chs.length) await selectChapter(idx);
       else $('at-chapter-body').textContent = 'В этом атласе пока нет глав.';
-      history.replaceState(null, '', `/atlases?atlas=${encodeURIComponent(atlasId)}&version=${ver}`);
       status(`Открыт атлас «${c.title}» (v${vdata.version})`);
     } catch (e) { status(`Ошибка открытия атласа: ${e.message}`); }
   }
@@ -750,6 +750,7 @@
     const params = new URLSearchParams(location.search);
     const aid = params.get('atlas');
     const ver = params.get('version');
+    window.addEventListener('pagehide', () => destroyCharts(), { once: true });
     await loadLibrary();
     if (aid) openReader(aid, ver != null ? Number(ver) : null);
   }

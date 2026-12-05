@@ -71,6 +71,39 @@ _WC_NAMES = {
 
 _TAG_RE = re.compile(r"<[^>]+>")
 _SPATIAL_SEMAPHORE = threading.BoundedSemaphore(4)
+_LAB_CACHE_LOCK = threading.Lock()
+_MUNI_GEOM_CACHE: dict[tuple[str, int, int], list[tuple[dict[str, Any], Any, tuple[float, float, float, float], float]]] = {}
+_CENTERS_CACHE: dict[str, list[dict[str, Any]]] = {}
+
+
+def _get_cached_municipalities(region: str, region_bundle: dict[str, Any]) -> list[tuple[dict[str, Any], Any, tuple[float, float, float, float], float]]:
+    features = region_bundle.get("features", [])
+    key = (region, id(region_bundle), len(features))
+    with _LAB_CACHE_LOCK:
+        cached = _MUNI_GEOM_CACHE.get(key)
+    if cached is not None:
+        return cached
+    built: list[tuple[dict[str, Any], Any, tuple[float, float, float, float], float]] = []
+    for feat in features:
+        m_wgs = shape(feat["geojson"])
+        m_km2 = float(shp_transform(_TO_AEA.transform, m_wgs).area) / 1_000_000.0
+        built.append((feat, m_wgs, m_wgs.bounds, m_km2))
+    with _LAB_CACHE_LOCK:
+        if len(_MUNI_GEOM_CACHE) > 16:
+            _MUNI_GEOM_CACHE.clear()
+        _MUNI_GEOM_CACHE[key] = built
+    return built
+
+
+def _get_cached_centers(region: str) -> list[dict[str, Any]]:
+    with _LAB_CACHE_LOCK:
+        if region in _CENTERS_CACHE:
+            return _CENTERS_CACHE[region]
+    meta_path = BASE_DIR / "public" / "maps" / f"{region}_meta.json"
+    centers = json.loads(meta_path.read_text(encoding="utf-8")).get("EMBEDDED_CENTERS", []) if meta_path.is_file() else []
+    with _LAB_CACHE_LOCK:
+        _CENTERS_CACHE[region] = centers
+    return centers
 
 
 def sanitize_text(value: Any, max_len: int = 200) -> str:
@@ -440,19 +473,19 @@ def analyze_territory(
     else:
         length_km = 0.0
 
-    # Intersected municipalities
+    # Intersected municipalities (cached geometry/areas + bbox pre-filter)
+    gminx, gminy, gmaxx, gmaxy = geom.bounds
     intersected_muni = []
-    for feat in region_bundle.get("features", []):
-        m_wgs = shape(feat["geojson"])
+    for feat, m_wgs, (mminx, mminy, mmax, mmaxy), m_km2 in _get_cached_municipalities(region, region_bundle):
+        if mmax < gminx or mminx > gmaxx or mmaxy < gminy or mminy > gmaxy:
+            continue
         if not geom.intersects(m_wgs):
             continue
         inter = geom.intersection(m_wgs)
         if inter.is_empty:
             continue
         inter_aea = shp_transform(_TO_AEA.transform, inter)
-        m_aea = shp_transform(_TO_AEA.transform, m_wgs)
         inter_km2 = float(inter_aea.area) / 1_000_000.0
-        m_km2 = float(m_aea.area) / 1_000_000.0
         if inter_km2 < 0.001 and geom.geom_type in ("Polygon", "MultiPolygon"):
             continue
         intersected_muni.append({
@@ -465,24 +498,29 @@ def analyze_territory(
         })
     intersected_muni.sort(key=lambda x: -x["intersection_area_km2"])
 
-    # Settlements inside & nearest
+    # Settlements inside & top-5 nearest (bbox pre-filter + fast squared-deg ranking for top 25 exact WGS84)
     settlements = load_settlements(region)
     inside_settlements = []
-    nearest_settlements = []
+    cos_clat = math.cos(math.radians(clat))
+    ranked: list[tuple[float, dict[str, Any]]] = []
+    is_poly = geom.geom_type in ("Polygon", "MultiPolygon")
     for st in settlements:
-        pt = Point(st["lon"], st["lat"])
-        if geom.geom_type in ("Polygon", "MultiPolygon") and geom.covers(pt):
-            inside_settlements.append(st)
+        slon, slat = st["lon"], st["lat"]
+        if is_poly and gminx <= slon <= gmaxx and gminy <= slat <= gmaxy:
+            if geom.covers(Point(slon, slat)):
+                inside_settlements.append(st)
+        dlat = slat - clat
+        dlon = (slon - clon) * cos_clat
+        ranked.append((dlat * dlat + dlon * dlon, st))
+    ranked.sort(key=lambda pair: pair[0])
+    nearest_settlements = []
+    for _, st in ranked[:25]:
         d, az, _ = terrain_contours.geodesic_distance_and_azimuth(clat, clon, st["lat"], st["lon"])
         nearest_settlements.append({**st, "distance_km": round(d / 1000.0, 2), "azimuth_deg": round(az, 1)})
     nearest_settlements.sort(key=lambda x: x["distance_km"])
 
-    # Nearest administrative centers
-    centers_list = region_bundle.get("centers") or []
-    if not centers_list:
-        meta_path = BASE_DIR / "public" / "maps" / f"{region}_meta.json"
-        if meta_path.is_file():
-            centers_list = json.loads(meta_path.read_text(encoding="utf-8")).get("EMBEDDED_CENTERS", [])
+    # Nearest administrative centers (cached per region)
+    centers_list = region_bundle.get("centers") or _get_cached_centers(region)
     nearest_centers = []
     for c in centers_list:
         if c.get("lat") is None or c.get("lon") is None:

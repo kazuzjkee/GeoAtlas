@@ -432,6 +432,21 @@ docker run -p 8000:8000 geoatlas
 
 ---
 
+## 📦 Технический комплект к релизу и защите (GeoAtlas 3.0 RC)
+
+- [Архитектура платформы](docs/release/architecture.md)
+- [База данных и миграции v1–v5](docs/release/database.md)
+- [Геоданные, лицензии и конвейер ETL](docs/release/geodata.md)
+- [Математические и географические алгоритмы](docs/release/algorithms.md)
+- [Результаты тестирования и нагрузочный бенчмарк](docs/release/testing.md)
+- [Развёртывание в Portainer и откат](docs/release/deployment.md)
+- [Руководство пользователя](docs/release/user-guide.md) и [Руководство преподавателя](docs/release/teacher-guide.md)
+- [Известные ограничения](docs/release/limitations.md)
+- [Демонстрационный сценарий защиты](docs/release/demo-scenario.md)
+- [Матрица готовности и решение GO / NO-GO](docs/release/readiness.md)
+
+---
+
 ## 📄 Лицензия
 
 Проект распространяется в образовательных и исследовательских целях.  

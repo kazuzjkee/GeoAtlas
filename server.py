@@ -2773,7 +2773,7 @@ def get_admin_system_health(
     return {
         "checked_at_msk": checked_at_msk,
         "app_status": "ok" if db_ok else "degraded",
-        "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "2.3.1",
+        "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "3.0.0-rc1",
         "git_commit": git_commit if git_commit and git_commit != "unknown" else None,
         "image_build_date": os.environ.get("GEOATLAS_BUILD_DATE") or None,
         "app_started_at_msk": datetime.fromtimestamp(started_at, msk).strftime("%Y-%m-%d %H:%M:%S"),
@@ -2875,7 +2875,7 @@ def get_admin_overview(
         "system": {
             "checked_at_msk": health["checked_at_msk"],
             "app_status": health["app_status"],
-            "app_version": health.get("app_version", "2.3.1"),
+            "app_version": health.get("app_version", "3.0.0-rc1"),
             "sqlite_ok": health["sqlite_ok"],
             "geodata_available": health["geodata_available"],
             "worldcover_mbtiles_ok": health["geodata"]["worldcover_mbtiles_ok"],
@@ -4013,24 +4013,37 @@ async def upload_map(
             detail="Недопустимый формат файла. Загрузите архив в формате ZIP (.zip), содержащий файлы Shapefile (.shp, .dbf, .shx, .prj)."
         )
 
+    max_zip_bytes = 50 * 1024 * 1024
+    max_unzipped_bytes = 200 * 1024 * 1024
+    max_zip_files = 200
+
     import geopandas as gpd
     from main import InteractiveAtlas
 
     with tempfile.TemporaryDirectory() as temp_dir:
         zip_path = os.path.join(temp_dir, "uploaded_archive.zip")
         try:
-            content = await file.read()
+            content = await file.read(max_zip_bytes + 1)
+            if len(content) > max_zip_bytes:
+                raise HTTPException(status_code=413, detail="Размер ZIP-архива превышает ограничение 50 МБ.")
             with open(zip_path, "wb") as f:
                 f.write(content)
+        except HTTPException:
+            raise
         except Exception as e:
             logger.error("Ошибка сохранения загруженного ZIP: %s", e)
             raise HTTPException(status_code=500, detail=f"Ошибка сохранения загруженного файла: {e}")
 
-        # Защита от Zip Slip
+        # Защита от Zip Slip и Zip Bomb
         try:
             with zipfile.ZipFile(zip_path, "r") as zf:
+                infos = zf.infolist()
+                if len(infos) > max_zip_files:
+                    raise HTTPException(status_code=400, detail="В ZIP-архиве слишком много файлов (максимум 200).")
+                if sum(max(0, m.file_size) for m in infos) > max_unzipped_bytes:
+                    raise HTTPException(status_code=400, detail="Суммарный распакованный размер превышает 200 МБ.")
                 resolved_temp_dir = os.path.realpath(temp_dir)
-                for member in zf.infolist():
+                for member in infos:
                     target_path = os.path.realpath(os.path.join(resolved_temp_dir, member.filename))
                     if not (target_path == resolved_temp_dir or target_path.startswith(resolved_temp_dir + os.sep)):
                         raise HTTPException(

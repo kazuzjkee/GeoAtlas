@@ -290,6 +290,11 @@
     new MutationObserver(applyVisibility).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     $('hy-png').addEventListener('click', exportPng); $('hy-pdf').addEventListener('click', exportPdf);
     $('hy-save').addEventListener('click', saveProject); $('hy-submit').addEventListener('click', submitProject);
+    window.addEventListener('pagehide', () => {
+      if (state.chart) { try { state.chart.destroy(); } catch (_) {} state.chart = null; }
+      try { state.map?.remove(); } catch (_) {}
+      state.map = null;
+    }, { once: true });
   }
   document.addEventListener('DOMContentLoaded', init);
 })();

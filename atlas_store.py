@@ -46,6 +46,16 @@ class AtlasError(ValueError):
 
 
 @contextmanager
+def _read_conn() -> Iterator[Any]:
+    conn = db._conn()
+    try:
+        conn.execute("PRAGMA foreign_keys=ON")
+        yield conn
+    finally:
+        conn.close()
+
+
+@contextmanager
 def _transaction() -> Iterator[Any]:
     conn = db._conn()
     try:
@@ -245,6 +255,10 @@ def validate_atlas_payload(
 
 def ensure_demo_atlases() -> None:
     """Seed built-in verified Rostov & Krasnodar atlases idempotently."""
+    with _read_conn() as conn:
+        cnt = conn.execute("SELECT COUNT(*) FROM edu_atlases WHERE is_system=1").fetchone()[0]
+        if int(cnt or 0) >= len(DEMO_ATLASES):
+            return
     with _transaction() as conn:
         now = time.time()
         for demo in DEMO_ATLASES:
@@ -312,7 +326,7 @@ def list_library(
     ensure_demo_atlases()
     uid = int(user["id"]) if user and user.get("id") is not None else None
     is_teacher = bool(user and user.get("role") in ("teacher", "dean", "admin"))
-    with _transaction() as conn:
+    with _read_conn() as conn:
         rows = conn.execute(
             """SELECT a.*, COALESCE(u.full_name, '') AS author_name
                FROM edu_atlases a LEFT JOIN users u ON u.id=a.owner_id
@@ -525,7 +539,7 @@ def get_atlas_detail(user: dict[str, Any] | None, atlas_id: str) -> dict[str, An
     ensure_demo_atlases()
     uid = int(user["id"]) if user and user.get("id") is not None else None
     is_teacher = bool(user and user.get("role") in ("teacher", "dean", "admin"))
-    with _transaction() as conn:
+    with _read_conn() as conn:
         row = _one(
             conn,
             "SELECT a.*, COALESCE(u.full_name, '') AS author_name FROM edu_atlases a LEFT JOIN users u ON u.id=a.owner_id WHERE a.id=?",
@@ -557,7 +571,7 @@ def get_atlas_version(user: dict[str, Any] | None, atlas_id: str, version: int) 
     ensure_demo_atlases()
     uid = int(user["id"]) if user and user.get("id") is not None else None
     is_teacher = bool(user and user.get("role") in ("teacher", "dean", "admin"))
-    with _transaction() as conn:
+    with _read_conn() as conn:
         atlas = _one(
             conn,
             "SELECT a.*, COALESCE(u.full_name, '') AS author_name FROM edu_atlases a LEFT JOIN users u ON u.id=a.owner_id WHERE a.id=?",
@@ -717,7 +731,7 @@ def assign_atlas_to_group(
 
 def list_student_assigned_atlases(user_id: int) -> list[dict[str, Any]]:
     ensure_demo_atlases()
-    with _transaction() as conn:
+    with _read_conn() as conn:
         rows = conn.execute(
             """SELECT aa.*, a.title, a.discipline, a.region, a.status AS atlas_status,
                       g.name AS group_name, v.snapshot_json
@@ -814,7 +828,7 @@ def record_chapter_progress(
 
 
 def get_atlas_group_progress(teacher_id: int, atlas_id: str) -> list[dict[str, Any]]:
-    with _transaction() as conn:
+    with _read_conn() as conn:
         atlas = _one(conn, "SELECT * FROM edu_atlases WHERE id=?", atlas_id)
         if not atlas:
             raise AtlasError(404, "Атлас не найден")
