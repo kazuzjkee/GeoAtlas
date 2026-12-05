@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Гидрология — GeoAtlas</title>
+  <link rel="icon" href="/public/images/logo-sfedu-on-dark.png">
+  <link rel="stylesheet" href="/public/design-system.css"><link rel="stylesheet" href="/public/nav.css">
+  <link rel="stylesheet" href="/public/hydrology.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+  <script src="/public/theme.js"></script><script src="/public/nav.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="/public/hydrology.js" defer></script>
+</head>
+<body data-nav-active="hydrology">
+  <header class="top-navbar" data-geoatlas-nav></header>
+  <main class="hy-shell">
+    <p class="hy-eyebrow">GeoAtlas · HydroSHEDS v1</p>
+    <h1>Гидрология</h1>
+    <p class="hy-intro">Учебный анализ водосборов и модельной речной сети. Бассейны пересекают административные границы. Результаты не являются прогнозом паводков или измерением расхода воды.</p>
+    <p id="hy-status" role="status">Проверка доступности данных…</p>
+    <section class="hy-controls" aria-label="Настройка карты">
+      <label>Регион <select id="hy-region"><option value="rostov">Ростовская область</option><option value="krasnodar">Краснодарский край</option></select></label>
+      <label>Водосбор <select id="hy-basin"><option value="">Выберите бассейн</option></select></label>
+      <label>Прозрачность <input id="hy-opacity" type="range" min="0" max="100" value="55"></label>
+      <label><input id="hy-rivers" type="checkbox" checked> Речная сеть</label>
+      <label><input id="hy-basins" type="checkbox" checked> Границы водосборов</label>
+      <label><input id="hy-municipal" type="checkbox" checked> Муниципалитеты</label>
+      <label><input id="hy-water" type="checkbox"> Водоёмы OSM</label>
+      <label><input id="hy-terrain" type="checkbox"> Гипсометрия DSM</label>
+      <label><input id="hy-landcover" type="checkbox"> ESA WorldCover 2021</label>
+      <button id="hy-fullscreen" type="button">Полный экран</button>
+    </section>
+    <section class="hy-workspace">
+      <div id="hy-map-wrap" class="hy-map-wrap"><img id="hy-print-image" alt="Гидрологическая карта для печати"><div id="hy-map" aria-label="Карта бассейнов и рек"></div>
+        <div id="hy-legend" class="hy-legend"><strong>Условные обозначения</strong><div><i class="hy-swatch basin"></i> Водосбор HydroBASINS, уровень 6</div><div><i class="hy-swatch river"></i> Модельная сеть HydroRIVERS</div><div><i class="hy-swatch downstream"></i> Путь стока вниз по течению</div><div><i class="hy-swatch municipal"></i> Граница МО</div></div>
+      </div>
+      <aside class="hy-panel">
+        <h2>Выбранный водосбор</h2><div id="hy-basin-card">Выберите бассейн на карте или в списке.</div>
+        <h2>Спутниковый водный индекс · пилот</h2>
+        <div class="hy-index-controls"><label>Индекс <select id="hy-index"><option value="ndwi">NDWI</option><option value="mndwi">MNDWI</option></select></label>
+          <label>Дата <select id="hy-period"><option value="spring">Весна 2025</option><option value="summer" selected>Лето 2025</option><option value="autumn">Осень 2025</option></select></label>
+          <label>Порог <input id="hy-threshold" type="number" min="-1" max="1" step="0.05" value="0"></label>
+          <button id="hy-index-run" type="button">Оценить</button></div><div id="hy-index-card">Выберите бассейн. Показатель рассчитывается только для пересечения с пилотным участком Sentinel-2.</div>
+        <h2>Речной участок</h2><div id="hy-river-card">Нажмите на линию реки.</div>
+        <h2>Продольный профиль поверхности</h2><div class="hy-chart"><img id="hy-chart-print" alt="Профиль поверхности DSM"><canvas id="hy-profile"></canvas></div>
+        <div class="hy-actions"><button id="hy-png">PNG карты</button><button id="hy-pdf">Печать / PDF</button><a id="hy-basin-csv" hidden>CSV бассейна</a><a id="hy-profile-csv" hidden>CSV профиля</a></div>
+        <h2>Моё исследование</h2><label class="hy-project-label">Название <input id="hy-title" maxlength="120" value="Исследование водосбора"></label>
+        <div class="hy-actions"><button id="hy-save" type="button">Сохранить в лаборатории</button><button id="hy-submit" type="button" hidden>Отправить преподавателю</button></div>
+      </aside>
+    </section>
+    <p class="hy-note">Источники: HydroBASINS v1.c и HydroRIVERS v1.0 © World Wildlife Fund, Inc. (2006–2022), данные <a href="https://www.hydrosheds.org" target="_blank" rel="noopener noreferrer">HydroSHEDS v1</a>; границы муниципалитетов и водоёмы © участники OpenStreetMap (ODbL 1.0); DSM © Copernicus Programme / DLR / Airbus; подложка © Esri. Основа гидрологической сети — 15 угловых секунд (около 500 м на экваторе), а не 30 м. Высота профиля относится к поверхности DSM, не ко дну реки. Длина сети зависит от порога HydroRIVERS: площадь питания ≥10 км² или модельный расход ≥0,1 м³/с. Методика и ограничения описаны в разделе источников.</p>
+  </main>
+</body>
+</html>

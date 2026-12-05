@@ -16,7 +16,7 @@ from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field, model_validator
 
 import education_store as store
-from education_templates import TEMPLATES
+from education_templates import HYDRO_TEMPLATES, TEMPLATES
 
 
 TEACHER_ROLES = {"teacher", "dean", "admin"}
@@ -75,7 +75,7 @@ class AssignmentSpecification(BaseModel):
             raise ValueError("Срок выполнения должен быть позже даты открытия")
         if not math.isfinite(self.max_score):
             raise ValueError("Некорректный максимальный балл")
-        allowed_layers = {"boundaries", "centers", "settlements", "rivers", "water", "stats",
+        allowed_layers = {"boundaries", "centers", "settlements", "rivers", "basins", "water", "stats",
                           "hypsometric", "slope", "aspect", "tri", "relief", "worldcover",
                           "contours", "spotHeights", "sentinel"}
         if any(layer not in allowed_layers for layer in self.layers):
@@ -237,7 +237,8 @@ def register_education_routes(app: FastAPI, *, base_dir: str,
 
     def templates(user: dict[str, Any] = auth) -> dict[str, Any]:
         _teacher(user)
-        return {"templates": TEMPLATES}
+        import hydrology_runtime
+        return {"templates": TEMPLATES + (HYDRO_TEMPLATES if hydrology_runtime.enabled() else [])}
 
     def gradebook(group_id: str, user: dict[str, Any] = auth) -> Response:
         rows = _call(store.gradebook_rows, group_id, _teacher(user))

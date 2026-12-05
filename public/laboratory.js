@@ -13,6 +13,7 @@
         { id: 'settlements', title: 'Населённые пункты', kind: 'lazy-geo', defaultOn: false, opacity: 0.9, legend: [['#0F766E', 'Населённые пункты (OSM)']] },
         { id: 'rivers', title: 'Реки', kind: 'lazy-hydro', defaultOn: true, opacity: 0.85, legend: [['#0284C7', 'Речная сеть']] },
         { id: 'water', title: 'Водоёмы', kind: 'lazy-hydro', defaultOn: true, opacity: 0.65, legend: [['#3B82F6', 'Водоёмы']] },
+        { id: 'basins', title: 'Водосборы HydroBASINS · локальный ресурс', kind: 'hydro-basins', defaultOn: false, opacity: 0.3, legend: [['#0D9488', 'Бассейны уровня 6 (HydroSHEDS v1)']] },
         { id: 'stats', title: 'Муниципальная статистика (население)', kind: 'stat', defaultOn: false, opacity: 0.65, legend: [['#1E3A8A', 'Меньше'], ['#0EA5E9', 'Средне'], ['#F59E0B', 'Больше']] },
         { id: 'hypsometric', title: 'Абсолютные высоты (гипсометрия)', kind: 'terrain-raster', defaultOn: false, opacity: 0.75, legend: [['#1a528f', '<0 м'], ['#71a873', '100–300 м'], ['#b47d56', '1000+ м'], ['#eeefeb', '3000+ м']] },
         { id: 'slope', title: 'Крутизна склонов (°)', kind: 'terrain-derived', defaultOn: false, opacity: 0.75, legend: [['#d1fae5', '0–5°'], ['#fde047', '5–15°'], ['#fb923c', '15–25°'], ['#ef4444', '≥25°']] },
@@ -68,6 +69,7 @@
         objects: [],
         history: [],
         selectedObjId: null,
+        hydroBasinId: null,
         lastAnalysis: null,
         compareItems: [],
         lastCompare: null,
@@ -135,6 +137,11 @@
         if (!box) return;
         box.textContent = msg || '';
         box.hidden = !msg;
+    }
+
+    function selectHydroBasin(event) {
+        const id = Number(event.features?.[0]?.properties?.id);
+        if (Number.isSafeInteger(id)) { state.hydroBasinId = id; setNotice(`Выбран водосбор HYBAS ${id}. Нарисуйте полигон и запустите анализ пересечения.`); }
     }
 
     function initMap() {
@@ -212,6 +219,7 @@
 
     async function loadRegion(region) {
         state.region = region;
+        state.hydroBasinId = null;
         if ($('lab-region')) $('lab-region').value = region;
         setNotice('');
         clearTerrainSources();
@@ -249,13 +257,14 @@
 
     function clearTerrainSources() {
         if (!state.map) return;
+        state.map.off('click', 'lab-basins-fill', selectHydroBasin);
         state.spotMarkers.forEach((m) => m.remove());
         state.spotMarkers = [];
         try { state.map.setTerrain(null); } catch (_) {}
-        for (const id of ['lab-rivers', 'lab-water', 'lab-settlements', 'lab-hypsometric', 'lab-slope', 'lab-aspect', 'lab-tri', 'lab-relief', 'lab-worldcover', 'lab-sentinel', 'lab-contours-minor', 'lab-contours-major']) {
+        for (const id of ['lab-basins-fill', 'lab-basins-line', 'lab-rivers', 'lab-water', 'lab-settlements', 'lab-hypsometric', 'lab-slope', 'lab-aspect', 'lab-tri', 'lab-relief', 'lab-worldcover', 'lab-sentinel', 'lab-contours-minor', 'lab-contours-major']) {
             if (state.map.getLayer(id)) state.map.removeLayer(id);
         }
-        for (const id of ['lab-rivers-data', 'lab-water-data', 'lab-settlements-data', 'lab-dem', 'lab-hypsometric-data', 'lab-slope-data', 'lab-aspect-data', 'lab-tri-data', 'lab-relief-data', 'lab-worldcover-data', 'lab-sentinel-data', 'lab-contours-data']) {
+        for (const id of ['lab-basins-data', 'lab-rivers-data', 'lab-water-data', 'lab-settlements-data', 'lab-dem', 'lab-hypsometric-data', 'lab-slope-data', 'lab-aspect-data', 'lab-tri-data', 'lab-relief-data', 'lab-worldcover-data', 'lab-sentinel-data', 'lab-contours-data']) {
             if (state.map.getSource(id)) state.map.removeSource(id);
         }
     }
@@ -287,6 +296,20 @@
             } else if (lyr.id === 'stats' && state.map.getLayer('lab-stats')) {
                 state.map.setLayoutProperty('lab-stats', 'visibility', lyr.visible ? 'visible' : 'none');
                 state.map.setPaintProperty('lab-stats', 'fill-opacity', lyr.opacity);
+            } else if (lyr.id === 'basins') {
+                if (lyr.visible && !state.map.getSource('lab-basins-data')) {
+                    const response = await fetch(`/api/hydrology/${reg}/layers/basins`);
+                    if (!response.ok) { setNotice('Слой водосборов не установлен или ожидает проверки лицензии.'); continue; }
+                    state.map.addSource('lab-basins-data', { type: 'geojson', data: await response.json(), attribution: 'HydroSHEDS v1 © WWF' });
+                    state.map.addLayer({ id: 'lab-basins-fill', type: 'fill', source: 'lab-basins-data',
+                        paint: { 'fill-color': '#0D9488', 'fill-opacity': lyr.opacity } }, 'lab-boundaries');
+                    state.map.addLayer({ id: 'lab-basins-line', type: 'line', source: 'lab-basins-data',
+                        paint: { 'line-color': '#0F766E', 'line-width': 1.1 } }, 'lab-boundaries');
+                    state.map.on('click', 'lab-basins-fill', selectHydroBasin);
+                } else if (state.map.getLayer('lab-basins-fill')) {
+                    for (const id of ['lab-basins-fill', 'lab-basins-line']) state.map.setLayoutProperty(id, 'visibility', lyr.visible ? 'visible' : 'none');
+                    state.map.setPaintProperty('lab-basins-fill', 'fill-opacity', lyr.opacity);
+                }
             } else if ((lyr.id === 'rivers' || lyr.id === 'water') && lyr.visible) {
                 const srcId = `lab-${lyr.id}-data`;
                 const lid = `lab-${lyr.id}`;
@@ -464,7 +487,7 @@
         renderLayerManager();
         // Sync compatible MapLibre raster/vector layer z-order above basemap
         if (state.map) {
-            const orderIds = ['lab-worldcover', 'lab-hypsometric', 'lab-slope', 'lab-aspect', 'lab-tri', 'lab-relief', 'lab-stats', 'lab-water', 'lab-rivers', 'lab-contours-minor', 'lab-contours-major', 'lab-boundaries', 'lab-settlements', 'lab-centers'];
+            const orderIds = ['lab-worldcover', 'lab-hypsometric', 'lab-slope', 'lab-aspect', 'lab-tri', 'lab-relief', 'lab-stats', 'lab-water', 'lab-basins-fill', 'lab-basins-line', 'lab-rivers', 'lab-contours-minor', 'lab-contours-major', 'lab-boundaries', 'lab-settlements', 'lab-centers'];
             for (const lid of orderIds) {
                 if (state.map.getLayer(lid)) {
                     try { state.map.moveLayer(lid, 'lab-user-fill'); } catch (_) {}
@@ -659,6 +682,15 @@
         const data = await res.json();
         if (!res.ok) { $('lab-analysis-output').innerHTML = `<p class="lab-notice">${escapeHtml(data.detail || 'Ошибка анализа')}</p>`; return; }
         state.lastAnalysis = data;
+        if (state.hydroBasinId && ['Polygon', 'MultiPolygon'].includes(sel.geometry.type)) {
+            try {
+                const hydro = await fetch(`/api/hydrology/${state.region}/basins/${state.hydroBasinId}/intersection`, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: state.abortCtrl.signal,
+                    body: JSON.stringify({ geometry: sel.geometry }),
+                });
+                if (hydro.ok) state.lastAnalysis.hydrology = await hydro.json();
+            } catch (_) { /* Existing laboratory analysis remains available. */ }
+        }
         if (['Polygon', 'MultiPolygon'].includes(sel.geometry.type) && data.area_km2 <= 25) {
             try {
                 const satellite = await fetch('/api/remote-sensing/polygon', { method: 'POST',
@@ -680,6 +712,7 @@
         const t = d.terrain;
         const wc = d.worldcover;
         const satellite = d.sentinel;
+        const hydrology = d.hydrology;
 
         out.innerHTML = `
             <div class="lab-kpi-grid">
@@ -696,6 +729,7 @@
             <div class="lab-chart-wrap"><canvas id="lab-chart-slope"></canvas></div>` : ''}
             ${wc && wc.classes && wc.classes.length ? `<p class="lab-muted">ESA WorldCover 2021: покрытие ${fmtNum(wc.coverage_pct, 1)}% (${escapeHtml(wc.source_resolution)})</p><div class="lab-chart-wrap"><canvas id="lab-chart-wc"></canvas></div>` : ''}
             ${satellite ? `<p class="lab-muted">Sentinel-2 L2A · NDVI · ${escapeHtml(satellite.date.slice(0, 10))}: среднее ${satellite.mean == null ? 'NoData' : fmtNum(satellite.mean, 3)}, медиана ${satellite.median == null ? 'NoData' : fmtNum(satellite.median, 3)}, P10/P90 ${satellite.p10 == null ? 'NoData' : fmtNum(satellite.p10, 3)} / ${satellite.p90 == null ? 'NoData' : fmtNum(satellite.p90, 3)}. Валидная площадь ${fmtNum(satellite.valid_area_m2 / 1e6, 2)} км² из ${fmtNum(satellite.total_area_m2 / 1e6, 2)} км² внутри пилота; сетка 20 м. Вне участка результат не экстраполируется.</p>` : ''}
+            ${hydrology ? `<p class="lab-muted">HYBAS ${hydrology.basin_id}: пересечение с вашим полигоном ${fmtNum(hydrology.intersection_area_km2, 3)} км² (${fmtNum(hydrology.share_of_user_polygon_pct, 1)} %). ${escapeHtml(hydrology.method)}.</p>` : ''}
             <p class="lab-muted" style="margin-top:6px;">${escapeHtml(d.limitations)}</p>
         `;
 
@@ -928,6 +962,7 @@
         const { project } = await res.json();
         const st = project.state || {};
         if (st.studio) { location.href = `/studio?project=${project.id}`; return; }
+        if (st.hydrology) { location.href = `/hydrology?project=${project.id}`; return; }
         state.activeProjectId = project.id;
         $('lab-proj-title').value = project.title || '';
         $('lab-proj-desc').value = project.description || '';

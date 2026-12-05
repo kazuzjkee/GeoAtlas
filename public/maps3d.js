@@ -966,6 +966,8 @@
             const checkbox = $(id);
             if (checkbox) checkbox.addEventListener('change', applyViewVisibility);
         }
+        const hydroBasinsCb = $('m3d-layer-hydro-basins');
+        if (hydroBasinsCb) hydroBasinsCb.addEventListener('change', toggleHydroBasinsLayer);
         on('m3d-profile-toggle', () => {
             if (state.view !== 'terrain') return;
             clearProfile();
@@ -1084,8 +1086,9 @@
         state.spotMarkers = [];
         state.spotData = null;
         state.map.setTerrain(null);
-        const layerIds = ['m3d-profile-line', 'm3d-hillshade', 'm3d-hypsometric', 'm3d-contours-minor', 'm3d-contours-major', 'm3d-worldcover', 'm3d-sentinel', 'm3d-water', 'm3d-rivers', 'm3d-centers'];
-        const sourceIds = ['m3d-profile-data', 'm3d-dem', 'm3d-hypsometric-data', 'm3d-contours-data', 'm3d-worldcover-data', 'm3d-sentinel-data', 'm3d-water-data', 'm3d-rivers-data', 'm3d-centers-data'];
+        const layerIds = ['m3d-profile-line', 'm3d-hillshade', 'm3d-hypsometric', 'm3d-contours-minor', 'm3d-contours-major', 'm3d-worldcover', 'm3d-sentinel', 'm3d-water', 'm3d-hydro-basins-fill', 'm3d-hydro-basins-line', 'm3d-rivers', 'm3d-centers'];
+        const sourceIds = ['m3d-profile-data', 'm3d-dem', 'm3d-hypsometric-data', 'm3d-contours-data', 'm3d-worldcover-data', 'm3d-sentinel-data', 'm3d-water-data', 'm3d-hydro-basins-data', 'm3d-rivers-data', 'm3d-centers-data'];
+        if ($('m3d-layer-hydro-basins')) $('m3d-layer-hydro-basins').checked = false;
         for (const lyr of DERIVED_TERRAIN_LAYERS) {
             layerIds.push(`m3d-${lyr}`);
             sourceIds.push(`m3d-${lyr}-data`);
@@ -1095,6 +1098,40 @@
         }
         for (const id of sourceIds) {
             if (state.map.getSource(id)) state.map.removeSource(id);
+        }
+    }
+
+    async function toggleHydroBasinsLayer() {
+        const cb = $('m3d-layer-hydro-basins');
+        if (!state.map || !cb) return;
+        const visible = state.view === 'terrain' && cb.checked;
+        if (!cb.checked) {
+            for (const lid of ['m3d-hydro-basins-fill', 'm3d-hydro-basins-line']) {
+                if (state.map.getLayer(lid)) state.map.setLayoutProperty(lid, 'visibility', 'none');
+            }
+            return;
+        }
+        const region = state.region, token = state.terrainToken;
+        if (!state.map.getSource('m3d-hydro-basins-data')) {
+            try {
+                const res = await fetch(`/api/hydrology/${encodeURIComponent(region)}/layers/basins`, { credentials: 'same-origin' });
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const geojson = await res.json();
+                if (token !== state.terrainToken || region !== state.region || !cb.checked) return;
+                const beforeId = state.map.getLayer('m3d-outline') ? 'm3d-outline' : 'm3d-flat';
+                state.map.addSource('m3d-hydro-basins-data', { type: 'geojson', data: geojson, attribution: 'HydroSHEDS v1 © WWF' });
+                state.map.addLayer({ id: 'm3d-hydro-basins-fill', type: 'fill', source: 'm3d-hydro-basins-data',
+                    paint: { 'fill-color': '#0d9488', 'fill-opacity': 0.18 } }, beforeId);
+                state.map.addLayer({ id: 'm3d-hydro-basins-line', type: 'line', source: 'm3d-hydro-basins-data',
+                    paint: { 'line-color': '#0f766e', 'line-width': 1.5 } }, beforeId);
+            } catch (_) {
+                cb.checked = false;
+                setText($('m3d-terrain-resolution'), 'Гидрологические водосборы не установлены; 3D-рельеф работает без изменений.');
+                return;
+            }
+        }
+        for (const lid of ['m3d-hydro-basins-fill', 'm3d-hydro-basins-line']) {
+            if (state.map.getLayer(lid)) state.map.setLayoutProperty(lid, 'visibility', visible ? 'visible' : 'none');
         }
     }
 

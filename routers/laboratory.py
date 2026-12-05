@@ -110,10 +110,18 @@ def register_laboratory_routes(
         desc = lab_engine.sanitize_text(req.description, 500)
         reg = req.region if req.region in terrain.REGIONS else "rostov"
         try:
-            if req.state and "studio" in req.state:
-                validate_studio_state(req.state, reg, set(load_analytics_region_bundle(reg)["territories"]))
-            proj = db.create_lab_project(int(user["id"]), title, desc, reg, req.state or {})
+            state = dict(req.state or {})
+            if "studio" in state:
+                validate_studio_state(state, reg, set(load_analytics_region_bundle(reg)["territories"]))
+            if "hydrology" in state:
+                import hydrology_runtime
+                state["hydrology"] = hydrology_runtime.canonical_project_state(reg, state["hydrology"])
+            proj = db.create_lab_project(int(user["id"]), title, desc, reg, state)
             return {"project": proj}
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except KeyError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -126,12 +134,20 @@ def register_laboratory_routes(
         desc = lab_engine.sanitize_text(req.description, 500)
         reg = req.region if req.region in terrain.REGIONS else "rostov"
         try:
-            if req.state and "studio" in req.state:
-                validate_studio_state(req.state, reg, set(load_analytics_region_bundle(reg)["territories"]))
-            proj = db.update_lab_project(int(user["id"]), project_id, title, desc, reg, req.state)
+            state = dict(req.state or {})
+            if "studio" in state:
+                validate_studio_state(state, reg, set(load_analytics_region_bundle(reg)["territories"]))
+            if "hydrology" in state:
+                import hydrology_runtime
+                state["hydrology"] = hydrology_runtime.canonical_project_state(reg, state["hydrology"])
+            proj = db.update_lab_project(int(user["id"]), project_id, title, desc, reg, state)
             if not proj:
                 raise HTTPException(status_code=404, detail="Исследование не найдено")
             return {"project": proj}
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except KeyError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 

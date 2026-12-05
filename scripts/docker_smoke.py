@@ -39,7 +39,8 @@ def wait_for_health(container: str, url: str) -> None:
     raise TimeoutError("Uvicorn did not pass /api/health within 60 seconds")
 
 
-def main(image: str, require_terrain: bool = False, require_sentinel: bool = False) -> None:
+def main(image: str, require_terrain: bool = False, require_sentinel: bool = False,
+         require_hydrology: bool = False) -> None:
     suffix = uuid.uuid4().hex[:12]
     container = "geoatlas_smoke_" + suffix
     volume = "geoatlas_smoke_data_" + suffix
@@ -121,6 +122,23 @@ def main(image: str, require_terrain: bool = False, require_sentinel: bool = Fal
                     point = json.load(response)
                     if response.status != 200 or point["pixel_size_m"] != 20:
                         raise RuntimeError(f"Sentinel point failed for {region}")
+        with urllib.request.urlopen(url + "/hydrology", timeout=10) as response:
+            if response.status != 200 or b"hydrology.js" not in response.read():
+                raise RuntimeError("Hydrology page failed")
+        with urllib.request.urlopen(url + "/api/hydrology/catalog", timeout=10) as response:
+            hydro_cat = json.load(response)
+            if "available" not in hydro_cat or "regions" not in hydro_cat:
+                raise RuntimeError("Hydrology catalog malformed")
+        hydro_installed = bool(hydro_cat.get("available"))
+        if require_hydrology and not hydro_installed:
+            raise RuntimeError("Hydrology pilot assets requested via --require-hydrology but not enabled")
+        if not hydro_installed:
+            try:
+                urllib.request.urlopen(url + "/api/hydrology/rostov/layers/basins", timeout=10)
+                raise RuntimeError("Disabled hydrology layer unexpectedly returned 200")
+            except urllib.error.HTTPError as exc:
+                if exc.code != 503:
+                    raise RuntimeError(f"Expected 503 for unmounted hydrology, got {exc.code}")
         for region, count in (("rostov", 55), ("krasnodar", 44)):
             with urllib.request.urlopen(url + f"/api/timeline/series?region={region}&indicator=population_avg", timeout=10) as response:
                 timeline = json.load(response)
@@ -276,7 +294,12 @@ print(f'NumPy {np.__version__}; CPU baseline {sorted(baseline)}; worldcover impo
 if __name__ == "__main__":
     try:
         req_terrain = "--require-terrain" in sys.argv[2:]
-        main(sys.argv[1], require_terrain=req_terrain, require_sentinel="--require-sentinel" in sys.argv[2:])
+        main(
+            sys.argv[1],
+            require_terrain=req_terrain,
+            require_sentinel="--require-sentinel" in sys.argv[2:],
+            require_hydrology="--require-hydrology" in sys.argv[2:],
+        )
     except Exception:
         traceback.print_exc()
         sys.exit(1)

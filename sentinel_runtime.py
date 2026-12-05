@@ -133,7 +133,7 @@ def municipality(region: str, period: str, index_name: str, oktmo: str,
             "pixel_size_m": grid["pixel_size_m"], "pilot_only": True, **stats}
 
 
-def _polygon_stats(polygon, arrays: dict[str, np.ndarray], index_name: str, grid: dict) -> dict:
+def _polygon_weights(polygon, arrays: dict[str, np.ndarray], grid: dict) -> np.ndarray:
     from shapely import contains_xy
 
     a, _, c, _, e, f = grid["transform"]
@@ -144,7 +144,27 @@ def _polygon_stats(polygon, arrays: dict[str, np.ndarray], index_name: str, grid
         for dy in (.25, .75):
             weights += contains_xy(polygon, c + (cols + dx) * a, f + (rows + dy) * e).astype(np.float32) / 4
     weights *= arrays["region_mask"]
-    return summarize(arrays[index_name], grid["pixel_size_m"] ** 2, weights)
+    return weights
+
+
+def _polygon_stats(polygon, arrays: dict[str, np.ndarray], index_name: str, grid: dict) -> dict:
+    return summarize(arrays[index_name], grid["pixel_size_m"] ** 2,
+                     _polygon_weights(polygon, arrays, grid))
+
+
+def polygon_threshold_stats(polygon, arrays: dict[str, np.ndarray], index_name: str,
+                            grid: dict, threshold: float) -> dict:
+    """Area above a user-selected water-index threshold, only on valid pilot pixels."""
+    if index_name not in ("ndwi", "mndwi") or not np.isfinite(threshold) or not -1 <= threshold <= 1:
+        raise ValueError("Некорректный водный индекс или порог")
+    weights = _polygon_weights(polygon, arrays, grid)
+    values = arrays[index_name]
+    summary = summarize(values, grid["pixel_size_m"] ** 2, weights)
+    matched = np.isfinite(values) & (weights > 0) & (values > threshold)
+    matched_area = float(np.sum(weights[matched], dtype=np.float64) * grid["pixel_size_m"] ** 2)
+    return {**summary, "threshold": threshold, "above_threshold_area_m2": matched_area,
+            "above_threshold_pct_of_valid":
+                100 * matched_area / summary["valid_area_m2"] if summary["valid_area_m2"] else None}
 
 
 def polygon(region: str, period: str, index_name: str, geometry: dict) -> dict:

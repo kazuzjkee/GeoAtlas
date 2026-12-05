@@ -28,6 +28,8 @@ scripts/regions/
 *.tiff
 data/**/terrain/*.mbtiles
 geodata/sentinel-cache/
+geodata/hydrology/
+geodata/hydrology-source/
 .pytest_cache/
 quiz_data/
 *.bak

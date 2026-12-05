@@ -1,5 +1,5 @@
 // GeoAtlas: cache only public application assets.
-const CACHE_NAME = 'geoatlas-public-v8';
+const CACHE_NAME = 'geoatlas-public-v9';
 const PUBLIC_ASSETS = new Set([
     '/quiz.js', '/public/theme.js', '/public/nav.js', '/public/nav.css',
     '/public/map.css', '/public/map-controls.css', '/public/map-controls.js',
@@ -7,7 +7,8 @@ const PUBLIC_ASSETS = new Set([
     '/public/practicum.js', '/public/analytics.js',
     '/public/timeline.js', '/public/timeline.css',
     '/public/studio.js', '/public/studio.css',
-    '/public/remote-sensing.js', '/public/remote-sensing.css'
+    '/public/remote-sensing.js', '/public/remote-sensing.css',
+    '/public/hydrology.js', '/public/hydrology.css'
 ]);
 
 function isPublicAsset(request, url) {

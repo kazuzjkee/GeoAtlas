@@ -188,7 +188,7 @@
         empty(projects, state.projects.length ? '' : 'Сохранённых исследований пока нет.');
         state.projects.forEach((project) => {
             const row = item(project.title, project.region);
-            actions(row, button('Открыть', () => { location.href = `${project.title.startsWith('Map Studio · ') ? '/studio' : '/laboratory'}?project=${project.id}`; }));
+            actions(row, button('Открыть', () => { location.href = `${project.state?.hydrology ? '/hydrology' : project.title.startsWith('Map Studio · ') ? '/studio' : '/laboratory'}?project=${project.id}`; }));
             projects.append(row);
         });
         const assignments = $('edu-student-assignments');
@@ -214,9 +214,9 @@
                 (spec.due_at != null && Date.now() / 1000 > spec.due_at) ||
                 (entry.student_status === 'reviewed' && !spec.allow_resubmit) ||
                 (entry.student_status === 'submitted' && !spec.allow_resubmit);
-            const timeAtlas = !!spec.initial_settings?.timeline, studio = !!spec.initial_settings?.studio;
-            actions(row, button(studio ? 'Открыть конструктор карт' : timeAtlas ? 'Открыть Атлас во времени' : 'Открыть в лаборатории', () => {
-                location.href = `${studio ? '/studio' : timeAtlas ? '/timeline' : '/laboratory'}?assignment=${encodeURIComponent(entry.id)}`;
+            const timeAtlas = !!spec.initial_settings?.timeline, studio = !!spec.initial_settings?.studio, hydrology = Object.prototype.hasOwnProperty.call(spec.initial_settings || {}, 'hydrology');
+            actions(row, button(hydrology ? 'Открыть Гидрологию' : studio ? 'Открыть конструктор карт' : timeAtlas ? 'Открыть Атлас во времени' : 'Открыть в лаборатории', () => {
+                location.href = `${hydrology ? '/hydrology' : studio ? '/studio' : timeAtlas ? '/timeline' : '/laboratory'}?assignment=${encodeURIComponent(entry.id)}`;
             }), submit);
             assignments.append(row);
         });
@@ -271,6 +271,13 @@
                 values: snapshot.values || {}, limits: snapshot.limits || [], source: snapshot.attribution,
                 note: snapshot.note, settings: studio.settings || {} }, null, 2);
             summary.append(values);
+        }
+        if (snap.state.hydrology) {
+            const hydro = snap.state.hydrology;
+            summary.append(text('p', `HydroSHEDS ${hydro.source_version || ''}: бассейн HYBAS ${hydro.basin_id}, участок HYRIV ${hydro.river_id || 'не выбран'}. Полный водосбор и пилот Sentinel различаются по охвату.`));
+            const details = document.createElement('pre');
+            details.textContent = JSON.stringify({ basin: hydro.basin, river: hydro.river, water_index: hydro.water_index }, null, 2);
+            summary.append(details);
         }
         if (submission.reviews.length) {
             body.append(text('h3', 'История проверки'));

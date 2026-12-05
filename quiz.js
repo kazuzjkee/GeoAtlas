@@ -9911,6 +9911,25 @@ function renderActivePassportView() {
                 </div>
                 <p class="passport-method-note">Источник: Copernicus DEM GLO-30 Public (DSM, EGM2008). Расчёт на 30-м равновеликой сетке Albers; постоянные водоёмы ESA WorldCover 2021 исключены из показателей склонов, экспозиций и TRI. NoData не заменяется нулём.</p>
             </section>` : '';
+        const ph = profile && profile.hydrology;
+        const hydroBasinRows = ph && ph.basins && ph.basins.length
+            ? ph.basins.map((b) => `<tr><td>HYBAS ${escapeHtml(String(b.hybas_id))}</td><td>${escapeHtml(String(b.pfaf_id))}</td><td>${escapeHtml(formatPassportVal(b.area_km2, 'км²'))}</td><td>${escapeHtml(formatPassportVal(b.share_of_municipality_pct, '%'))}</td></tr>`).join('')
+            : '';
+        const hydroPassportHtml = ph ? `
+            <section class="passport-section" id="passport-hydrology-section">
+                <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:10px;">
+                    <h3 style="margin:0;">Гидрология (HydroSHEDS v1 · локальный ресурс)</h3>
+                    <a class="passport-neighbor" href="/hydrology?region=${encodeURIComponent(window._passportState.regionKey || 'rostov')}" style="text-decoration:none;font-weight:700;">💧 Открыть в Гидрологии</a>
+                </div>
+                <div class="passport-grid" style="margin-bottom:10px;">
+                    <div class="passport-kpi"><div class="passport-kpi-label">Покрытие бассейнами</div><div class="passport-kpi-val">${escapeHtml(formatPassportVal(ph.basin_coverage_pct, '%'))}</div><div class="passport-kpi-meta">От площади МО</div></div>
+                    <div class="passport-kpi"><div class="passport-kpi-label">Речная сеть HydroRIVERS</div><div class="passport-kpi-val">${escapeHtml(formatPassportVal(ph.river_length_km, 'км'))}</div><div class="passport-kpi-meta">В границах МО</div></div>
+                    <div class="passport-kpi"><div class="passport-kpi-label">Густота сети в МО</div><div class="passport-kpi-val">${escapeHtml(formatPassportVal(ph.river_density_km_per_km2, 'км/км²'))}</div><div class="passport-kpi-meta">Порог ~15″ HydroRIVERS</div></div>
+                    <div class="passport-kpi"><div class="passport-kpi-label">Вода WorldCover 2021</div><div class="passport-kpi-val">${escapeHtml(formatPassportVal(ph.watercover_2021_area_km2, 'км²'))}</div><div class="passport-kpi-meta">${ph.watercover_2021_share_pct != null ? `${escapeHtml(formatPassportVal(ph.watercover_2021_share_pct, '%'))} покрова` : 'Отдельный источник 10 м'}</div></div>
+                </div>
+                ${hydroBasinRows ? `<div class="passport-table-scroll"><table class="passport-class-table"><thead><tr><th>Бассейн</th><th>Pfafstetter</th><th>Площадь в МО</th><th>Доля МО</th></tr></thead><tbody>${hydroBasinRows}</tbody></table></div>` : ''}
+                <p class="passport-method-note">${escapeHtml(ph.method || '')}. ${escapeHtml(ph.limitation || '')}.</p>
+            </section>` : '';
 
         body.innerHTML = `<section class="passport-section"><h3>Земной покров · ESA WorldCover 2021</h3>
             ${lc ? `<p class="passport-method-note">Площадь территории: ${escapeHtml(formatPassportVal(profile.land_cover.area_km2, 'км²'))}; валидное покрытие: ${escapeHtml(formatPassportVal(lc.valid_area_km2, 'км²'))}; NoData: ${escapeHtml(formatPassportVal(lc.nodata_km2, 'км²'))}. Доли классов рассчитаны от валидного покрытия.</p>
@@ -9919,6 +9938,7 @@ function renderActivePassportView() {
             : '<p>Загрузка природно-территориальных данных…</p>'}
             <p class="passport-method-note">Версии WorldCover 2020 и 2021 различаются методикой классификации; разницу между ними нельзя считать подтверждённым изменением покрова.</p></section>
             ${terrainHtml}
+            ${hydroPassportHtml}
             <section class="passport-section"><h3>Соседние муниципалитеты</h3>
                 <div class="passport-neighbors">${neighbors.length ? neighbors.map((n) => `<button type="button" class="passport-neighbor" data-oktmo="${escapeHtml(n.oktmo)}">${escapeHtml(n.name)}</button>`).join('') : 'Нет подтверждённых соседей в наборе.'}</div></section>
             <p class="passport-method-note">Подпись административного центра показана в заголовке. Маркер на мини-карте добавляется только при однозначном соответствии исходной точке.</p>`;
@@ -10120,6 +10140,17 @@ function buildPassportReport(data, territory, profile) {
             ${tSummary.length ? `<ul>${tSummary.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ul>` : ''}
             ${slopeRows ? `<table><thead><tr><th>Категория крутизны склонов</th><th>Доля площади суши</th></tr></thead><tbody>${slopeRows}</tbody></table>` : ''}
         </section>` : '';
+    const ph = profile.hydrology;
+    const hydroReportRows = ph && ph.basins && ph.basins.length
+        ? ph.basins.map((b) => `<tr><td>HYBAS ${escapeHtml(String(b.hybas_id))}</td><td>${escapeHtml(String(b.pfaf_id))}</td><td>${escapeHtml(formatPassportVal(b.area_km2, 'км²'))}</td><td>${escapeHtml(formatPassportVal(b.share_of_municipality_pct, '%'))}</td></tr>`).join('')
+        : '';
+    const hydroReportHtml = ph ? `
+        <section class="passport-report-break"><h2>Гидрология (HydroSHEDS v1 · локальный ресурс)</h2>
+            <p>Покрытие бассейнами HydroBASINS ур. 6: ${escapeHtml(formatPassportVal(ph.basin_coverage_pct, '%'))}; длина сети HydroRIVERS в МО: ${escapeHtml(formatPassportVal(ph.river_length_km, 'км'))}; густота: ${escapeHtml(formatPassportVal(ph.river_density_km_per_km2, 'км/км²'))}.</p>
+            <p>Водные объекты ESA WorldCover 2021: ${escapeHtml(formatPassportVal(ph.watercover_2021_area_km2, 'км²'))} (${escapeHtml(formatPassportVal(ph.watercover_2021_share_pct, '%'))}).</p>
+            ${hydroReportRows ? `<table><thead><tr><th>Бассейн</th><th>Pfafstetter</th><th>Площадь в МО</th><th>Доля МО</th></tr></thead><tbody>${hydroReportRows}</tbody></table>` : ''}
+            <p>${escapeHtml(ph.method || '')}. ${escapeHtml(ph.limitation || '')}. Источник: HydroSHEDS v1 © World Wildlife Fund, Inc.</p>
+        </section>` : '';
     report.innerHTML = `<header><strong>GeoAtlas / ЮФУ</strong><span>Географический паспорт · ${escapeHtml(year)}</span></header>
         <h1>${escapeHtml(territory.name)}</h1><p>${escapeHtml(meta.region)} · ${escapeHtml(territory.type)} · ОКТМО ${escapeHtml(territory.oktmo)}</p>
         <div class="passport-report-map">${passportOutlineSvg(profile.feature && profile.feature.geojson)}</div>
@@ -10143,6 +10174,7 @@ function buildPassportReport(data, territory, profile) {
             <table><thead><tr><th>Класс</th><th>Площадь</th><th>Доля</th></tr></thead><tbody>${landRows}</tbody></table>
             <p>Соседние МО: ${escapeHtml((profile.neighbors || []).map((n) => n.name).join(', ') || 'Нет данных')}.</p></section>
         ${terrainReportHtml}
+        ${hydroReportHtml}
         <section><h2>Источники и методология</h2><p>${escapeHtml(meta.attribution || '')} · ${escapeHtml(meta.license || '')}, ${escapeHtml(meta.dataset_version || '')}.</p>
             <p>Границы: OpenStreetMap, ODbL 1.0. Земной покров: ${escapeHtml(profile.land_cover_metadata && profile.land_cover_metadata.attribution || 'ESA WorldCover')}.</p>
             <p>Плотность = население / площадь; естественный прирост = родившиеся − умершие. Пропуски не интерполируются. Средние сравнения — простое среднее по доступным муниципалитетам того же года, а не официальное значение региона. Версии WorldCover 2020/2021 методологически различаются.</p>

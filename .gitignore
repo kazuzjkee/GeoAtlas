@@ -19,6 +19,7 @@ env/
 **/terrain/*.mbtiles
 geoatlas_data/
 **/backups/
+geodata/
 
 # База данных результатов тестов и временные файлы
 quiz_results.json

@@ -1404,6 +1404,8 @@ def api_passport_profile(region: str, oktmo: str) -> Dict[str, Any]:
     with open(land_path, encoding="utf-8") as source:
         land = json.load(source)
     land_territory = ((land.get("regions") or {}).get(bundle["region"]) or {}).get("territories", {}).get(oktmo)
+    import hydrology_runtime
+    hydrology_profile = hydrology_runtime.municipality_hydrology(bundle["region"], feature, land_territory)
     indicators = []
     for key, value in (territory.get("indicators") or {}).items():
         metadata = (bundle["metadata"].get("indicators") or {}).get(key, {})
@@ -1432,6 +1434,7 @@ def api_passport_profile(region: str, oktmo: str) -> Dict[str, Any]:
             "metadata": bundle["metadata"], "feature": feature, "neighbors": neighbors,
             "center": {"name": center.get("name"), "lat": center.get("lat"), "lon": center.get("lon")} if center else None,
             "land_cover": land_territory, "land_cover_metadata": land.get("metadata", {}),
+            "hydrology": hydrology_profile,
             "indicators": indicators, "hydro_urls": hydro_urls,
             "terrain_morphometry": t_muni, "terrain_region_summary": t_reg_sum,
             "terrain_methodology": terrain_all.get("methodology") or {},
@@ -1553,6 +1556,8 @@ _register_studio_routes(app, base_dir=BASE_DIR, load_bundle=_load_analytics_regi
 
 from routers.remote_sensing import register_remote_sensing_routes as _register_remote_sensing_routes
 _register_remote_sensing_routes(app, base_dir=BASE_DIR, load_bundle=_load_analytics_region_bundle)
+from routers.hydrology import register_hydrology_routes as _register_hydrology_routes
+_register_hydrology_routes(app, base_dir=BASE_DIR, load_bundle=_load_analytics_region_bundle)
 
 
 @app.get("/api/terrain/{region}/metadata")
