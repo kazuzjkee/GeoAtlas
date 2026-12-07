@@ -49,39 +49,63 @@ def _operator_config() -> dict[str, Any]:
 
 
 def registration_policy() -> dict[str, Any]:
-    """Allow public registration only with approved legal docs or explicit non-production/synthetic test mode."""
+    """Separate technical registration availability from operator legal readiness."""
     op = _operator_config()
     env = os.environ.get("ENVIRONMENT", "development").strip().lower()
+    raw_enabled = os.environ.get("GEOATLAS_REGISTRATION_ENABLED", "true").strip().lower()
+    registration_enabled = raw_enabled not in ("0", "false", "no", "off")
+    raw_basis = os.environ.get("GEOATLAS_PD_LEGAL_BASIS", "consent").strip().lower()
+    pd_legal_basis = raw_basis if raw_basis in ("consent", "contract", "law") else "consent"
+    require_pd_consent = pd_legal_basis == "consent"
+    legal_ready = op["status"] == "approved"
     allow_draft = os.environ.get("GEOATLAS_ALLOW_DRAFT_REGISTRATION", "").strip().lower() in (
         "1",
         "true",
         "yes",
     )
-    if op["status"] == "approved":
+
+    if not registration_enabled:
+        return {
+            "allowed": False,
+            "mode": "disabled",
+            "registration_enabled": False,
+            "legal_ready": legal_ready,
+            "legal_status": op["status"],
+            "pd_legal_basis": pd_legal_basis,
+            "require_pd_consent": require_pd_consent,
+            "notice": "Регистрация новых пользователей временно отключена администратором.",
+        }
+    if legal_ready:
         return {
             "allowed": True,
             "mode": "approved",
+            "registration_enabled": True,
+            "legal_ready": True,
             "legal_status": op["status"],
+            "pd_legal_basis": pd_legal_basis,
+            "require_pd_consent": require_pd_consent,
             "notice": "",
         }
     if env != "production" or allow_draft:
         return {
             "allowed": True,
             "mode": "synthetic_test",
+            "registration_enabled": True,
+            "legal_ready": False,
             "legal_status": op["status"],
-            "notice": (
-                "Тестовый режим с проектами правовых документов: используйте только синтетические "
-                "тестовые учётные записи без реальных персональных данных."
-            ),
+            "pd_legal_basis": pd_legal_basis,
+            "require_pd_consent": require_pd_consent,
+            "notice": "",
         }
     return {
         "allowed": False,
         "mode": "blocked_draft",
+        "registration_enabled": True,
+        "legal_ready": False,
         "legal_status": op["status"],
-        "notice": (
-            "Публичная регистрация временно приостановлена: правовые документы и реквизиты "
-            "оператора находятся в статусе проекта до согласования с университетом."
-        ),
+        "pd_legal_basis": pd_legal_basis,
+        "require_pd_consent": require_pd_consent,
+        "notice": "Регистрация новых пользователей откроется после публикации утверждённых правовых документов оператором.",
     }
 
 

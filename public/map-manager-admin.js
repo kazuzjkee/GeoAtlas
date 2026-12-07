@@ -124,6 +124,10 @@ async function mmPublish() {
     } catch (error) { mmNote(`Публикация не выполнена: ${error.message}`); }
 }
 function mmCell(row, value) { const cell=document.createElement('td'); cell.textContent=String(value ?? '—'); row.append(cell); return cell; }
+const MM_STATUS_LABELS = { draft: 'Черновик', verified: 'Проверен', published: 'Опубликован', hidden: 'Скрыт', error: 'Ошибка' };
+const mmStatusLabel = s => MM_STATUS_LABELS[s] || String(s || '—');
+let mmEditingId = null;
+
 function mmCapabilities(item) {
     const labels={map:'Карта',practicum:'Практикум',laboratory:'Лаборатория',statistics:'Статистика',
         terrain:'Рельеф',satellite:'ДЗЗ',hydrology:'Гидрология'};
@@ -144,7 +148,7 @@ async function loadMapsList() {
         for (const item of data.imported) {
             const row=document.createElement('tr');
             mmCell(row,`${item.title}\n${item.description || ''}\n${item.object_count} объектов · ${item.source || 'Источник не указан'} · ${item.license || 'Лицензия не указана'}`);
-            mmCell(row,`${item.status} · v${item.version} (${item.version_status})`);
+            mmCell(row,`${mmStatusLabel(item.status)} · v${item.version} (${mmStatusLabel(item.version_status)})`);
             mmCell(row,`${(item.size_bytes/1024).toFixed(1)} КБ · ${new Date(item.created_at*1000).toLocaleDateString('ru-RU')}\n${mmCapabilities(item)}\n${item.sha256 || ''}`);
             const actions=mmCell(row,'');actions.textContent='';actions.className='mm-actions';
             if (item.status==='published') {
@@ -158,6 +162,7 @@ async function loadMapsList() {
                 mmButton(actions,'Продолжить',()=>mmResume(item));
                 mmButton(actions,'Удалить черновик',()=>mmDelete(item));
             }
+            mmButton(actions,'Метаданные',()=>mmOpenMetadataEditor(item));
             if (item.current_version && item.version_status!=='published')
                 mmButton(actions,'Продолжить версию',()=>mmResume(item));
             if (item.current_version) mmButton(actions,'Новая версия',()=>{
@@ -188,9 +193,41 @@ async function mmVisibility(item,status){try{await mmRequest(`/api/admin/user-ma
 async function mmDelete(item){if(!confirm(`Удалить карту «${item.title}» и все её версии? Ссылки на неё перестанут работать.`))return;
     try{await mmRequest(`/api/admin/user-maps/${item.id}`,{method:'DELETE'});loadMapsList();}
     catch(error){mmNote(error.message);}}
+async function mmOpenMetadataEditor(item){
+    mmEditingId = item.id;
+    mm('mm-edit-title').value = item.title || '';
+    mm('mm-edit-description').value = item.description || '';
+    mm('mm-edit-source').value = item.source || '';
+    mm('mm-edit-license').value = item.license || '';
+    mm('mm-edit-source-date').value = item.source_date || '';
+    mm('mm-meta-message').textContent = '';
+    mm('mm-meta-panel').hidden = false;
+}
+async function mmSaveMetadata(){
+    if (!mmEditingId) return;
+    try {
+        await mmRequest(`/api/admin/user-maps/${mmEditingId}/metadata`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                title: mm('mm-edit-title').value.trim(),
+                description: mm('mm-edit-description').value.trim(),
+                source: mm('mm-edit-source').value.trim(),
+                license: mm('mm-edit-license').value.trim(),
+                source_date: mm('mm-edit-source-date').value.trim()
+            })
+        });
+        mm('mm-meta-panel').hidden = true;
+        mmEditingId = null;
+        mmNote('Метаданные региона обновлены.');
+        loadMapsList();
+    } catch (error) { mm('mm-meta-message').textContent = error.message; }
+}
 document.addEventListener('DOMContentLoaded',()=>{
     mm('mm-configure')?.addEventListener('click',mmConfigure);
     mm('mm-verify')?.addEventListener('click',mmVerify);
     mm('mm-publish')?.addEventListener('click',mmPublish);
+    mm('mm-meta-save')?.addEventListener('click',mmSaveMetadata);
+    mm('mm-meta-cancel')?.addEventListener('click',()=>{ mm('mm-meta-panel').hidden=true; mmEditingId=null; });
     loadMapsList();
 });

@@ -2045,8 +2045,12 @@ def get_auth_public_config() -> Dict[str, Any]:
         "trusted_university_domains": auth_service.get_trusted_university_domains(),
         "min_password_length": 8,
         "legal_status": reg_policy["legal_status"],
+        "legal_ready": reg_policy["legal_ready"],
+        "registration_enabled": reg_policy["registration_enabled"],
         "registration_allowed": reg_policy["allowed"],
         "registration_mode": reg_policy["mode"],
+        "pd_legal_basis": reg_policy["pd_legal_basis"],
+        "require_pd_consent": reg_policy["require_pd_consent"],
         "registration_notice": reg_policy["notice"],
     }
 
@@ -2079,12 +2083,13 @@ def register_account(req: RegisterRequest, request: Request) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail="Пароли не совпадают.")
     if not req.accept_terms:
         raise HTTPException(status_code=400, detail="Необходимо подтвердить ознакомление с Пользовательским соглашением и Политикой обработки данных.")
-    if not req.accept_pd_consent:
+    if reg_policy["require_pd_consent"] and not req.accept_pd_consent:
         raise HTTPException(status_code=400, detail="Необходимо оформить отдельное согласие на обработку персональных данных (ст. 9 152-ФЗ).")
 
     try:
         legal_store.validate_doc_acceptance("terms", doc_version=req.terms_version, doc_sha256=req.terms_sha256)
-        legal_store.validate_doc_acceptance("consent", doc_version=req.consent_version, doc_sha256=req.consent_sha256)
+        if reg_policy["require_pd_consent"] or req.accept_pd_consent:
+            legal_store.validate_doc_acceptance("consent", doc_version=req.consent_version, doc_sha256=req.consent_sha256)
     except legal_store.LegalError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
@@ -2103,18 +2108,19 @@ def register_account(req: RegisterRequest, request: Request) -> Dict[str, Any]:
     ip_hash = auth_service.hash_token(client_ip, "consent-ip")
     ua = request.headers.get("user-agent", "")
     uid = int(pending_user["id"])
-    reg_extra = {"source": "register", "registration_mode": reg_policy["mode"]}
+    reg_extra = {"source": "register", "registration_mode": reg_policy["mode"], "pd_legal_basis": reg_policy["pd_legal_basis"]}
     try:
         legal_store.record_consent(
             uid, "terms", "terms_of_use",
             doc_version=req.terms_version, doc_sha256=req.terms_sha256,
             ip_hash=ip_hash, user_agent=ua, extra=reg_extra,
         )
-        legal_store.record_consent(
-            uid, "consent", "personal_data_processing",
-            doc_version=req.consent_version, doc_sha256=req.consent_sha256,
-            ip_hash=ip_hash, user_agent=ua, extra=reg_extra,
-        )
+        if req.accept_pd_consent:
+            legal_store.record_consent(
+                uid, "consent", "personal_data_processing",
+                doc_version=req.consent_version, doc_sha256=req.consent_sha256,
+                ip_hash=ip_hash, user_agent=ua, extra=reg_extra,
+            )
         if req.notify_optional:
             legal_store.record_consent(
                 uid, "privacy", "optional_notifications",
@@ -2840,7 +2846,7 @@ def get_admin_system_health(
     return {
         "checked_at_msk": checked_at_msk,
         "app_status": "ok" if db_ok else "degraded",
-        "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "3.0.0-rc2",
+        "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "3.1.1",
         "git_commit": git_commit if git_commit and git_commit != "unknown" else None,
         "image_build_date": os.environ.get("GEOATLAS_BUILD_DATE") or None,
         "app_started_at_msk": datetime.fromtimestamp(started_at, msk).strftime("%Y-%m-%d %H:%M:%S"),
@@ -2942,7 +2948,7 @@ def get_admin_overview(
         "system": {
             "checked_at_msk": health["checked_at_msk"],
             "app_status": health["app_status"],
-            "app_version": health.get("app_version", "3.0.0-rc2"),
+            "app_version": health.get("app_version", "3.1.1"),
             "sqlite_ok": health["sqlite_ok"],
             "geodata_available": health["geodata_available"],
             "worldcover_mbtiles_ok": health["geodata"]["worldcover_mbtiles_ok"],
@@ -4166,6 +4172,15 @@ def admin_user_map_visibility(map_id: str, values: Dict[str, Any],
                               admin: Dict[str, Any] = Depends(check_strict_admin)) -> Dict[str, Any]:
     try:
         return map_manager.set_visibility(map_id, str(values.get("status") or ""))
+    except map_manager.MapError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+
+
+@app.patch("/api/admin/user-maps/{map_id}/metadata")
+def admin_user_map_metadata(map_id: str, values: Dict[str, Any],
+                            admin: Dict[str, Any] = Depends(check_strict_admin)) -> Dict[str, Any]:
+    try:
+        return map_manager.update_metadata(map_id, values)
     except map_manager.MapError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 

@@ -24,7 +24,7 @@
                 <nav class="nav-center-block" aria-label="Основная навигация">
                     ${link('/', 'home', 'Главная')}${link('/#regions-section', 'maps', 'Карты')}
                     ${link('/analytics', 'analytics', 'Аналитика')}${link('/laboratory', 'laboratory', 'Лаборатория')}
-                    <div class="nav-more-wrap"><button type="button" id="ga-more-btn" class="nav-flat-link${['dictionary', 'maps3d', 'practicum', 'methodology', 'education', 'atlases', 'timeline', 'studio', 'remote-sensing', 'hydrology', 'legal', 'privacy-cabinet'].includes(active) ? ' active' : ''}" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Все разделы ▾</button>
+                    <div class="nav-more-wrap"><button type="button" id="ga-more-btn" class="nav-flat-link${['dictionary', 'maps3d', 'practicum', 'methodology', 'education', 'atlases', 'timeline', 'studio', 'remote-sensing', 'hydrology', 'privacy-cabinet'].includes(active) ? ' active' : ''}" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Все разделы ▾</button>
                         <div id="ga-more-menu" class="nav-more-menu" role="menu">
                             <div class="nav-more-group-title">Карты</div>
                             ${link('/#regions-section', 'maps', 'Региональные карты', 'nav-more-item')}
@@ -46,8 +46,6 @@
                             ${link('/atlases', 'atlases', 'Учебные атласы', 'nav-more-item')}
                             ${link('/education', 'education', 'Мои исследования и задания', 'nav-more-item')}
                             ${link('/account/privacy', 'privacy-cabinet', 'Конфиденциальность', 'nav-more-item')}
-                            <div class="nav-more-divider" role="separator"></div>
-                            ${link('/legal', 'legal', 'Правовая информация', 'nav-more-item')}
                         </div></div>
                 </nav>
                 <div class="nav-actions">
@@ -71,7 +69,6 @@
                 </div><div class="nav-drawer-section-title">Мои материалы</div><div class="nav-drawer-grid">
                     ${link('/atlases', 'atlases', 'Учебные атласы', 'nav-drawer-link')}<a href="/education#notifications" class="nav-drawer-link">Уведомления <span id="ga-mobile-notification-count" hidden></span></a>
                     <a href="/account/privacy" class="nav-drawer-link">🔒 Конфиденциальность</a>
-                    <a href="/legal" class="nav-drawer-link">⚖️ Правовая информация</a>
                     <a href="/admin" class="nav-drawer-link ga-role-admin" hidden>👨‍🏫 Кабинет преподавателя</a>
                     <button type="button" class="nav-drawer-link ga-account-link">🎓 Вход</button>
                 </div>
@@ -128,7 +125,145 @@
             }).catch(() => {});
     }
 
+    function renderSharedFooter() {
+        if (document.querySelector('[data-geoatlas-footer="home"]')) return;
+        const path = location.pathname;
+        const platformLinks = [
+            ['/#architecture-section', 'О проекте'],
+            ['/methodology', 'Источники и методология'],
+            ['/legal#contacts', 'Контактная информация'],
+        ];
+        const legalLinks = [
+            ['/privacy', 'Политика обработки персональных данных'],
+            ['/terms', 'Пользовательское соглашение'],
+            ['/consent', 'Согласие на обработку персональных данных'],
+            ['/cookies', 'Использование cookies'],
+            ['/licenses', 'Лицензии и правообладатели'],
+            ['/legal', 'Правовая информация'],
+        ];
+        const buildList = (items) => {
+            const ul = document.createElement('ul');
+            ul.className = 'ga-footer-list';
+            items.forEach(([href, label]) => {
+                const li = document.createElement('li');
+                const a = document.createElement('a');
+                a.href = href;
+                a.textContent = label;
+                li.appendChild(a);
+                ul.appendChild(li);
+            });
+            return ul;
+        };
+        const buildPopover = () => {
+            const box = document.createElement('div');
+            box.className = 'ga-footer-popover';
+            const pTitle = document.createElement('div');
+            pTitle.className = 'ga-footer-col-title';
+            pTitle.textContent = 'Платформа';
+            const lTitle = document.createElement('div');
+            lTitle.className = 'ga-footer-col-title';
+            lTitle.textContent = 'Правовая информация';
+            box.append(pTitle, buildList(platformLinks), lTitle, buildList(legalLinks));
+            return box;
+        };
+
+        const labBar = document.getElementById('lab-statusbar');
+        if (labBar) {
+            if (!labBar.querySelector('.ga-footer-drawer')) {
+                const details = document.createElement('details');
+                details.className = 'ga-footer-drawer ga-footer-inline';
+                const sum = document.createElement('summary');
+                sum.textContent = 'Правовая информация ▴';
+                details.append(sum, buildPopover());
+                labBar.appendChild(details);
+            }
+            return;
+        }
+
+        if (document.body.classList.contains('m3d-body')) {
+            if (!document.querySelector('.ga-footer-floating')) {
+                const details = document.createElement('details');
+                details.className = 'ga-footer-drawer ga-footer-floating';
+                const sum = document.createElement('summary');
+                sum.textContent = 'Правовая информация ▴';
+                details.append(sum, buildPopover());
+                document.body.appendChild(details);
+            }
+            return;
+        }
+
+        let footer = document.querySelector('footer.ga-site-footer');
+        const isCompact = (footer && footer.dataset.geoatlasFooter === 'compact')
+            || ['/analytics', '/practicum', '/timeline', '/studio', '/remote-sensing', '/hydrology'].some(p => path.startsWith(p))
+            || path.startsWith('/map/');
+        if (!footer) {
+            footer = document.createElement('footer');
+            footer.className = isCompact ? 'ga-site-footer ga-footer-compact' : 'ga-site-footer';
+            document.body.appendChild(footer);
+        } else {
+            footer.classList.add('ga-site-footer');
+            if (isCompact) footer.classList.add('ga-footer-compact');
+        }
+        if (footer.dataset.rendered === '1') return;
+        footer.dataset.rendered = '1';
+        footer.replaceChildren();
+
+        if (isCompact) {
+            const inner = document.createElement('div');
+            inner.className = 'ga-footer-compact-inner';
+            const brand = document.createElement('span');
+            brand.className = 'ga-footer-brand-line';
+            brand.textContent = '© 2026 GeoAtlas · ИНоЗ ЮФУ';
+            const nav = document.createElement('nav');
+            nav.className = 'ga-footer-inline-links';
+            nav.setAttribute('aria-label', 'Правовая информация и сведения');
+            [...platformLinks, ...legalLinks].forEach(([href, label]) => {
+                const a = document.createElement('a');
+                a.href = href;
+                a.textContent = label;
+                nav.appendChild(a);
+            });
+            inner.append(brand, nav);
+            footer.appendChild(inner);
+            return;
+        }
+
+        const inner = document.createElement('div');
+        inner.className = 'ga-footer-inner';
+        const brandCol = document.createElement('div');
+        brandCol.className = 'ga-footer-brand';
+        const h = document.createElement('div');
+        h.className = 'ga-footer-title';
+        h.textContent = 'GeoAtlas · ЮФУ';
+        const p = document.createElement('p');
+        p.className = 'ga-footer-desc';
+        p.textContent = 'Образовательная веб-ГИС платформа Института наук о Земле Южного федерального университета.';
+        brandCol.append(h, p);
+
+        const colPlat = document.createElement('div');
+        colPlat.className = 'ga-footer-col';
+        const colPlatT = document.createElement('div');
+        colPlatT.className = 'ga-footer-col-title';
+        colPlatT.textContent = 'Платформа';
+        colPlat.append(colPlatT, buildList(platformLinks));
+
+        const colLegal = document.createElement('div');
+        colLegal.className = 'ga-footer-col';
+        const colLegalT = document.createElement('div');
+        colLegalT.className = 'ga-footer-col-title';
+        colLegalT.textContent = 'Правовая информация';
+        colLegal.append(colLegalT, buildList(legalLinks));
+
+        inner.append(brandCol, colPlat, colLegal);
+
+        const bottom = document.createElement('div');
+        bottom.className = 'ga-footer-bottom';
+        bottom.textContent = '© 2026 GeoAtlas · Институт наук о Земле ЮФУ · Учебный и научно-информационный ресурс';
+        footer.append(inner, bottom);
+    }
+
     renderSharedHeader();
+    renderSharedFooter();
 
     function closeMoreMenu(restoreFocus) {
         const btn = document.getElementById('ga-more-btn');
@@ -182,6 +317,9 @@
     };
 
     document.addEventListener('click', (e) => {
+        if (!e.target.closest('.ga-footer-drawer')) {
+            document.querySelectorAll('.ga-footer-drawer[open]').forEach((d) => { d.open = false; });
+        }
         if (!e.target.closest('.nav-more-wrap')) {
             closeMoreMenu(false);
         }
@@ -202,6 +340,7 @@
         if (e.key === 'Escape') {
             closeMoreMenu(true);
             closeMobileDrawer(true);
+            document.querySelectorAll('.ga-footer-drawer[open]').forEach((d) => { d.open = false; });
         }
     });
 

@@ -579,6 +579,21 @@
         <section class="section-card" id="maps-management-section">
             <div class="section-header"><div class="section-title"><span>🗂️</span> <span>Реестр регионов</span></div>
                 <button type="button" class="btn btn-secondary btn-sm" onclick="loadMapsList()">Обновить</button></div>
+            <div id="mm-meta-panel" hidden style="padding:14px;border-bottom:1px solid var(--border);background:var(--bg-sunken);">
+                <h3 style="margin:0 0 8px;font-size:14px;">Редактирование метаданных региона</h3>
+                <div class="mm-fields">
+                    <label>Название <input id="mm-edit-title" class="form-input" maxlength="160"></label>
+                    <label>Источник данных <input id="mm-edit-source" class="form-input" maxlength="500"></label>
+                    <label>Лицензия <input id="mm-edit-license" class="form-input" maxlength="300"></label>
+                    <label>Дата данных <input id="mm-edit-source-date" class="form-input" maxlength="40"></label>
+                    <label>Описание <textarea id="mm-edit-description" class="form-input" maxlength="1000"></textarea></label>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap;">
+                    <button type="button" class="btn btn-primary btn-sm" id="mm-meta-save">Сохранить метаданные</button>
+                    <button type="button" class="btn btn-secondary btn-sm" id="mm-meta-cancel">Отмена</button>
+                    <span id="mm-meta-message" style="font-size:12.5px;color:var(--text-muted);" role="status"></span>
+                </div>
+            </div>
             <div class="table-responsive"><table class="journal-table"><thead><tr><th>Регион / сведения</th><th>Состояние</th><th>Ресурсы</th><th>Действия</th></tr></thead>
                 <tbody id="maps-table-body"></tbody></table></div>
         </section>

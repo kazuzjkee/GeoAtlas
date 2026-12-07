@@ -251,7 +251,7 @@ def configure(map_id: str, version: int, values: dict) -> dict:
     with db._conn() as conn:
         conn.execute("BEGIN IMMEDIATE")
         item, revision = _row(conn, map_id, version)
-        if revision["status"] not in ("draft", "verified"):
+        if revision["status"] not in ("draft", "verified", "error"):
             raise MapError("Опубликованную версию изменять нельзя", 409)
         fields = json.loads(revision["fields_json"])
         name_field = str(values.get("name_field") or "")
@@ -296,39 +296,57 @@ def _raw_frame(revision: dict):
     return frame
 
 
+def _mark_version_error(map_id: str, version: int) -> None:
+    now = time.time()
+    with db._conn() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        item = conn.execute("SELECT current_version FROM user_maps WHERE id=?", (map_id,)).fetchone()
+        conn.execute(
+            "UPDATE user_map_versions SET status='error', updated_at=? WHERE map_id=? AND version=? AND status IN ('draft','verified','error')",
+            (now, map_id, version),
+        )
+        if item and int(item["current_version"] or 0) == 0:
+            conn.execute("UPDATE user_maps SET status='error', updated_at=? WHERE id=?", (now, map_id))
+        conn.commit()
+
+
 def verify(map_id: str, version: int) -> dict:
     db.init_db()
     with db._conn() as conn:
         item, revision = _row(conn, map_id, version)
-    if revision["status"] not in ("draft", "verified"):
+    if revision["status"] not in ("draft", "verified", "error"):
         raise MapError("Версия уже опубликована", 409)
-    if not revision["crs"]:
-        raise MapError("Система координат неизвестна. Укажите EPSG или WKT перед проверкой")
-    if not revision["name_field"] or not revision["id_field"]:
-        raise MapError("Выберите поля названия и идентификатора")
-    if not revision["source"] or not revision["license"]:
-        raise MapError("Укажите источник и условия использования")
-    frame = _raw_frame(revision)
-    _validate_source(frame)
-    name_col, id_col = revision["name_field"], revision["id_field"]
-    if name_col not in frame or id_col not in frame:
-        raise MapError("Выбранные атрибуты отсутствуют в данных")
-    ids = [str(value).strip() for value in frame[id_col]]
-    names = [str(value).strip() for value in frame[name_col]]
-    if any(not value or value.lower() in ("none", "nan", "null") or len(value) > 120 for value in ids + names):
-        raise MapError("У каждого объекта должны быть непустые названия и идентификаторы длиной до 120 символов")
-    if len(set(ids)) != len(ids):
-        raise MapError("Идентификаторы объектов должны быть уникальны")
-    if any("<" in value or ">" in value or "\x00" in value for value in ids + names):
-        raise MapError("Названия и идентификаторы должны быть обычным текстом без разметки")
     try:
-        frame = frame.to_crs("EPSG:4326")
-    except Exception as exc:
-        raise MapError("Не удалось преобразовать геометрию в WGS84") from exc
-    _validate_source(frame)
-    west, south, east, north = frame.total_bounds
-    if not (-180 <= west <= east <= 180 and -90 <= south <= north <= 90):
-        raise MapError("Координаты после преобразования выходят за пределы WGS84")
+        if not revision["crs"]:
+            raise MapError("Система координат неизвестна. Укажите EPSG или WKT перед проверкой")
+        if not revision["name_field"] or not revision["id_field"]:
+            raise MapError("Выберите поля названия и идентификатора")
+        if not revision["source"] or not revision["license"]:
+            raise MapError("Укажите источник и условия использования")
+        frame = _raw_frame(revision)
+        _validate_source(frame)
+        name_col, id_col = revision["name_field"], revision["id_field"]
+        if name_col not in frame or id_col not in frame:
+            raise MapError("Выбранные атрибуты отсутствуют в данных")
+        ids = [str(value).strip() for value in frame[id_col]]
+        names = [str(value).strip() for value in frame[name_col]]
+        if any(not value or value.lower() in ("none", "nan", "null") or len(value) > 120 for value in ids + names):
+            raise MapError("У каждого объекта должны быть непустые названия и идентификаторы длиной до 120 символов")
+        if len(set(ids)) != len(ids):
+            raise MapError("Идентификаторы объектов должны быть уникальны")
+        if any("<" in value or ">" in value or "\x00" in value for value in ids + names):
+            raise MapError("Названия и идентификаторы должны быть обычным текстом без разметки")
+        try:
+            frame = frame.to_crs("EPSG:4326")
+        except Exception as exc:
+            raise MapError("Не удалось преобразовать геометрию в WGS84") from exc
+        _validate_source(frame)
+        west, south, east, north = frame.total_bounds
+        if not (-180 <= west <= east <= 180 and -90 <= south <= north <= 90):
+            raise MapError("Координаты после преобразования выходят за пределы WGS84")
+    except MapError:
+        _mark_version_error(map_id, version)
+        raise
     features = []
     from shapely.geometry import mapping
     for identifier, name, geom in zip(ids, names, frame.geometry):
@@ -392,6 +410,45 @@ def publish(map_id: str, version: int) -> dict:
         conn.commit()
     (root() / ".staging" / revision["staging_name"]).unlink(missing_ok=True)
     return get_map(map_id, version)
+
+
+def update_metadata(map_id: str, values: dict) -> dict:
+    """Update display and attribution metadata without altering verified geometry or checksum."""
+    db.init_db()
+    with db._conn() as conn:
+        conn.execute("BEGIN IMMEDIATE")
+        item_row = conn.execute("SELECT * FROM user_maps WHERE id=?", (_safe_id(map_id),)).fetchone()
+        if not item_row:
+            raise MapError("Карта не найдена", 404)
+        target_version = int(item_row["current_version"] or 0) or None
+        item, revision = _row(conn, map_id, target_version)
+        title = str(values.get("title") if "title" in values else item["title"]).strip()[:160]
+        description = str(values.get("description") if "description" in values else item["description"]).strip()[:1000]
+        source = str(values.get("source") if "source" in values else revision["source"]).strip()[:500]
+        license_label = str(values.get("license") if "license" in values else revision["license"]).strip()[:300]
+        source_date = str(values.get("source_date") if "source_date" in values else revision["source_date"]).strip()[:40]
+        if not title:
+            raise MapError("Укажите название карты")
+        if any("<" in v or ">" in v or "\x00" in v for v in (title, description, source, license_label, source_date)):
+            raise MapError("Метаданные должны содержать только обычный текст")
+        if item["current_version"] > 0 and (not source or not license_label):
+            raise MapError("Для опубликованной карты источник и лицензия обязательны")
+        now = time.time()
+        conn.execute("UPDATE user_maps SET title=?, description=?, updated_at=? WHERE id=?", (title, description, now, map_id))
+        conn.execute(
+            "UPDATE user_map_versions SET source=?, license=?, source_date=?, updated_at=? WHERE map_id=? AND version=?",
+            (source, license_label, source_date, now, map_id, revision["version"]),
+        )
+        if item["current_version"] > 0:
+            manifest_path = root() / map_id / f"v{revision['version']}" / "manifest.json"
+            if manifest_path.is_file():
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+                manifest.update({"source": source, "license": license_label, "source_date": source_date})
+                tmp_manifest = manifest_path.with_suffix(".tmp")
+                tmp_manifest.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+                os.replace(tmp_manifest, manifest_path)
+        conn.commit()
+    return get_map(map_id, revision["version"], fields=True)
 
 
 def set_visibility(map_id: str, status: str) -> dict:

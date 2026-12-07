@@ -90,17 +90,53 @@ def test_legal_pages_register_checkboxes_and_privacy_cabinet(tmp_path, monkeypat
             pg.wait_for_timeout(120)
             _check_overflow(pg, f"{route} dark 390")
 
-        # 2. Register form shows 2 separate unchecked required checkboxes, version/sha256 meta & synthetic notice
+        # 2. Compact Register form: unchecked checkboxes, no SHA-256 / draft clutter, links in footer
         pg.set_viewport_size({"width": 1366, "height": 900})
         pg.evaluate("document.documentElement.dataset.theme = 'light'")
         pg.goto(f"{BASE_URL}/register", wait_until="domcontentloaded", timeout=30000)
         pg.locator("#reg-terms").wait_for(state="visible", timeout=15000)
-        pg.wait_for_function("() => document.getElementById('reg-consent-meta').textContent.includes('SHA-256')", timeout=15000)
         assert not pg.is_checked("#reg-terms")
         assert not pg.is_checked("#reg-consent")
         assert not pg.is_checked("#reg-notify")
-        pg.screenshot(path=str(art_dir / "rc2_register_1366.png"))
+        reg_text = pg.locator("#form-register").inner_text()
+        assert "SHA-256" not in reg_text
+        assert "1.0-draft" not in reg_text
+        assert pg.locator("footer.auth-footer a[href='/privacy']").is_visible()
+        pg.screenshot(path=str(art_dir / "ux311_register_1366.png"))
         anon.close()
+
+        # 2b. Unified footer & clean main nav checks across widths & themes
+        nav_ctx = browser.new_context(viewport={"width": 1366, "height": 900}, service_workers="block")
+        npg = nav_ctx.new_page()
+        npg.on("pageerror", lambda err: errors.append(f"FOOT {npg.url}: {err}"))
+        for route in ("/", "/analytics", "/dictionary", "/laboratory", "/maps3d"):
+            npg.goto(f"{BASE_URL}{route}", wait_until="domcontentloaded", timeout=30000)
+            assert npg.locator("#ga-more-menu a[href='/legal']").count() == 0, route
+            assert npg.locator("#ga-more-menu a[href='/account/privacy']").count() == 1, route
+            if route == "/":
+                npg.evaluate("document.querySelector('footer.footer').scrollIntoView()")
+                npg.wait_for_timeout(150)
+                npg.screenshot(path=str(art_dir / "ux311_footer_home_1366.png"))
+                assert npg.locator("footer.footer a[href='/privacy']").is_visible()
+                assert npg.locator("footer.footer a[href='/methodology']").is_visible()
+            elif route in ("/laboratory", "/maps3d"):
+                drawer = npg.locator(".ga-footer-drawer summary")
+                drawer.wait_for(state="visible", timeout=10000)
+                drawer.click()
+                assert npg.locator(".ga-footer-popover a[href='/privacy']").is_visible()
+                npg.keyboard.press("Escape")
+            else:
+                assert npg.locator("footer.ga-site-footer a[href='/privacy']").count() == 1, route
+            for w in (320, 390, 768, 1366, 1920):
+                npg.set_viewport_size({"width": w, "height": 900})
+                npg.wait_for_timeout(80)
+                _check_overflow(npg, f"{route} {w}")
+            if route == "/dictionary":
+                npg.set_viewport_size({"width": 390, "height": 844})
+                npg.evaluate("window.scrollTo(0, document.body.scrollHeight)")
+                npg.wait_for_timeout(120)
+                npg.screenshot(path=str(art_dir / "ux311_footer_mobile_390.png"))
+        nav_ctx.close()
 
         # 3. Privacy cabinet authenticated workflow + deadline rendering
         ctx = browser.new_context(viewport={"width": 1366, "height": 900}, service_workers="block")

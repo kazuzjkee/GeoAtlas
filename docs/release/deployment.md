@@ -63,8 +63,21 @@ volumes:
    - Выполните **Update the stack** (с включённым **Re-pull image** и **выключенным** удалением томов).
 5. **Проверить healthcheck и ключевые маршруты**:
    - Встроенный `HEALTHCHECK` обращается к `http://127.0.0.1:8000/api/health` (`start-period=45s`).
-   - Проверьте `/api/health`, `/atlases`, `/api/atlases` (два демо-атласа), вход в `/education` и блок состояния в `/admin` (версия схемы `v5`, сохранность старых пользователей и проектов).
+   - Проверьте `/api/health`, `/atlases`, `/api/atlases` (два демо-атласа), вход в `/education`, пользовательские карты из `/app/data/user_maps` (`/api/user-maps`) и блок состояния в `/admin` (версия схемы `v7`, сохранность старых пользователей и проектов).
    - Убедитесь снаружи proxy, что порт `8067` закрыт firewall для прямого обхода reverse proxy.
+
+## 2.1. Открытие открытой регистрации пользователей в Portainer
+
+Доступность регистрации разделена на технический переключатель и юридическую готовность оператора (`legal_store.registration_policy()`):
+
+- `GEOATLAS_REGISTRATION_ENABLED=true` — техническая доступность регистрации (позволяет администратору в любой момент закрыть или открыть регистрацию без правки правовых реквизитов).
+- `GEOATLAS_LEGAL_STATUS=approved` — подтверждение утверждения документов `/privacy`, `/terms`, `/consent`.
+- `GEOATLAS_OPERATOR_NAME`, `GEOATLAS_OPERATOR_CONTACT_EMAIL`, `GEOATLAS_OPERATOR_ADDRESS`, `GEOATLAS_LEGAL_APPROVED_BY` — подтверждённые реквизиты оператора и акт утверждения (обязательны `NAME` и `CONTACT_EMAIL`).
+- `GEOATLAS_PD_LEGAL_BASIS=consent` (по умолчанию; допустимы `consent`, `contract`, `law`) — определяет, требуется ли отдельный чекбокс согласия на обработку ПДн (ст. 9 152-ФЗ).
+- `GEOATLAS_ALLOW_DRAFT_REGISTRATION=false` — синтетический тестовый флаг на публичном сервере должен оставаться выключенным.
+- Параметры почтового сервера (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`) — для отправки 6-значных кодов подтверждения на любые корректные email-адреса.
+
+До установки `GEOATLAS_LEGAL_STATUS=approved` с непустыми реквизитами оператора публичная регистрация на `ENVIRONMENT=production` заблокирована (`HTTP 503`). Рекомендуется использовать отдельную тестовую среду, а не `GEOATLAS_ALLOW_DRAFT_REGISTRATION=true` для реальных пользователей.
 
 ## 3. Подключение модуля гидрологии (опционально)
 

@@ -68,7 +68,7 @@ jobs:
 
       - name: Build and smoke test production image
         run: |
-          docker build --build-arg APP_VERSION=3.0.0-rc2 --build-arg VCS_REF=${{ github.sha }} --build-arg BUILD_DATE=${{ steps.build_date.outputs.date }} -t geoatlas:publish-smoke .
+          docker build --build-arg APP_VERSION=3.1.1 --build-arg VCS_REF=${{ github.sha }} --build-arg BUILD_DATE=${{ steps.build_date.outputs.date }} -t geoatlas:publish-smoke .
           python scripts/docker_smoke.py geoatlas:publish-smoke --require-terrain --require-sentinel
 
       - name: Build and push Docker image
@@ -78,7 +78,7 @@ jobs:
           file: ./Dockerfile
           push: true
           build-args: |
-            APP_VERSION=3.0.0-rc2
+            APP_VERSION=3.1.1
             VCS_REF=${{ github.sha }}
             BUILD_DATE=${{ steps.build_date.outputs.date }}
           tags: ${{ steps.meta.outputs.tags }}

@@ -143,6 +143,63 @@ def test_missing_shapefile_crs_requires_explicit_admin_input(client,tmp_path,mon
     assert client.patch(f'{base}/configure',json=values).status_code==200
     assert client.get(f'{base}/preview').status_code==400
     assert client.post(f'{base}/verify').status_code==400
+    assert client.get(f"/api/admin/user-maps/{item['id']}").json()['status'] == 'error'
     values['source_crs']='EPSG:4326'
     assert client.patch(f'{base}/configure',json=values).status_code==200
     assert client.get(f'{base}/preview').status_code==200
+    assert client.post(f'{base}/verify').status_code==200
+
+
+def test_user_map_metadata_update_and_manifest_sync(client, tmp_path, monkeypatch):
+    import db
+    import map_manager
+    monkeypatch.setattr(db, 'DATA_DIR', str(tmp_path))
+    monkeypatch.setattr(db, 'DB_FILE', str(tmp_path / 'geoatlas.db'))
+    db.init_db()
+    draft = client.post(
+        '/api/upload-map',
+        files={'file': ('meta.zip', archive(tmp_path), 'application/zip')},
+        data={'region_name': 'Исходный регион'},
+    ).json()
+    map_id = draft['id']
+    base = f'/api/admin/user-maps/{map_id}/versions/1'
+    values = {
+        'title': 'Исходный регион',
+        'name_field': 'NAME',
+        'id_field': 'CODE',
+        'source': 'Исходный источник',
+        'license': 'CC BY 4.0',
+        'source_date': '2026-01-01',
+        'rights_confirmed': True,
+        'legal_reviewed': True,
+    }
+    assert client.patch(f'{base}/configure', json=values).status_code == 200
+    assert client.post(f'{base}/verify').status_code == 200
+    pub = client.post(f'{base}/publish').json()
+    orig_sha = pub['sha256']
+
+    # Reject empty source/license on published region
+    assert client.patch(
+        f'/api/admin/user-maps/{map_id}/metadata',
+        json={'title': 'Новое имя', 'source': '', 'license': 'CC BY 4.0'},
+    ).status_code == 400
+
+    upd = client.patch(
+        f'/api/admin/user-maps/{map_id}/metadata',
+        json={
+            'title': 'Обновлённый регион',
+            'description': 'Уточнённое описание',
+            'source': 'Новый официальный источник',
+            'license': 'ODbL 1.0',
+            'source_date': '2026-06-01',
+        },
+    )
+    assert upd.status_code == 200
+    body = upd.json()
+    assert body['title'] == 'Обновлённый регион'
+    assert body['source'] == 'Новый официальный источник'
+    assert body['sha256'] == orig_sha
+    manifest = json.loads((map_manager.root() / map_id / 'v1' / 'manifest.json').read_text(encoding='utf-8'))
+    assert manifest['source'] == 'Новый официальный источник'
+    assert manifest['license'] == 'ODbL 1.0'
+    assert manifest['sha256'] == orig_sha

@@ -375,3 +375,54 @@ def test_consent_revocation_enforces_processing_stop_optional_email_and_deadline
         },
     ).status_code == 200
     assert c11.post("/api/laboratory/projects", json={"title": "После возобновления", "region": "rostov", "state": {}}).status_code == 200
+
+
+def test_registration_availability_and_legal_basis_separated(legal_db, monkeypatch):
+    anon = TestClient(server.app, headers={"Sec-Fetch-Site": "same-origin"})
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("GEOATLAS_LEGAL_STATUS", "approved")
+    monkeypatch.setenv("GEOATLAS_OPERATOR_NAME", "Тестовый оператор ЮФУ")
+    monkeypatch.setenv("GEOATLAS_OPERATOR_CONTACT_EMAIL", "pd-test@sfedu.test")
+
+    # Technical toggle disables registration even when legal docs are approved
+    monkeypatch.setenv("GEOATLAS_REGISTRATION_ENABLED", "false")
+    cfg_disabled = anon.get("/api/auth/config").json()
+    assert cfg_disabled["legal_ready"] is True
+    assert cfg_disabled["registration_enabled"] is False
+    assert cfg_disabled["registration_allowed"] is False
+    assert cfg_disabled["registration_mode"] == "disabled"
+    assert anon.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Disabled Toggle",
+            "email": "disabled_toggle@gmail.com",
+            "password": "StrongPassword123",
+            "password_confirm": "StrongPassword123",
+            "accept_terms": True,
+            "accept_pd_consent": True,
+        },
+    ).status_code == 503
+
+    # Re-enable registration under non-consent legal basis (e.g. contract) -> accept_pd_consent is optional
+    server._rate_limit_store.clear()
+    monkeypatch.setenv("GEOATLAS_REGISTRATION_ENABLED", "true")
+    monkeypatch.setenv("GEOATLAS_PD_LEGAL_BASIS", "contract")
+    cfg_contract = anon.get("/api/auth/config").json()
+    assert cfg_contract["registration_allowed"] is True
+    assert cfg_contract["pd_legal_basis"] == "contract"
+    assert cfg_contract["require_pd_consent"] is False
+    res_contract = anon.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Contract User",
+            "email": "contract_user@gmail.com",
+            "password": "StrongPassword123",
+            "password_confirm": "StrongPassword123",
+            "accept_terms": True,
+            "accept_pd_consent": False,
+        },
+    )
+    assert res_contract.status_code == 200
+    uid = int(db.get_user_by_email("contract_user@gmail.com")["id"])
+    consents = legal_store.list_user_consents(uid)
+    assert {(c["doc_key"], c["purpose"]) for c in consents} == {("terms", "terms_of_use")}

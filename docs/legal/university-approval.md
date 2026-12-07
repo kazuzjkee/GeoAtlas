@@ -31,6 +31,8 @@
 
 ```env
 ENVIRONMENT=production
+GEOATLAS_REGISTRATION_ENABLED=true
+GEOATLAS_PD_LEGAL_BASIS=consent
 GEOATLAS_LEGAL_STATUS=approved
 GEOATLAS_OPERATOR_NAME=<подтверждённое наименование оператора>
 GEOATLAS_OPERATOR_CONTACT_EMAIL=<официальный e-mail для обращений ПДн>
@@ -41,4 +43,4 @@ FORWARDED_ALLOW_IPS=<точные IP reverse-proxy>
 GEOATLAS_HYDROLOGY_ENABLED=0
 ```
 
-До установки `GEOATLAS_LEGAL_STATUS=approved` и непустых `GEOATLAS_OPERATOR_NAME` + `GEOATLAS_OPERATOR_CONTACT_EMAIL` публичная регистрация в `ENVIRONMENT=production` автоматически заблокирована (`HTTP 503`).
+Техническая доступность (`GEOATLAS_REGISTRATION_ENABLED`) отделена от юридической готовности (`GEOATLAS_LEGAL_STATUS=approved` + реквизиты оператора). До утверждения реквизитов публичная регистрация на `ENVIRONMENT=production` заблокирована (`HTTP 503`); при необходимости обработки ПДн по договору/закону без отдельного чекбокса согласия можно явно задать `GEOATLAS_PD_LEGAL_BASIS=contract` или `law`.

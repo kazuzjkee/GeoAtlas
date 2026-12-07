@@ -2,7 +2,9 @@
 
 ## 1. Обязательные блокирующие условия перед промышленным запуском (Release Blockers)
 
-1. **[Юридические документы в статусе `ЧЕРНОВИК`]** — до согласования с юридической службой и Отделом защиты ПДн ЮФУ ([перечень вопросов](university-approval.md)) в `ENVIRONMENT=production` публичная регистрация заблокирована (`HTTP 503`), если явно не включён синтетический тестовый режим `GEOATLAS_ALLOW_DRAFT_REGISTRATION=true`. Для открытия регистрации требуется заполнение и утверждение переменных из [`.env.example`](../../.env.example):
+1. **[Юридические документы в статусе `ЧЕРНОВИК`]** — до согласования с юридической службой и Отделом защиты ПДн ЮФУ ([перечень вопросов](university-approval.md)) в `ENVIRONMENT=production` публичная регистрация заблокирована (`HTTP 503`), если явно не включён синтетический тестовый режим `GEOATLAS_ALLOW_DRAFT_REGISTRATION=true` (только для изолированных тестовых стендов). Для открытия регистрации требуется заполнение и утверждение переменных из [`.env.example`](../../.env.example):
+   - `GEOATLAS_REGISTRATION_ENABLED=true`
+   - `GEOATLAS_PD_LEGAL_BASIS=consent` (или `contract` / `law` по решению юристов)
    - `GEOATLAS_LEGAL_STATUS=approved`
    - `GEOATLAS_OPERATOR_NAME="<официальное наименование>"`
    - `GEOATLAS_OPERATOR_CONTACT_EMAIL="<контакт ПДн>"`
