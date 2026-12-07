@@ -1029,7 +1029,7 @@ let allResults = [];
                 const linkEl = document.getElementById('upload-result-link');
 
                 if (titleEl) titleEl.textContent = `Карта «${data.region_name}» готова!`;
-                if (descEl) descEl.textContent = `Сформировано ${data.districts_count || 0} полигонов территорий. Карта сохранена в public/maps/${data.filename}`;
+                if (descEl) descEl.textContent = `Сформировано ${data.districts_count || 0} полигонов. Пробная карта сохранена в public/maps/${data.filename} текущего контейнера; при обновлении образа она будет потеряна.`;
                 if (linkEl) {
                     linkEl.href = data.map_url || data.direct_url;
                     lastUploadedMapUrl = data.map_url || data.direct_url;

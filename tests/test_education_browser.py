@@ -61,6 +61,8 @@ def test_education_group_research_review_and_responsive(monkeypatch):
             return context, page
 
         teacher_context, teacher = page_for("teacher")
+        assert teacher.locator('#edu-shortcuts a[href="#edu-teacher-submissions"]').is_visible()
+        assert teacher.locator('#edu-shortcuts a[href="#edu-assignment-form"]').is_visible()
         teacher.locator('#edu-group-form [name="name"]').fill("E2E geography " + suffix)
         teacher.locator('#edu-group-form [name="discipline"]').fill("GIS")
         teacher.locator("#edu-group-form button").click()
@@ -72,6 +74,8 @@ def test_education_group_research_review_and_responsive(monkeypatch):
         invite = teacher.locator("#edu-invite-token").inner_text().split(": ", 1)[1]
 
         student_context, student = page_for("student")
+        assert student.locator('#edu-shortcuts a[href="#edu-student-assignments"]').is_visible()
+        assert student.locator('#edu-shortcuts a[href="#edu-projects"]').is_visible()
         student.locator('#edu-join-form [name="token"]').fill(invite)
         student.locator("#edu-join-form button").click()
         student.locator("#edu-student-groups .edu-item").filter(has_text=suffix).wait_for()

@@ -265,6 +265,8 @@
     }
   }
   async function init() {
+    const requestedRegion = new URLSearchParams(location.search).get('region');
+    if (requestedRegion === 'rostov' || requestedRegion === 'krasnodar') $('hy-region').value = requestedRegion;
     const map = new maplibregl.Map({ container: 'hy-map', style: baseStyle(), center: [39.5, 46], zoom: 6,
       preserveDrawingBuffer: true, attributionControl: false }); state.map = map;
     map.addControl(new maplibregl.AttributionControl({ customAttribution: 'HydroSHEDS v1 © WWF; границы и водоёмы © OpenStreetMap (ODbL 1.0); DSM © Copernicus Programme' }));

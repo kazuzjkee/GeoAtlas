@@ -218,8 +218,10 @@
 .nav-more-menu {
     position: absolute;
     top: calc(100% + 8px);
-    left: 0;
-    min-width: 225px;
+    right: 0;
+    width: min(540px, calc(100vw - 24px));
+    max-height: calc(100dvh - 88px);
+    overflow-y: auto;
     background: var(--ga-nav-surface);
     border: 1px solid var(--ga-nav-border);
     border-radius: 14px;
@@ -232,7 +234,8 @@
 }
 
 .nav-more-menu.open {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .nav-more-item {
@@ -245,7 +248,7 @@
     font-weight: 600;
     color: var(--ga-nav-text);
     text-decoration: none;
-    white-space: nowrap;
+    white-space: normal;
     transition: background-color 0.12s ease, color 0.12s ease;
 }
 
@@ -255,6 +258,7 @@
 }
 
 .nav-more-group-title {
+    grid-column: 1 / -1;
     font-size: 10.5px;
     font-weight: 800;
     text-transform: uppercase;
@@ -264,6 +268,7 @@
 }
 
 .nav-more-divider {
+    grid-column: 1 / -1;
     height: 1px;
     background: var(--ga-nav-border);
     margin: 4px 6px;

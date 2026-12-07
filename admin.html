@@ -94,7 +94,7 @@
             </button>
         </div>
         <div class="admin-nav-group" data-admin-only="1">
-            <div class="admin-nav-group-title">Система и данные</div>
+            <div class="admin-nav-group-title">Диагностика</div>
             <button type="button" class="admin-tab-btn" data-tab="tab-monitoring" data-admin-only="1" onclick="switchAdminTab('tab-monitoring')">
                 <span class="tab-icon">🩺</span>
                 <span class="tab-text">Мониторинг</span>
@@ -103,13 +103,16 @@
                 <span class="tab-icon">🔍</span>
                 <span class="tab-text">Качество геоданных</span>
             </button>
+        </div>
+        <div class="admin-nav-group" data-admin-only="1">
+            <div class="admin-nav-group-title">Обслуживание</div>
             <button type="button" class="admin-tab-btn" data-tab="tab-backups" data-admin-only="1" onclick="switchAdminTab('tab-backups')">
                 <span class="tab-icon">💾</span>
                 <span class="tab-text">Резервные копии</span>
             </button>
         </div>
         <div class="admin-nav-group">
-            <div class="admin-nav-group-title">Управление</div>
+            <div class="admin-nav-group-title">Образование</div>
             <a href="/education" class="admin-tab-btn" style="text-decoration:none;"><span class="tab-icon">🎓</span><span class="tab-text">Учебные группы и задания</span></a>
             <button type="button" class="admin-tab-btn" data-tab="tab-testing" onclick="switchAdminTab('tab-testing')">
                 <span class="tab-icon">🚀</span>
@@ -123,6 +126,9 @@
                 <span class="tab-icon">📊</span>
                 <span class="tab-text">Аналитика ведомости</span>
             </button>
+        </div>
+        <div class="admin-nav-group">
+            <div class="admin-nav-group-title">Карты и геоданные</div>
             <button type="button" class="admin-tab-btn" data-tab="tab-maps" onclick="switchAdminTab('tab-maps')">
                 <span class="tab-icon">🗺️</span>
                 <span class="tab-text">Управление картами</span>
@@ -133,7 +139,7 @@
             </button>
         </div>
         <div class="admin-nav-group" data-admin-only="1">
-            <div class="admin-nav-group-title">Безопасность</div>
+            <div class="admin-nav-group-title">Персональные данные и модерация</div>
             <button type="button" class="admin-tab-btn" data-tab="tab-audit-log" data-admin-only="1" onclick="switchAdminTab('tab-audit-log')">
                 <span class="tab-icon">📜</span>
                 <span class="tab-text">Журнал событий</span>
@@ -536,7 +542,7 @@
         <section class="section-card" id="map-upload-section">
             <div class="section-header">
                 <div class="section-title">
-                    <span>📤</span> <span>Загрузка новых карт и полигонов (Shapefile ZIP)</span>
+                    <span>📤</span> <span>Пробная генерация карты (Shapefile ZIP)</span>
                 </div>
                 <span style="font-size: 11px; color: #10B981; font-weight: 700; background: #ECFDF5; border: 1px solid #A7F3D0; padding: 2px 8px; border-radius: 6px;">
                     🗺️ Автогенерация в public/maps/
@@ -549,7 +555,7 @@
                         <div class="upload-col-info">
                             <div class="upload-info-note">
                                 <span>💡</span>
-                                <span>Загрузите ZIP-архив с векторными слоями региона (.shp, .dbf, .shx, .prj). Система автоматически построит топологию и сгенерирует карту в <code>public/maps/</code>.</span>
+                                <span>Загрузите ZIP-архив с векторными слоями региона (.shp, .dbf, .shx, .prj). Будет создана карта в <code>public/maps/</code>. Это пробный импорт: каталог регионов хранится в памяти процесса, а файлы карты внутри контейнера не сохраняются при замене образа. Для публикации региона нужна отдельная проверка данных и лицензии.</span>
                             </div>
 
                             <!-- Врезка с правилами именования файлов слоев -->

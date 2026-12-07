@@ -8,6 +8,12 @@ body { margin: 0; background: var(--ga-bg); color: var(--ga-text); font-family: 
 .edu-status { padding: 12px 16px; background: var(--ga-primary-soft); border-radius: var(--ga-radius-md); margin-bottom: 20px; }
 .edu-status:empty { display: none; }
 .edu-status.error { color: var(--ga-danger); background: var(--ga-surface); border: 1px solid var(--ga-danger); }
+.edu-signin { max-width: 540px; }
+.edu-shortcuts { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 20px; }
+.edu-shortcuts[hidden] { display: none; }
+.edu-shortcuts a { text-decoration: none; }
+#edu-teacher-submissions, #edu-assignment-form, #edu-teacher-groups,
+#edu-student-assignments, #edu-projects, #edu-student-submissions { scroll-margin-top: 90px; }
 .edu-overview { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 20px; }
 .edu-metric { background: var(--ga-surface); border: 1px solid var(--ga-border-soft); border-radius: var(--ga-radius-md); padding: 14px; }
 .edu-metric strong { display: block; font-size: 24px; margin-top: 5px; }

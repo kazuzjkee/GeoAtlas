@@ -27,6 +27,19 @@
     function actions(node, ...children) { const row = document.createElement('div'); row.className = 'edu-actions'; row.append(...children); node.append(row); }
     function date(value) { return value ? new Date(value * 1000).toLocaleString('ru-RU') : 'без срока'; }
     function teacher() { return ['teacher', 'dean', 'admin'].includes(state.user?.role); }
+    function renderShortcuts() {
+        const box = $('edu-shortcuts');
+        const links = teacher()
+            ? [['#edu-teacher-submissions', 'Работы на проверку'], ['#edu-assignment-form', 'Создать задание'], ['#edu-teacher-groups', 'Учебные группы']]
+            : [['#edu-student-assignments', 'Активные задания'], ['#edu-projects', 'Мои исследования'], ['#edu-student-submissions', 'Работы и оценки']];
+        box.replaceChildren();
+        links.forEach(([href, label]) => {
+            const anchor = text('a', label, 'ga-btn');
+            anchor.href = href;
+            box.append(anchor);
+        });
+        box.hidden = false;
+    }
     function formValue(form, name) { return form.elements.namedItem(name)?.value?.trim() || ''; }
 
     function renderOverview(metrics) {
@@ -417,10 +430,14 @@
 
     bind();
     run(async () => {
-        const auth = await api('/api/auth/me');
-        if (!auth.user) { status('Войдите в аккаунт, чтобы открыть учебную деятельность.'); return; }
+        const authResponse = await fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store' });
+        if (authResponse.status === 401) { status(''); $('edu-signin').hidden = false; return; }
+        if (!authResponse.ok) throw new Error(`Не удалось проверить вход: HTTP ${authResponse.status}`);
+        const auth = await authResponse.json();
+        if (!auth.user) { status(''); $('edu-signin').hidden = false; return; }
         state.user = auth.user;
         $(teacher() ? 'edu-teacher' : 'edu-student').hidden = false;
+        renderShortcuts();
         await refresh();
     });
 })();

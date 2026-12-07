@@ -54,7 +54,8 @@
     ];
 
     const state = {
-        region: 'rostov',
+        region: ['rostov', 'krasnodar'].includes(new URLSearchParams(location.search).get('region'))
+            ? new URLSearchParams(location.search).get('region') : 'rostov',
         mode: '2d',
         map: null,
         ready: false,
