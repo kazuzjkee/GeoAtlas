@@ -1,53 +1,181 @@
-(function(){
+(function () {
   'use strict';
-  const $=id=>document.getElementById(id);
-  const slug=location.pathname.split('/').pop();
-  const status=message=>{ $('um-status').textContent=message; };
-  if(!/^map-[0-9a-f]{32}$/.test(slug)){status('Карта не найдена');return;}
-  const map=L.map('um-map',{zoomControl:true});
-  const osm=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{
-    attribution:'&copy; OpenStreetMap contributors',maxZoom:19}).addTo(map);
-  const carto=L.tileLayer('/tiles/carto/voyager/{z}/{x}/{y}.png',{
-    attribution:'&copy; OpenStreetMap contributors · &copy; CARTO',maxZoom:19});
-  const esri=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}',{
-    attribution:'Tiles &copy; Esri',maxZoom:19});
-  L.control.layers({'OpenStreetMap':osm,'CARTO Voyager':carto,'Esri World Street Map':esri},null,{position:'topright'}).addTo(map);
-  L.control.scale({position:'bottomright'}).addTo(map);
-  map.setView([47,40],6);
-  let shapes, target=null, order=[];
-  const label=(feature)=>String(feature.properties?.name||'Объект');
-  function startPracticum(){
-    if(!order.length)return;
-    target=order[Math.floor(Math.random()*order.length)];
-    $('um-target').textContent=`Найдите на карте: ${label(target.feature)}`;
+  const $ = id => document.getElementById(id);
+  const slug = location.pathname.split('/').pop();
+  const status = message => { $('um-status').textContent = message; };
+  if (!/^map-[0-9a-f]{32}$/.test(slug)) { status('Карта не найдена'); return; }
+
+  const ws = window.GeoAtlasWorkspace;
+  const stateId = `user_map:${slug}`;
+  const saved = ws ? ws.state.load(stateId, { layers: { polygons: true, labels: false, opacity: 0.35 } }, {}) : { layers: { polygons: true, labels: false, opacity: 0.35 } };
+
+  const map = L.map('um-map', { zoomControl: true });
+  const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap contributors', maxZoom: 19
+  }).addTo(map);
+  const carto = L.tileLayer('/tiles/carto/voyager/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap contributors · &copy; CARTO', maxZoom: 19
+  });
+  const esri = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', {
+    attribution: 'Tiles &copy; Esri', maxZoom: 19
+  });
+  L.control.layers({ 'OpenStreetMap': osm, 'CARTO Voyager': carto, 'Esri World Street Map': esri }, null, { position: 'topright' }).addTo(map);
+  L.control.scale({ position: 'bottomright' }).addTo(map);
+  map.setView([47, 40], 6);
+
+  const adapter = ws ? ws.adaptMap(map) : null;
+  let shapes = null, target = null, order = [], initialBounds = null, selectedLayer = null, searchItems = [], mapMeta = null;
+
+  const label = feature => String(feature.properties?.name || 'Объект');
+
+  function applyPolygonStyles() {
+    if (!shapes) return;
+    const opacity = Math.max(0.05, Math.min(1, Number($('um-layer-opacity')?.value || 35) / 100));
+    const showPoly = !!$('um-layer-polygons')?.checked;
+    const showLabels = !!$('um-layer-labels')?.checked;
+    shapes.eachLayer((layer) => {
+      const isSel = layer === selectedLayer;
+      layer.setStyle({
+        color: isSel ? '#DC2626' : '#2563EB',
+        weight: showPoly ? (isSel ? 3 : 1.5) : 0,
+        opacity: showPoly ? 1 : 0,
+        fillColor: isSel ? '#F59E0B' : '#60A5FA',
+        fillOpacity: showPoly ? (isSel ? Math.min(0.65, opacity + 0.2) : opacity) : 0,
+      });
+      if (showLabels) layer.openTooltip();
+      else layer.closeTooltip();
+    });
+  }
+
+  function saveViewState() {
+    if (!ws) return;
+    const c = map.getCenter();
+    ws.state.save(stateId, {
+      center: [Number(c.lat.toFixed(5)), Number(c.lng.toFixed(5))],
+      zoom: map.getZoom(),
+      layers: {
+        polygons: !!$('um-layer-polygons')?.checked,
+        labels: !!$('um-layer-labels')?.checked,
+        opacity: Number($('um-layer-opacity')?.value || 35) / 100,
+      },
+    });
+  }
+
+  function selectFeature(layer, focusZoom = false) {
+    selectedLayer = layer;
+    applyPolygonStyles();
+    if (focusZoom && layer.getBounds) {
+      map.fitBounds(layer.getBounds(), { padding: [28, 28], maxZoom: 12 });
+    }
+    const p = layer.feature.properties || {};
+    status(`${label(layer.feature)} · ID: ${p.id ?? '—'}`);
+    if (ws && mapMeta) {
+      ws.showObjectCard($('um-object-card'), {
+        name: label(layer.feature),
+        type_label: 'Объект импортированной карты',
+        region: slug,
+        region_title: mapMeta.title,
+        metrics: { object_id: p.id, license: mapMeta.license },
+        source: mapMeta.source,
+        capabilities: mapMeta.capabilities || {},
+      }, {
+        capabilities: mapMeta.capabilities || {},
+        onClose: () => { selectedLayer = null; applyPolygonStyles(); },
+      });
+    }
+  }
+
+  function startPracticum() {
+    if (!order.length) return;
+    target = order[Math.floor(Math.random() * order.length)];
+    $('um-target').textContent = `Найдите на карте: ${label(target.feature)}`;
     status('Выберите соответствующий полигон на карте.');
   }
-  $('um-practicum').addEventListener('click',startPracticum);
-  $('um-fullscreen').addEventListener('click',()=>{
-    if(document.fullscreenElement)document.exitFullscreen();
-    else $('um-map-wrap').requestFullscreen();
+
+  $('um-practicum').addEventListener('click', startPracticum);
+
+  if (ws) {
+    ws.bindFullscreen($('um-fullscreen'), $('um-map-wrap'), {
+      mapAdapter: adapter,
+      labelIdle: '⛶ На весь экран',
+      labelActive: '✕ Выйти',
+    });
+    ws.mountSearch($('um-ws-search'), {
+      localItems: () => searchItems,
+      placeholder: 'Поиск объекта карты…',
+      onSelect: (it) => { if (it._layer) selectFeature(it._layer, true); },
+    });
+  }
+
+  $('um-layer-polygons').checked = saved.layers?.polygons !== false;
+  $('um-layer-labels').checked = !!saved.layers?.labels;
+  $('um-layer-opacity').value = String(Math.round((saved.layers?.opacity ?? 0.35) * 100));
+
+  ['um-layer-polygons', 'um-layer-labels', 'um-layer-opacity'].forEach((id) => {
+    $(id)?.addEventListener('input', () => { applyPolygonStyles(); saveViewState(); });
+    $(id)?.addEventListener('change', () => { applyPolygonStyles(); saveViewState(); });
   });
-  document.addEventListener('fullscreenchange',()=>setTimeout(()=>map.invalidateSize(),100));
+
+  $('um-reset-extent')?.addEventListener('click', () => {
+    if (initialBounds && adapter) adapter.resetExtent(initialBounds);
+  });
+  $('um-reset-state')?.addEventListener('click', () => {
+    ws?.state.reset(stateId);
+    $('um-layer-polygons').checked = true;
+    $('um-layer-labels').checked = false;
+    $('um-layer-opacity').value = '35';
+    selectedLayer = null;
+    if (ws) ws.showObjectCard($('um-object-card'), null);
+    applyPolygonStyles();
+    if (initialBounds && adapter) adapter.resetExtent(initialBounds);
+  });
+
+  map.on('moveend zoomend', saveViewState);
+
   Promise.all([
-    fetch(`/api/user-maps/${slug}`,{credentials:'same-origin',cache:'no-store'}).then(r=>{if(!r.ok)throw Error(`HTTP ${r.status}`);return r.json();}),
-    fetch(`/api/user-maps/${slug}/geometry`,{credentials:'same-origin'}).then(r=>{if(!r.ok)throw Error(`HTTP ${r.status}`);return r.json();})
-  ]).then(([meta,data])=>{
-    document.title=`${meta.title} — GeoAtlas`;
-    $('um-title').textContent=meta.title;$('um-description').textContent=meta.description||'';
-    $('um-count').textContent=String(meta.object_count);$('um-source').textContent=meta.source;
-    $('um-license').textContent=meta.license;$('um-version').textContent=String(meta.current_version);
-    shapes=L.geoJSON(data,{style:{color:'#2563eb',weight:1.5,fillColor:'#60a5fa',fillOpacity:.28},
-      onEachFeature:(feature,layer)=>{
-        const safe=document.createElement('span');safe.textContent=label(feature);layer.bindTooltip(safe);
+    fetch(`/api/user-maps/${slug}`, { credentials: 'same-origin', cache: 'no-store' }).then(r => { if (!r.ok) throw Error(`HTTP ${r.status}`); return r.json(); }),
+    fetch(`/api/user-maps/${slug}/geometry`, { credentials: 'same-origin' }).then(r => { if (!r.ok) throw Error(`HTTP ${r.status}`); return r.json(); })
+  ]).then(([meta, data]) => {
+    mapMeta = meta;
+    document.title = `${meta.title} — GeoAtlas`;
+    $('um-title').textContent = meta.title; $('um-description').textContent = meta.description || '';
+    $('um-count').textContent = String(meta.object_count); $('um-source').textContent = meta.source;
+    $('um-license').textContent = meta.license; $('um-version').textContent = String(meta.current_version);
+    shapes = L.geoJSON(data, {
+      onEachFeature: (feature, layer) => {
+        const safe = document.createElement('span');
+        safe.textContent = label(feature);
+        layer.bindTooltip(safe);
         order.push(layer);
-        layer.on('click',()=>{
-          if(!target){status(`${label(feature)} · ID: ${feature.properties.id}`);return;}
-          if(feature.properties.id===target.feature.properties.id){status('Верно! Можно выбрать следующий объект.');target=null;$('um-target').textContent='';}
-          else status('Попробуйте ещё раз.');
+        searchItems.push({
+          id: feature.properties?.id || '',
+          name: label(feature),
+          type_label: 'Объект карты',
+          _layer: layer,
         });
-      }}).addTo(map);
-    if(shapes.getBounds().isValid())map.fitBounds(shapes.getBounds(),{padding:[20,20]});
-    $('um-practicum').hidden=!meta.capabilities.practicum;
+        layer.on('click', () => {
+          if (!target) { selectFeature(layer, false); return; }
+          if (feature.properties.id === target.feature.properties.id) {
+            status('Верно! Можно выбрать следующий объект.');
+            target = null;
+            $('um-target').textContent = '';
+            selectFeature(layer, false);
+          } else {
+            status('Попробуйте ещё раз.');
+          }
+        });
+      }
+    }).addTo(map);
+    if (shapes.getBounds().isValid()) {
+      initialBounds = shapes.getBounds();
+      if (Array.isArray(saved.center) && saved.center.length === 2 && typeof saved.zoom === 'number') {
+        map.setView(saved.center, saved.zoom);
+      } else {
+        map.fitBounds(initialBounds, { padding: [20, 20] });
+      }
+    }
+    applyPolygonStyles();
+    $('um-practicum').hidden = !meta.capabilities.practicum;
     status(`Загружено объектов: ${order.length}.`);
-  }).catch(error=>{status(`Не удалось открыть карту: ${error.message}`);});
+  }).catch(error => { status(`Не удалось открыть карту: ${error.message}`); });
 })();

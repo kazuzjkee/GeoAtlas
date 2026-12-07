@@ -4,12 +4,25 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Спутниковый анализ — GeoAtlas</title>
   <link rel="icon" href="/public/images/logo-sfedu-on-dark.png">
-  <link rel="stylesheet" href="/public/design-system.css"><link rel="stylesheet" href="/public/nav.css"><link rel="stylesheet" href="/public/remote-sensing.css">
+  <link rel="stylesheet" href="/public/design-system.css"><link rel="stylesheet" href="/public/nav.css"><link rel="stylesheet" href="/public/map-workspace.css"><link rel="stylesheet" href="/public/remote-sensing.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
   <script src="/public/theme.js"></script><script src="/public/nav.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="/public/map-workspace.js" defer></script>
   <script src="/public/remote-sensing.js" defer></script>
+  <style>
+    .rs-ws-stage.ga-ws-fullscreen-active { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 9999; background: var(--surface, #fff); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .rs-ws-stage.ga-ws-fullscreen-active .rs-map-wrap { flex: 1 1 auto; height: auto !important; min-height: 340px; }
+    @media (max-width: 900px) {
+      .rs-shell { padding: 10px 12px 24px !important; }
+      .rs-eyebrow, .rs-intro { display: none; }
+      .rs-shell h1 { font-size: 20px !important; margin: 0 0 6px !important; }
+      .rs-controls { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
+      .rs-controls::-webkit-scrollbar { display: none; }
+      .rs-controls > * { flex: 0 0 auto; white-space: nowrap; }
+    }
+  </style>
 </head>
 <body data-nav-active="remote-sensing">
   <header class="top-navbar" data-geoatlas-nav></header>
@@ -32,11 +45,22 @@
       <button id="rs-fullscreen" type="button">Полный экран</button>
     </section>
     <section class="rs-workspace">
-      <div class="rs-map-wrap" id="rs-map-wrap"><img id="rs-print-image" alt="Спутниковая карта для печати"><div id="rs-map-a" class="rs-map" aria-label="Спутниковая карта A"></div><div id="rs-map-b" class="rs-map" aria-label="Спутниковая карта B" hidden></div>
-        <div class="rs-map-badge" id="rs-badge-a">A</div><div class="rs-map-badge rs-badge-b" id="rs-badge-b" hidden>B</div>
-        <div class="rs-legend" id="rs-legend"></div>
-        <label class="rs-swipe" id="rs-swipe-wrap" hidden>Сравнение <input id="rs-swipe" type="range" min="10" max="90" value="50" aria-label="Положение разделителя карт"></label>
-        <div class="rs-mobile-switch" id="rs-mobile-switch" hidden><button id="rs-show-a">Карта A</button><button id="rs-show-b">Карта B</button></div>
+      <div id="rs-ws-stage" class="rs-ws-stage" style="min-width:0;">
+        <div id="rs-ws-bar" class="ga-ws-bar" style="margin-bottom:8px;">
+          <div id="rs-ws-search" class="ga-ws-search-slot" style="flex:1 1 200px;min-width:150px;"></div>
+          <div class="ga-ws-actions">
+            <button id="rs-ws-reset-extent" type="button" class="ga-ws-btn" title="Сбросить охват пилота">🎯 Сброс вида</button>
+            <button id="rs-ws-reset-state" type="button" class="ga-ws-btn" title="Сбросить состояние">↺</button>
+            <div id="rs-ws-export"></div>
+          </div>
+        </div>
+        <div class="rs-map-wrap" id="rs-map-wrap"><img id="rs-print-image" alt="Спутниковая карта для печати"><div id="rs-map-a" class="rs-map" aria-label="Спутниковая карта A"></div><div id="rs-map-b" class="rs-map" aria-label="Спутниковая карта B" hidden></div>
+          <div class="rs-map-badge" id="rs-badge-a">A</div><div class="rs-map-badge rs-badge-b" id="rs-badge-b" hidden>B</div>
+          <div class="rs-legend" id="rs-legend"></div>
+          <label class="rs-swipe" id="rs-swipe-wrap" hidden>Сравнение <input id="rs-swipe" type="range" min="10" max="90" value="50" aria-label="Положение разделителя карт"></label>
+          <div class="rs-mobile-switch" id="rs-mobile-switch" hidden><button id="rs-show-a">Карта A</button><button id="rs-show-b">Карта B</button></div>
+        </div>
+        <div id="rs-object-card"></div>
       </div>
       <aside class="rs-panel">
         <h2>Наблюдение</h2><div id="rs-meta"></div>

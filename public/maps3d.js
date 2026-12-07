@@ -592,6 +592,9 @@
         if (el.cardAnalytics) {
             el.cardAnalytics.href = `/analytics?region=${encodeURIComponent(state.region)}&oktmo=${encodeURIComponent(props.oktmo)}`;
         }
+        if ($('m3d-card-lab')) {
+            $('m3d-card-lab').href = `/laboratory?region=${encodeURIComponent(state.region)}&oktmo=${encodeURIComponent(props.oktmo)}`;
+        }
     }
 
     function clearSelection() {
@@ -785,6 +788,8 @@
             if (el.point) el.point.hidden = true;
         }
         state.region = rk;
+        refreshHydroBasinsAvailability(rk);
+        persistM3dState();
         state.ready = false;
         window._maps3dReady = false;
         if (el.region) el.region.value = rk;
@@ -852,6 +857,7 @@
             el.indicator.addEventListener('change', () => {
                 state.indicator = el.indicator.value;
                 state.year = null;
+                persistM3dState();
                 applySelection({ resetYear: true });
             });
         }
@@ -1012,7 +1018,15 @@
             setText(el.bearingValue, '0°');
             fitRegion({ pitch: 48, bearing: 0 });
         });
-        on('m3d-fullscreen', toggleFullscreen);
+        if (window.GeoAtlasWorkspace) {
+            window.GeoAtlasWorkspace.bindFullscreen(el.fullscreen, el.shell, {
+                getMap: () => state.map,
+                labelIdle: 'Полный экран',
+                labelActive: 'Выйти из полного экрана',
+            });
+        } else {
+            on('m3d-fullscreen', toggleFullscreen);
+        }
         on('m3d-mode', toggleMode);
         on('m3d-retry', () => loadRegion(state.region));
         on('m3d-card-close', clearSelection);
@@ -1030,6 +1044,82 @@
         });
 
         window.addEventListener('resize', () => state.map && state.map.resize());
+        setupM3dWorkspace();
+    }
+
+    let _hydroCatalogCache = null;
+    async function refreshHydroBasinsAvailability(region) {
+        const cb = $('m3d-layer-hydro-basins');
+        const label = cb ? cb.closest('label') : null;
+        if (!cb || !label) return;
+        try {
+            if (!_hydroCatalogCache) {
+                const res = await fetch('/api/hydrology/catalog', { credentials: 'same-origin' });
+                if (res.ok) _hydroCatalogCache = await res.json();
+            }
+            const info = _hydroCatalogCache && _hydroCatalogCache.regions ? _hydroCatalogCache.regions[region] : null;
+            const available = !!(info && info.layers && info.layers.basins && info.layers.basins.available);
+            label.hidden = !available;
+            label.style.display = available ? '' : 'none';
+            if (!available && cb.checked) {
+                cb.checked = false;
+                toggleHydroBasinsLayer();
+            }
+        } catch (err) {
+            label.hidden = true;
+            label.style.display = 'none';
+        }
+    }
+
+    let _m3dInitialized = false;
+    function persistM3dState() {
+        if (!_m3dInitialized || !window.GeoAtlasWorkspace) return;
+        window.GeoAtlasWorkspace.state.save('maps3d', {
+            region: state.region,
+            view: state.view,
+            terrainStyle: state.terrainStyle,
+            mode: state.mode,
+            indicator: state.indicator,
+        });
+    }
+
+    function setupM3dWorkspace() {
+        const ws = window.GeoAtlasWorkspace;
+        if (!ws) return;
+        ws.mountSearch($('m3d-ws-search'), {
+            getRegion: () => state.region || 'rostov',
+            placeholder: 'Поиск муниципалитета / центра…',
+            onSelect: async (item) => {
+                if (item.region && item.region !== state.region && REGION_TITLES[item.region]) {
+                    state.pendingOktmo = item.oktmo || null;
+                    await loadRegion(item.region);
+                }
+                if (item.oktmo && state.featureCollection && state.featureCollection.features.some(f => String(f.properties.oktmo) === String(item.oktmo))) {
+                    focusTerritoryByOktmo(item.oktmo);
+                } else if (state.map) {
+                    ws.adaptMap(state.map).focus(item);
+                }
+            },
+        });
+        ws.mountExportMenu($('m3d-ws-export'), [
+            { id: 'png', label: 'PNG-экспорт (3D)', onClick: () => exportMap('png') },
+            { id: 'pdf', label: 'PDF (A4)', onClick: () => exportMap('pdf') },
+        ], { label: 'Экспорт' });
+        on('m3d-ws-reset-state', () => {
+            ws.state.reset('maps3d');
+            clearSelection();
+            state.indicator = 'population_avg';
+            state.year = null;
+            state.terrainStyle = 'map';
+            if (state.mode === '2d') toggleMode();
+            if ($('m3d-terrain-style')) $('m3d-terrain-style').value = 'map';
+            switchView('statistics');
+            loadRegion('rostov');
+            if (el.pitch) el.pitch.value = '48';
+            if (el.bearing) el.bearing.value = '0';
+            setText(el.pitchValue, '48°');
+            setText(el.bearingValue, '0°');
+        });
     }
 
     function on(id, handler) {
@@ -1557,6 +1647,7 @@
             updateViewUI();
         }
         updateUrl();
+        persistM3dState();
     }
 
     async function renderTerrainCard(oktmo, fallbackName) {
@@ -1583,6 +1674,9 @@
             }
             if (el.cardAnalytics) {
                 el.cardAnalytics.href = `/analytics?region=${encodeURIComponent(state.region)}&oktmo=${encodeURIComponent(oktmo)}`;
+            }
+            if ($('m3d-card-lab')) {
+                $('m3d-card-lab').href = `/laboratory?region=${encodeURIComponent(state.region)}&oktmo=${encodeURIComponent(oktmo)}`;
             }
         } catch (err) { /* ignore optional card error */ }
     }
@@ -2338,25 +2432,43 @@
 
         const params = new URLSearchParams(window.location.search);
         const requestedRegion = (params.get('region') || '').trim().toLowerCase();
-        if (REGION_TITLES[requestedRegion]) state.region = requestedRegion;
-        if (params.get('view') === 'terrain') state.view = 'terrain';
-        if (params.get('view') === 'topo') {
-            state.view = 'terrain';
-            state.terrainStyle = 'topo';
-            if ($('m3d-terrain-style')) $('m3d-terrain-style').value = 'topo';
+        const urlOverrides = {};
+        if (REGION_TITLES[requestedRegion]) urlOverrides.region = requestedRegion;
+        if (params.get('view') === 'terrain') urlOverrides.view = 'terrain';
+        else if (params.get('view') === 'topo' || window.location.pathname === '/topo') {
+            urlOverrides.view = 'terrain';
+            urlOverrides.terrainStyle = 'topo';
+        } else if (params.get('view') === 'statistics') {
+            urlOverrides.view = 'statistics';
         }
         const requestedLayer = (params.get('layer') || '').trim();
         if (['map', 'topo', 'hypsometric', 'worldcover', 'sentinel', ...DERIVED_TERRAIN_LAYERS].includes(requestedLayer)) {
-            state.terrainStyle = requestedLayer;
-            if ($('m3d-terrain-style')) $('m3d-terrain-style').value = requestedLayer;
+            urlOverrides.terrainStyle = requestedLayer;
+        }
+        const requestedIndicator = (params.get('indicator') || '').trim();
+        if (requestedIndicator) urlOverrides.indicator = requestedIndicator;
+
+        const ws = window.GeoAtlasWorkspace;
+        const restored = ws ? ws.state.load('maps3d', {
+            region: 'rostov',
+            view: 'statistics',
+            terrainStyle: 'map',
+            indicator: 'population_avg',
+        }, urlOverrides) : { region: 'rostov', view: 'statistics', terrainStyle: 'map', indicator: 'population_avg', ...urlOverrides };
+
+        if (REGION_TITLES[restored.region]) state.region = restored.region;
+        if (restored.view === 'terrain') state.view = 'terrain';
+        if (restored.terrainStyle) {
+            state.terrainStyle = restored.terrainStyle;
+            if ($('m3d-terrain-style')) $('m3d-terrain-style').value = restored.terrainStyle;
         }
         const requestedOktmo = (params.get('oktmo') || '').replace(/\D/g, '').slice(0, 8);
         if (requestedOktmo.length === 8) state.pendingOktmo = requestedOktmo;
-        const requestedIndicator = (params.get('indicator') || '').trim();
-        if (requestedIndicator) state.indicator = requestedIndicator;
+        if (restored.indicator) state.indicator = restored.indicator;
         const requestedYear = Number(params.get('year'));
         if (Number.isFinite(requestedYear) && requestedYear > 1900) state.year = requestedYear;
         if (el.region) el.region.value = state.region;
+        _m3dInitialized = true;
 
         exposeDebug();
         bindControls();

@@ -585,23 +585,86 @@
     $('st-save').onclick = () => saveProject(); $('st-duplicate').onclick = () => saveProject(true);
     $('st-projects').onclick = listProjects; $('st-project-close').onclick = () => $('st-project-dialog').close();
     $('st-delete').onclick = removeProject;
-    $('st-fullscreen').onclick = async () => { if (document.fullscreenElement) await document.exitFullscreen();
-      else await $('st-map-frame').requestFullscreen(); state.map?.resize(); };
-    document.addEventListener('fullscreenchange', () => setTimeout(() => state.map?.resize(), 120));
     $('st-preview').onclick = () => printPreview(false); $('st-pdf').onclick = () => printPreview(true);
     $('st-print-close').onclick = () => $('st-print-dialog').close(); $('st-print-button').onclick = () => { paperStyle(); window.print(); };
     $('st-png').onclick = pngExport; $('st-csv').onclick = () => dataExport('csv');
     $('st-geojson').onclick = () => dataExport('geojson');
-    $('st-json').onclick = () => download(new Blob([JSON.stringify({ type: 'GeoAtlasMapStudio', version: 1,
+    const stJsonExport = () => download(new Blob([JSON.stringify({ type: 'GeoAtlasMapStudio', version: 1,
       project: projectState() }, null, 2)], { type: 'application/json' }), `geoatlas-studio-${state.region}.json`);
+    $('st-json').onclick = stJsonExport;
+    const ws = window.GeoAtlasWorkspace;
+    if (ws) {
+      ws.bindFullscreen($('st-fullscreen'), $('st-map-frame'), {
+        getMap: () => state.map,
+        labelIdle: 'Полный экран',
+        labelActive: 'Выйти из полного экрана',
+      });
+      ws.mountSearch($('st-ws-search'), {
+        getRegion: () => state.region || 'rostov',
+        placeholder: 'Поиск муниципалитета / центра…',
+        onSelect: async (item) => {
+          if (item.region && regions.has(item.region) && item.region !== state.region) {
+            $('st-region').value = item.region;
+            state.region = item.region;
+            await load(true);
+          }
+          if (state.map) ws.adaptMap(state.map).focus(item);
+          ws.showObjectCard($('st-object-card'), item, {
+            capabilities: { passport: Boolean(item.oktmo), laboratory: true, analytics: Boolean(item.oktmo), terrain3d: Boolean(item.oktmo) },
+            onClose: () => ws.showObjectCard($('st-object-card'), null),
+          });
+        },
+      });
+      ws.mountExportMenu($('st-ws-export'), [
+        { id: 'png', label: 'PNG', onClick: pngExport },
+        { id: 'pdf', label: 'PDF через печать', onClick: () => printPreview(true) },
+        { id: 'csv', label: 'CSV', onClick: () => dataExport('csv') },
+        { id: 'geojson', label: 'GeoJSON', onClick: () => dataExport('geojson') },
+        { id: 'json', label: 'JSON проекта', onClick: stJsonExport },
+      ], { label: 'Экспорт' });
+      if ($('st-ws-reset-extent')) $('st-ws-reset-extent').onclick = () => {
+        const b = state.geometry?.bounds;
+        if (b?.length === 2 && state.map) state.map.fitBounds([[b[0][1], b[0][0]], [b[1][1], b[1][0]]], { padding: 28, duration: 300 });
+      };
+      if ($('st-ws-reset-state')) $('st-ws-reset-state').onclick = () => {
+        ws.state.reset('studio');
+        ws.showObjectCard($('st-object-card'), null);
+        state.region = 'rostov';
+        state.source = 'history';
+        state.indicator = 'population_avg';
+        $('st-region').value = 'rostov';
+        $('st-source').value = 'history';
+        load(true);
+      };
+    } else {
+      $('st-fullscreen').onclick = async () => { if (document.fullscreenElement) await document.exitFullscreen();
+        else await $('st-map-frame').requestFullscreen(); state.map?.resize(); };
+      document.addEventListener('fullscreenchange', () => setTimeout(() => state.map?.resize(), 120));
+    }
     $('st-json-file').onchange = importProjectJson;
     const observer = new MutationObserver(() => { if (!state.mapReady) return; $('st-basemap').value = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'; paint(); });
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     window.addEventListener('pagehide', () => { state.abort?.abort(); clearMarkers(); state.chart?.destroy(); state.selectionChart?.destroy(); state.map?.remove(); observer.disconnect(); });
   }
-  async function start() { controls(); initMap(); await educationContext();
-    const projectId = params.get('project'); if (projectId && /^\d+$/.test(projectId)) await openProject(projectId);
+  async function start() {
+    const ws = window.GeoAtlasWorkspace;
+    const overrides = {};
+    if (regions.has(params.get('region'))) overrides.region = params.get('region');
+    if (params.get('indicator')) overrides.indicator = params.get('indicator');
+    const projectId = params.get('project');
+    if (ws && !(projectId && /^\d+$/.test(projectId))) {
+      const restored = ws.state.load('studio', { region: 'rostov' }, overrides);
+      if (regions.has(restored.region)) {
+        state.region = restored.region;
+        $('st-region').value = restored.region;
+      }
+      if (restored.indicator) state.indicator = restored.indicator;
+    }
+    controls(); initMap(); await educationContext();
+    if (projectId && /^\d+$/.test(projectId)) await openProject(projectId);
     else { showSource(); await load(true); }
+    $('st-region')?.addEventListener('change', () => ws && ws.state.save('studio', { region: state.region }));
+    $('st-indicator')?.addEventListener('change', () => ws && ws.state.save('studio', { indicator: state.indicator }));
     window._studioReady = true;
   }
   start().catch(error => status(error.message, true));

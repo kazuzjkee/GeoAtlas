@@ -5,12 +5,26 @@
   <title>Гидрология — GeoAtlas</title>
   <link rel="icon" href="/public/images/logo-sfedu-on-dark.png">
   <link rel="stylesheet" href="/public/design-system.css"><link rel="stylesheet" href="/public/nav.css">
+  <link rel="stylesheet" href="/public/map-workspace.css">
   <link rel="stylesheet" href="/public/hydrology.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
   <script src="/public/theme.js"></script><script src="/public/nav.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="/public/map-workspace.js" defer></script>
   <script src="/public/hydrology.js" defer></script>
+  <style>
+    .hy-ws-stage.ga-ws-fullscreen-active { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 9999; background: var(--surface, #fff); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .hy-ws-stage.ga-ws-fullscreen-active .hy-map-wrap { flex: 1 1 auto; height: auto !important; min-height: 340px; }
+    @media (max-width: 900px) {
+      .hy-shell { padding: 10px 12px 24px !important; }
+      .hy-eyebrow, .hy-intro { display: none; }
+      .hy-shell h1 { font-size: 20px !important; margin: 0 0 6px !important; }
+      .hy-controls { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
+      .hy-controls::-webkit-scrollbar { display: none; }
+      .hy-controls > * { flex: 0 0 auto; white-space: nowrap; }
+    }
+  </style>
 </head>
 <body data-nav-active="hydrology">
   <header class="top-navbar" data-geoatlas-nav></header>
@@ -32,8 +46,19 @@
       <button id="hy-fullscreen" type="button">Полный экран</button>
     </section>
     <section class="hy-workspace">
-      <div id="hy-map-wrap" class="hy-map-wrap"><img id="hy-print-image" alt="Гидрологическая карта для печати"><div id="hy-map" aria-label="Карта бассейнов и рек"></div>
-        <div id="hy-legend" class="hy-legend"><strong>Условные обозначения</strong><div><i class="hy-swatch basin"></i> Водосбор HydroBASINS, уровень 6</div><div><i class="hy-swatch river"></i> Модельная сеть HydroRIVERS</div><div><i class="hy-swatch downstream"></i> Путь стока вниз по течению</div><div><i class="hy-swatch municipal"></i> Граница МО</div></div>
+      <div id="hy-ws-stage" class="hy-ws-stage" style="min-width:0;">
+        <div id="hy-ws-bar" class="ga-ws-bar" style="margin-bottom:8px;">
+          <div id="hy-ws-search" class="ga-ws-search-slot" style="flex:1 1 200px;min-width:150px;"></div>
+          <div class="ga-ws-actions">
+            <button id="hy-ws-reset-extent" type="button" class="ga-ws-btn" title="Сбросить охват карты">🎯 Сброс вида</button>
+            <button id="hy-ws-reset-state" type="button" class="ga-ws-btn" title="Сбросить сохранённое состояние">↺</button>
+            <div id="hy-ws-export"></div>
+          </div>
+        </div>
+        <div id="hy-map-wrap" class="hy-map-wrap"><img id="hy-print-image" alt="Гидрологическая карта для печати"><div id="hy-map" aria-label="Карта бассейнов и рек"></div>
+          <div id="hy-legend" class="hy-legend"><strong>Условные обозначения</strong><div><i class="hy-swatch basin"></i> Водосбор HydroBASINS, уровень 6</div><div><i class="hy-swatch river"></i> Модельная сеть HydroRIVERS</div><div><i class="hy-swatch downstream"></i> Путь стока вниз по течению</div><div><i class="hy-swatch municipal"></i> Граница МО</div></div>
+        </div>
+        <div id="hy-object-card"></div>
       </div>
       <aside class="hy-panel">
         <h2>Выбранный водосбор</h2><div id="hy-basin-card">Выберите бассейн на карте или в списке.</div>

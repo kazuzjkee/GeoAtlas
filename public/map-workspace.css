@@ -1,0 +1,310 @@
+/* GeoAtlas 3.1.2 — Shared Unified Map Workspace UI */
+:root {
+    --ws-surface: #FFFFFF;
+    --ws-sunken: #F8FAFC;
+    --ws-text: #0F172A;
+    --ws-muted: #475569;
+    --ws-border: #CBD5E1;
+    --ws-primary: #2563EB;
+    --ws-primary-soft: rgba(37, 99, 235, 0.12);
+    --ws-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
+}
+[data-theme="dark"] {
+    --ws-surface: #0F172A;
+    --ws-sunken: #162033;
+    --ws-text: #F8FAFC;
+    --ws-muted: #CBD5E1;
+    --ws-border: #24344D;
+    --ws-primary: #3B82F6;
+    --ws-primary-soft: rgba(59, 130, 246, 0.2);
+    --ws-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+}
+
+.ga-ws-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    background: var(--ws-surface);
+    border: 1px solid var(--ws-border);
+    border-radius: 12px;
+    box-shadow: 0 2px 10px rgba(15, 23, 42, 0.05);
+}
+.ga-ws-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 36px;
+    padding: 6px 10px;
+    border: 1px solid var(--ws-border);
+    border-radius: 8px;
+    background: var(--ws-sunken);
+    color: var(--ws-text);
+    font: 600 12.5px/1.2 inherit;
+    cursor: pointer;
+    white-space: nowrap;
+}
+.ga-ws-btn:hover { border-color: var(--ws-primary); }
+.ga-ws-btn[aria-pressed="true"] {
+    background: var(--ws-primary);
+    color: #fff;
+    border-color: var(--ws-primary);
+}
+.ga-ws-btn:focus-visible,
+.ga-ws-search-input:focus-visible,
+.ga-ws-card-close:focus-visible,
+.ga-ws-card-actions a:focus-visible,
+.ga-ws-export-item:focus-visible {
+    outline: 2px solid var(--ws-primary);
+    outline-offset: 2px;
+}
+
+/* Geographic Search Combobox */
+.ga-ws-search {
+    position: relative;
+    flex: 1 1 210px;
+    min-width: 170px;
+    max-width: 340px;
+}
+.ga-ws-search-wrap {
+    display: flex;
+    align-items: center;
+    border: 1px solid var(--ws-border);
+    border-radius: 8px;
+    background: var(--ws-sunken);
+    min-height: 36px;
+    padding: 0 6px 0 9px;
+}
+.ga-ws-search-input {
+    width: 100%;
+    min-width: 0;
+    border: none;
+    background: transparent;
+    color: var(--ws-text);
+    font: 13px/1.3 inherit;
+    padding: 6px 4px;
+    outline: none;
+}
+.ga-ws-search-clear {
+    border: none;
+    background: transparent;
+    color: var(--ws-muted);
+    cursor: pointer;
+    font-size: 14px;
+    padding: 4px 6px;
+    min-width: 28px;
+    min-height: 28px;
+}
+.ga-ws-search-list {
+    position: absolute;
+    top: calc(100% + 4px);
+    left: 0;
+    right: 0;
+    z-index: 1250;
+    margin: 0;
+    padding: 4px;
+    list-style: none;
+    max-height: 260px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: var(--ws-surface);
+    border: 1px solid var(--ws-border);
+    border-radius: 10px;
+    box-shadow: var(--ws-shadow);
+}
+.ga-ws-search-item {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    width: 100%;
+    text-align: left;
+    border: none;
+    background: transparent;
+    color: var(--ws-text);
+    padding: 7px 9px;
+    border-radius: 7px;
+    cursor: pointer;
+    font: 13px/1.3 inherit;
+}
+.ga-ws-search-item:hover,
+.ga-ws-search-item.active {
+    background: var(--ws-primary-soft);
+}
+.ga-ws-search-sub {
+    font-size: 11px;
+    color: var(--ws-muted);
+}
+
+/* Unified Export Dropdown */
+.ga-ws-export-wrap {
+    position: relative;
+    display: inline-block;
+}
+.ga-ws-export-menu {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    min-width: 185px;
+    padding: 4px;
+    background: var(--ws-surface);
+    border: 1px solid var(--ws-border);
+    border-radius: 10px;
+    box-shadow: var(--ws-shadow);
+    z-index: 1250;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.ga-ws-export-menu[hidden] { display: none; }
+.ga-ws-export-item {
+    border: none;
+    background: transparent;
+    color: var(--ws-text);
+    text-align: left;
+    padding: 8px 10px;
+    border-radius: 7px;
+    font: 600 12.5px/1.25 inherit;
+    cursor: pointer;
+}
+.ga-ws-export-item:hover { background: var(--ws-primary-soft); }
+
+/* Unified Selected Object Card */
+.ga-ws-card {
+    background: var(--ws-surface);
+    color: var(--ws-text);
+    border: 1px solid var(--ws-border);
+    border-radius: 12px;
+    padding: 12px 14px;
+    box-shadow: var(--ws-shadow);
+    font-size: 12.5px;
+    line-height: 1.45;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+}
+.ga-ws-card[hidden] { display: none; }
+.ga-ws-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+}
+.ga-ws-card-title {
+    margin: 2px 0 4px;
+    font-size: 15px;
+    font-weight: 800;
+}
+.ga-ws-card-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--ws-primary-soft);
+    color: var(--ws-primary);
+    font-size: 11px;
+    font-weight: 700;
+}
+.ga-ws-card-close {
+    border: 1px solid var(--ws-border);
+    background: var(--ws-sunken);
+    color: var(--ws-text);
+    border-radius: 8px;
+    min-width: 30px;
+    min-height: 30px;
+    cursor: pointer;
+    font-weight: 700;
+}
+.ga-ws-card-metrics {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    margin: 8px 0;
+    color: var(--ws-muted);
+}
+.ga-ws-card-source {
+    font-size: 11px;
+    color: var(--ws-muted);
+    margin: 4px 0 8px;
+}
+.ga-ws-card-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+.ga-ws-card-actions a {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 9px;
+    border-radius: 7px;
+    border: 1px solid var(--ws-border);
+    background: var(--ws-sunken);
+    color: var(--ws-text);
+    font-size: 12px;
+    font-weight: 600;
+    text-decoration: none;
+}
+.ga-ws-card-actions a:hover { border-color: var(--ws-primary); color: var(--ws-primary); }
+
+/* Grouped Collapsible Layers */
+.ga-ws-layer-group {
+    border: 1px solid var(--ws-border);
+    border-radius: 9px;
+    background: var(--ws-sunken);
+    padding: 4px 7px;
+}
+.ga-ws-layer-group > summary {
+    cursor: pointer;
+    font-size: 11.5px;
+    font-weight: 800;
+    color: var(--ws-text);
+    padding: 4px 2px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+.ga-ws-layer-group-body {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 6px 0 4px;
+}
+
+/* Fullscreen fallback & active mode */
+.ga-ws-fullscreen-active {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100vw !important;
+    height: 100dvh !important;
+    z-index: 1500 !important;
+    background: var(--ws-surface);
+    margin: 0 !important;
+    border-radius: 0 !important;
+}
+.ga-ws-fullscreen-active .lab-layers-panel:not(.open-in-fs),
+.ga-ws-fullscreen-active .lab-results-panel:not(.open-in-fs) {
+    display: none !important;
+}
+
+/* Mobile Responsive Workspace */
+@media (max-width: 768px) {
+    .ga-ws-bar {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        overscroll-behavior-inline: contain;
+        scrollbar-width: none;
+        padding: 5px 6px;
+        gap: 6px;
+    }
+    .ga-ws-bar::-webkit-scrollbar { display: none; }
+    .ga-ws-actions { flex-wrap: nowrap !important; flex: 0 0 auto; gap: 5px; }
+    .ga-ws-search-slot { flex: 0 0 185px !important; min-width: 165px !important; }
+    .ga-ws-search { min-width: 165px; }
+    .ga-ws-search-input { height: 32px; font-size: 12.5px; }
+    .ga-ws-btn { height: 30px; padding: 0 8px; font-size: 11.5px; white-space: nowrap; }
+    .ga-ws-card {
+        border-radius: 14px 14px 10px 10px;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    * { scroll-behavior: auto !important; }
+}

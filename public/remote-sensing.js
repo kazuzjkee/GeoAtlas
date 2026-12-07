@@ -253,9 +253,16 @@
   async function main() {
     try { state.catalog = await get('/api/remote-sensing/catalog'); }
     catch (error) { status(`Каталог недоступен: ${error.message}`); return; }
+    const ws = window.GeoAtlasWorkspace;
     const params = new URLSearchParams(location.search);
-    state.region = state.catalog.regions[params.get('region')] ? params.get('region') : 'rostov';
+    const reqReg = params.get('region');
+    const overrides = (reqReg && state.catalog.regions[reqReg]) ? { region: reqReg } : {};
+    const restored = ws ? ws.state.load('remote-sensing', { region: 'rostov' }, overrides) : { region: overrides.region || 'rostov' };
+    state.region = state.catalog.regions[restored.region] ? restored.region : 'rostov';
     $('rs-region').value = state.region;
+    if (restored.mode && Array.from($('rs-mode').options).some(o => o.value === restored.mode)) {
+      $('rs-mode').value = restored.mode;
+    }
     for (const id of ['rs-period', 'rs-period-b']) {
       Object.entries(state.catalog.regions[state.region]).forEach(([period, info]) => {
         const option = new Option(`${titles[period]} · ${info.date.slice(0, 10)}`, period); $(id).add(option); }); }
@@ -264,23 +271,71 @@
     $('rs-region').onchange = async () => { for (const id of ['rs-period', 'rs-period-b']) {
       $(id).replaceChildren(); Object.entries(state.catalog.regions[$('rs-region').value]).forEach(([period, info]) =>
         $(id).add(new Option(`${titles[period]} · ${info.date.slice(0, 10)}`, period))); }
-      $('rs-period').value = 'spring'; $('rs-period-b').value = 'summer'; await changeRegion(); };
+      $('rs-period').value = 'spring'; $('rs-period-b').value = 'summer';
+      if (ws) ws.state.save('remote-sensing', { region: $('rs-region').value });
+      await changeRegion(); };
     for (const id of ['rs-period', 'rs-period-b', 'rs-mode', 'rs-opacity', 'rs-boundaries', 'rs-centers', 'rs-compare', 'rs-difference'])
-      $(id).onchange = redraw;
+      $(id).onchange = () => { if (ws && id === 'rs-mode') ws.state.save('remote-sensing', { mode: $('rs-mode').value }); redraw(); };
     $('rs-hydro').onchange = () => { redraw(); if ($('rs-hydro').checked) loadHydro(state.region, state.sequence); };
     $('rs-swipe').oninput = compareLayout;
     $('rs-show-a').onclick = () => { $('rs-map-b').style.visibility = 'hidden'; $('rs-badge-a').hidden = false; $('rs-badge-b').hidden = true; };
     $('rs-show-b').onclick = () => { $('rs-map-b').style.visibility = 'visible'; $('rs-badge-a').hidden = true; $('rs-badge-b').hidden = false; state.maps[1].resize(); };
-    $('rs-png').onclick = exportPng; $('rs-pdf').onclick = async () => {
+    const rsPdfHandler = async () => {
       try { const map = state.maps[0];
         await new Promise(resolve => { map.once('idle', resolve); map.triggerRepaint(); setTimeout(resolve, 8000); });
         const image = $('rs-print-image'); image.src = map.getCanvas().toDataURL('image/png');
         await image.decode(); window.print(); } catch (error) { status(`Печать недоступна: ${error.message}`); } };
-    $('rs-csv').onclick = () => { if (!state.selected) return; location.href = api('/api/remote-sensing/municipality.csv',
+    const rsCsvHandler = () => { if (!state.selected) return; location.href = api('/api/remote-sensing/municipality.csv',
       { region: state.region, period: $('rs-period').value, index: currentIndex(), oktmo: state.selected }); };
-    $('rs-fullscreen').onclick = () => { const frame = $('rs-map-wrap');
-      if (document.fullscreenElement) document.exitFullscreen(); else frame.requestFullscreen(); };
-    document.addEventListener('fullscreenchange', () => state.maps.forEach(map => map.resize()));
+    $('rs-png').onclick = exportPng; $('rs-pdf').onclick = rsPdfHandler; $('rs-csv').onclick = rsCsvHandler;
+    if (ws) {
+      ws.bindFullscreen($('rs-fullscreen'), $('rs-ws-stage'), {
+        getMap: () => state.maps[0],
+        labelIdle: 'Полный экран',
+        labelActive: 'Выйти из полного экрана',
+        onChange: () => state.maps.forEach(map => map.resize()),
+      });
+      ws.mountSearch($('rs-ws-search'), {
+        getRegion: () => state.region || 'rostov',
+        placeholder: 'Поиск муниципалитета / центра…',
+        onSelect: async (item) => {
+          if (item.region && state.catalog.regions[item.region] && item.region !== state.region) {
+            $('rs-region').value = item.region;
+            ws.state.save('remote-sensing', { region: item.region });
+            await $('rs-region').onchange();
+          }
+          if (state.maps[0]) ws.adaptMap(state.maps[0]).focus(item);
+          ws.showObjectCard($('rs-object-card'), item, {
+            capabilities: { passport: Boolean(item.oktmo), laboratory: true, analytics: Boolean(item.oktmo), terrain3d: Boolean(item.oktmo) },
+            onClose: () => ws.showObjectCard($('rs-object-card'), null),
+          });
+        },
+      });
+      ws.mountExportMenu($('rs-ws-export'), [
+        { id: 'png', label: 'PNG карты', onClick: exportPng },
+        { id: 'pdf', label: 'Печать / PDF', onClick: rsPdfHandler },
+        { id: 'csv', label: 'CSV территории', onClick: rsCsvHandler },
+      ], { label: 'Экспорт' });
+      $('rs-ws-reset-extent')?.addEventListener('click', () => {
+        const info = state.catalog?.regions?.[state.region]?.[$('rs-period').value];
+        const corners = info?.grid?.corners_lonlat;
+        if (corners && state.maps[0]) {
+          const b = corners.reduce((acc, pt) => acc.extend(pt), new maplibregl.LngLatBounds(corners[0], corners[0]));
+          state.maps[0].fitBounds(b, { padding: 30, duration: 300 });
+        }
+      });
+      $('rs-ws-reset-state')?.addEventListener('click', async () => {
+        ws.state.reset('remote-sensing');
+        ws.showObjectCard($('rs-object-card'), null);
+        $('rs-region').value = 'rostov';
+        $('rs-mode').value = 'natural';
+        await $('rs-region').onchange();
+      });
+    } else {
+      $('rs-fullscreen').onclick = () => { const frame = $('rs-map-wrap');
+        if (document.fullscreenElement) document.exitFullscreen(); else frame.requestFullscreen(); };
+      document.addEventListener('fullscreenchange', () => state.maps.forEach(map => map.resize()));
+    }
     const observer = new MutationObserver(redraw); observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     window.addEventListener('resize', compareLayout);
     window.addEventListener('pagehide', () => { state.chart?.destroy(); state.maps.forEach(map => map.remove()); observer.disconnect(); });

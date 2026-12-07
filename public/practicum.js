@@ -246,10 +246,29 @@
     };
 
     document.addEventListener('DOMContentLoaded', () => {
+        const ws = window.GeoAtlasWorkspace || null;
         const params = new URLSearchParams(window.location.search);
         const qReg = (params.get('region') || '').trim().toLowerCase();
+        const overrides = (qReg === 'rostov' || qReg === 'krasnodar') ? { region: qReg } : {};
+        const restored = ws ? ws.state.load('practicum', { region: 'rostov' }, overrides) : { region: overrides.region || 'rostov' };
         const regSel = document.getElementById('prac-region');
-        if (regSel && (qReg === 'rostov' || qReg === 'krasnodar')) regSel.value = qReg;
+        if (regSel && (restored.region === 'rostov' || restored.region === 'krasnodar')) regSel.value = restored.region;
+        regSel?.addEventListener('change', () => ws && ws.state.save('practicum', { region: regSel.value }));
+        if (ws) {
+            ws.bindFullscreen(
+                document.getElementById('prac-ws-fullscreen'),
+                document.getElementById('prac-ws-stage'),
+                { getMap: () => pracMap, labelIdle: '⛶ На весь экран', labelActive: '✕ Свернуть' }
+            );
+            document.getElementById('prac-ws-reset-extent')?.addEventListener('click', () => {
+                if (pracMap && regionBundle?.bounds) pracMap.fitBounds(regionBundle.bounds);
+            });
+            document.getElementById('prac-ws-reset-state')?.addEventListener('click', () => {
+                ws.state.reset('practicum');
+                if (regSel) regSel.value = 'rostov';
+                loadPracticum();
+            });
+        }
         loadPracticum();
     });
 })();

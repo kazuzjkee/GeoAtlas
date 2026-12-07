@@ -4221,6 +4221,216 @@ def public_user_map_geometry(slug: str, v: Optional[int] = None,
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
 
+def _norm_ws_search(text: str) -> str:
+    return re.sub(r"\s+", " ", (text or "").strip().lower().replace("ё", "е"))
+
+
+def _geom_centroid_and_bbox(geom_dict: Dict[str, Any]) -> Tuple[Optional[float], Optional[float], Optional[List[float]]]:
+    try:
+        from shapely.geometry import shape
+        shp = shape(geom_dict)
+        if shp.is_empty:
+            return None, None, None
+        w, s, e, n = [round(float(x), 5) for x in shp.bounds]
+        c = shp.centroid
+        return round(float(c.y), 5), round(float(c.x), 5), [w, s, e, n]
+    except Exception:
+        return None, None, None
+
+
+@lru_cache(maxsize=4)
+def _build_builtin_search_index(region: str, pass_mtime: int, meta_mtime: int) -> List[Dict[str, Any]]:
+    import lab_engine
+    bundle = _load_analytics_region_bundle(region)
+    meta_path = os.path.join(BASE_DIR, "public", "maps", f"{region}_meta.json")
+    with open(meta_path, "r", encoding="utf-8") as f:
+        meta_data = json.load(f)
+    region_title = REGIONS_INFO.get(region, {}).get("title", region)
+    territories = bundle["territories"]
+    caps = {
+        "passport": True, "analytics": True, "laboratory": True,
+        "terrain3d": True, "studio": True, "timeline": True,
+    }
+    items: List[Dict[str, Any]] = []
+    center_name_to_oktmo: Dict[str, str] = {}
+
+    for feat in bundle["features"]:
+        if feat.get("geometry_error") or not feat.get("oktmo"):
+            continue
+        ok = feat["oktmo"]
+        t = territories.get(ok) or {}
+        lat, lon, bbox = _geom_centroid_and_bbox(feat["geojson"])
+        if lat is None or lon is None:
+            continue
+        cname = str(feat.get("center") or "").strip()
+        if cname:
+            c_base = _norm_ws_search(cname.split("(")[0])
+            if c_base:
+                center_name_to_oktmo[c_base] = ok
+        pop = (t.get("indicators") or {}).get("population_avg") or {}
+        metrics: Dict[str, Any] = {}
+        if t.get("area_km2") is not None:
+            metrics["area_km2"] = t["area_km2"]
+        if pop.get("latest_value") is not None:
+            metrics["population"] = pop["latest_value"]
+            metrics["population_year"] = pop.get("latest_year")
+        if cname:
+            metrics["admin_center"] = cname
+        name = str(t.get("name") or feat.get("name") or "").strip()
+        items.append({
+            "id": ok,
+            "oktmo": ok,
+            "name": name,
+            "region": region,
+            "region_title": region_title,
+            "type": "municipality",
+            "type_label": str(t.get("type") or "Муниципальное образование"),
+            "lat": lat,
+            "lon": lon,
+            "bbox": bbox,
+            "metrics": metrics,
+            "source": "БДМО Росстата · OpenStreetMap (ODbL 1.0)",
+            "capabilities": caps,
+            "_norm": _norm_ws_search(name),
+            "_prio": 0,
+        })
+
+    for idx, c in enumerate(meta_data.get("EMBEDDED_CENTERS") or []):
+        cname = str(c.get("name") or "").strip()
+        lat, lon = c.get("lat"), c.get("lon")
+        if not cname or lat is None or lon is None:
+            continue
+        cnorm = _norm_ws_search(cname)
+        ok = center_name_to_oktmo.get(cnorm, "")
+        items.append({
+            "id": f"center:{region}:{idx}",
+            "oktmo": ok,
+            "name": cname,
+            "region": region,
+            "region_title": region_title,
+            "type": "admin_center",
+            "type_label": str(c.get("status") or "Административный центр"),
+            "lat": round(float(lat), 5),
+            "lon": round(float(lon), 5),
+            "bbox": None,
+            "metrics": {"status": str(c.get("status") or "Административный центр")},
+            "source": "OpenStreetMap (ODbL 1.0)",
+            "capabilities": {**caps, "passport": bool(ok), "analytics": bool(ok), "terrain3d": bool(ok)},
+            "_norm": cnorm,
+            "_prio": 1,
+        })
+
+    try:
+        settlements = lab_engine.load_settlements(region)
+    except Exception:
+        settlements = []
+    for idx, s in enumerate(settlements):
+        sname = str(s.get("name") or "").strip()
+        lat, lon = s.get("lat"), s.get("lon")
+        if not sname or lat is None or lon is None:
+            continue
+        raw_ok = "".join(ch for ch in str(s.get("oktmo") or "") if ch.isdigit())[:8]
+        ok = raw_ok if raw_ok in territories else ""
+        items.append({
+            "id": f"stl:{region}:{idx}",
+            "oktmo": ok,
+            "name": sname,
+            "region": region,
+            "region_title": region_title,
+            "type": "settlement",
+            "type_label": "Населённый пункт",
+            "lat": round(float(lat), 5),
+            "lon": round(float(lon), 5),
+            "bbox": None,
+            "metrics": {"place": str(s.get("place") or "")},
+            "source": "OpenStreetMap (ODbL 1.0)",
+            "capabilities": {**caps, "passport": bool(ok), "analytics": bool(ok), "terrain3d": bool(ok)},
+            "_norm": _norm_ws_search(sname),
+            "_prio": 3,
+        })
+    return items
+
+
+@app.get("/api/map-workspace/search")
+def search_map_workspace(request: Request, region: str = "rostov", q: str = "", limit: int = 12) -> Dict[str, Any]:
+    reg = (region or "rostov").strip().lower()
+    nq = _norm_ws_search(q)
+    max_items = max(1, min(int(limit or 12), 25))
+
+    if reg in ("rostov", "krasnodar"):
+        pass_path = os.path.join(BASE_DIR, "public", "maps", f"{reg}_passports.json")
+        meta_path = os.path.join(BASE_DIR, "public", "maps", f"{reg}_meta.json")
+        if not os.path.isfile(pass_path) or not os.path.isfile(meta_path):
+            raise HTTPException(status_code=404, detail="Данные региона не найдены")
+        candidates = _build_builtin_search_index(
+            reg, os.stat(pass_path).st_mtime_ns, os.stat(meta_path).st_mtime_ns
+        )
+    elif reg.startswith("map-"):
+        require_authenticated_user(request)
+        try:
+            item = map_manager.get_by_slug(reg)
+            gpath, details = map_manager.geometry_path(item["id"], item["current_version"])
+            gj = json.loads(gpath.read_text(encoding="utf-8"))
+        except map_manager.MapError as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+        um_caps = {
+            "passport": False, "analytics": False, "laboratory": False,
+            "terrain3d": False, "studio": False, "timeline": False,
+        }
+        candidates = []
+        for idx, feat in enumerate(gj.get("features") or []):
+            props = feat.get("properties") or {}
+            fname = str(props.get("name") or f"Объект {idx + 1}").strip()
+            fid = str(props.get("id") or "").strip()
+            lat, lon, bbox = _geom_centroid_and_bbox(feat.get("geometry") or {})
+            if lat is None or lon is None:
+                continue
+            candidates.append({
+                "id": fid or str(idx),
+                "oktmo": "",
+                "name": fname,
+                "region": reg,
+                "region_title": details["title"],
+                "type": "imported_object",
+                "type_label": "Объект импортированной карты",
+                "lat": lat,
+                "lon": lon,
+                "bbox": bbox,
+                "metrics": {
+                    "object_id": fid,
+                    "source": details["source"],
+                    "license": details["license"],
+                },
+                "source": details["source"],
+                "capabilities": um_caps,
+                "_norm": _norm_ws_search(f"{fname} {fid}"),
+                "_prio": 2,
+            })
+    else:
+        raise HTTPException(status_code=400, detail="Неизвестный регион для поиска")
+
+    matches: List[Tuple[int, int, str, Dict[str, Any]]] = []
+    for entry in candidates:
+        en = entry["_norm"]
+        if not nq:
+            if entry["type"] in ("municipality", "imported_object"):
+                matches.append((1, entry["_prio"], en, entry))
+            continue
+        if en == nq or _norm_ws_search(entry["name"]) == nq:
+            rank = 0
+        elif _norm_ws_search(entry["name"]).startswith(nq):
+            rank = 1
+        elif nq in en or (entry.get("oktmo") and nq in entry["oktmo"]):
+            rank = 2
+        else:
+            continue
+        matches.append((rank, entry["_prio"], en, entry))
+
+    matches.sort(key=lambda r: (r[0], r[1], r[2]))
+    results = [{k: v for k, v in item.items() if not k.startswith("_")} for _, _, _, item in matches[:max_items]]
+    return {"region": reg, "query": q.strip(), "results": results}
+
+
 @app.get("/api/maps")
 def get_maps_list(user: Dict[str, Any] = Depends(require_authenticated_user)) -> List[Dict[str, Any]]:
     if not os.path.exists(MAPS_DIR):

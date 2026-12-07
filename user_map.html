@@ -6,9 +6,11 @@
   <link rel="stylesheet" href="/public/nav.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
   <link rel="stylesheet" href="/public/map-controls.css">
+  <link rel="stylesheet" href="/public/map-workspace.css">
   <link rel="stylesheet" href="/public/user-map.css">
   <script src="/public/theme.js"></script><script src="/public/nav.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" defer></script>
+  <script src="/public/map-workspace.js" defer></script>
   <script src="/public/user-map.js" defer></script>
 </head>
 <body>
@@ -26,7 +28,17 @@
         <p class="um-note">Статистика, паспорта, рельеф, ДЗЗ и гидрологический анализ для этой карты не подключены.</p>
       </aside>
       <section class="um-map-wrap" id="um-map-wrap" aria-label="Карта">
-        <div id="um-map"></div><button type="button" id="um-fullscreen">На весь экран</button>
+        <div class="ga-ws-bar um-ws-bar" role="toolbar" aria-label="Инструменты карты">
+          <div id="um-ws-search"></div>
+          <label class="um-ws-chk"><input type="checkbox" id="um-layer-polygons" checked> Полигоны</label>
+          <label class="um-ws-chk"><input type="checkbox" id="um-layer-labels"> Подписи</label>
+          <label class="um-ws-chk" title="Прозрачность">Прозр. <input type="range" id="um-layer-opacity" min="10" max="100" value="35"></label>
+          <button type="button" class="ga-ws-btn" id="um-reset-extent" title="Вернуть исходный охват">⌂ Охват</button>
+          <button type="button" class="ga-ws-btn" id="um-reset-state" title="Сбросить настройки">↺ Сброс</button>
+          <button type="button" id="um-fullscreen" class="ga-ws-btn">⛶ На весь экран</button>
+        </div>
+        <div id="um-map"></div>
+        <div id="um-object-card" hidden></div>
       </section>
     </div>
   </main>

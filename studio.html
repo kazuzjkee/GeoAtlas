@@ -5,12 +5,24 @@
   <title>Конструктор карт — GeoAtlas</title>
   <link rel="icon" href="/public/images/logo-sfedu-on-dark.png">
   <link rel="stylesheet" href="/public/design-system.css"><link rel="stylesheet" href="/public/nav.css">
+  <link rel="stylesheet" href="/public/map-workspace.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
   <link rel="stylesheet" href="/public/studio.css">
   <script src="/public/theme.js"></script><script src="/public/nav.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+  <script src="/public/map-workspace.js" defer></script>
   <script src="/public/studio.js" defer></script>
+  <style>
+    .st-map-frame.ga-ws-fullscreen-active { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 9999; background: var(--surface, #fff); }
+    @media (max-width: 900px) {
+      .st-shell { padding: 10px 12px 24px !important; }
+      .st-eyebrow, .st-heading p { display: none; }
+      .st-heading { margin-bottom: 6px !important; }
+      .st-heading h1 { font-size: 20px !important; margin: 0 !important; }
+      .st-center { order: -1; }
+    }
+  </style>
 </head>
 <body>
   <header class="top-navbar" data-geoatlas-nav></header>
@@ -44,7 +56,16 @@
       <div class="st-center">
         <div class="st-map-head"><strong id="st-map-title">Новая карта</strong><span id="st-map-subtitle"></span>
           <button id="st-fullscreen" type="button">Полный экран</button></div>
+        <div id="st-ws-bar" class="ga-ws-bar" style="margin-bottom:8px;">
+          <div id="st-ws-search" class="ga-ws-search-slot" style="flex:1 1 200px;min-width:150px;"></div>
+          <div class="ga-ws-actions">
+            <button id="st-ws-reset-extent" type="button" class="ga-ws-btn" title="Сбросить охват">🎯 Сброс вида</button>
+            <button id="st-ws-reset-state" type="button" class="ga-ws-btn" title="Сбросить состояние">↺</button>
+            <div id="st-ws-export"></div>
+          </div>
+        </div>
         <div class="st-map-frame" id="st-map-frame"><div id="st-map"></div><div id="st-legend" class="st-legend" aria-live="polite"></div></div>
+        <div id="st-object-card"></div>
         <div class="st-analysis"><div><h3>Распределение значений</h3><div class="st-chart"><canvas id="st-histogram"></canvas></div></div>
           <div><h3>Выбранный муниципалитет</h3><p id="st-selection" class="st-muted">Выберите территорию на карте.</p>
             <div id="st-pie" class="st-pie"></div></div></div>

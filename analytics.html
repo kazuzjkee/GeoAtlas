@@ -11,11 +11,13 @@
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="/public/map-controls.css">
+    <link rel="stylesheet" href="/public/map-workspace.css">
     <script src="/public/theme.js"></script>
     <link rel="stylesheet" href="/public/nav.css">
     <script src="/public/nav.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="/public/map-controls.js"></script>
+    <script src="/public/map-workspace.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
     <style>
         :root {
@@ -189,12 +191,25 @@
         .footer { border-top: 1px solid var(--border); padding: 16px 20px; text-align: center; font-size: 12.5px; color: var(--text-light); background: var(--bg-card); }
 
         @media (max-width: 960px) {
+            .container { padding: 6px 10px 24px; }
+            .section-header { margin-bottom: 6px; }
+            .eyebrow, .page-desc { display: none; }
+            .page-title { font-size: 17px !important; line-height: 1.2 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+            .tabs-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-bottom: 6px; padding-bottom: 0; }
+            .tabs-bar::-webkit-scrollbar { display: none; }
+            .tab-btn { flex: 0 0 auto; white-space: nowrap; padding: 6px 10px; font-size: 12px; }
+            .card { padding: 8px !important; }
             .workspace-grid { grid-template-columns: 1fr; }
             .territory-detail-grid { grid-template-columns: 1fr; }
             .map-box { height: 370px; }
-            .mobile-filter-toggle { display: inline-flex; }
+            .mobile-filter-toggle { display: inline-flex; margin-bottom: 5px; padding: 5px 10px; font-size: 12px; }
             .params-panel.collapsed-mobile { display: none; }
         }
+        .an-ws-stage { display: flex; flex-direction: column; gap: 8px; position: relative; }
+        .an-ws-stage.ga-ws-fullscreen-active { background: var(--bg-card); padding: 12px; gap: 8px; }
+        .an-ws-stage.ga-ws-fullscreen-active .map-box { flex: 1 1 auto; height: auto !important; min-height: 360px; }
+        .an-ws-stage.ga-ws-fullscreen-active #an-hist-object-card,
+        .an-ws-stage.ga-ws-fullscreen-active #an-lc-object-card { max-width: 380px; }
     </style>
 </head>
 <body>
@@ -219,7 +234,6 @@
         <!-- 1. ИСТОРИЧЕСКИЕ КАРТЫ -->
         <section id="tab-historical" class="card">
             <div id="hist-geom-warning" class="err-banner" style="display:none;"></div>
-            <div id="hist-nominal-warning" class="warn-banner" style="display:none;"></div>
             <button type="button" class="btn mobile-filter-toggle" onclick="toggleMobileParams('hist-params')">⚙️ Параметры исследования</button>
             <div class="workspace-grid">
                 <aside id="hist-params" class="params-panel collapsed-mobile">
@@ -259,8 +273,21 @@
                 </aside>
 
                 <div class="map-stage">
+                    <div id="hist-ws-stage" class="an-ws-stage">
+                        <div id="an-hist-ws-bar" class="ga-ws-bar">
+                            <div id="an-hist-ws-search" class="ga-ws-search-slot" style="flex:1 1 220px;min-width:160px;"></div>
+                            <div class="ga-ws-actions">
+                                <button type="button" class="ga-ws-btn" id="hist-ws-reset-extent" title="Сбросить охват карты">🎯 Сброс вида</button>
+                                <button type="button" class="ga-ws-btn" id="hist-ws-reset-state" title="Сбросить сохранённое состояние">↺ Сброс</button>
+                                <button type="button" class="ga-ws-btn" id="hist-ws-fullscreen" title="На весь экран (Esc для выхода)">⛶ На весь экран</button>
+                                <div id="an-hist-ws-export"></div>
+                            </div>
+                        </div>
+                        <div id="hist-map" class="map-box"></div>
+                        <div id="an-hist-object-card"></div>
+                    </div>
                     <div id="hist-status-badges" class="status-badges"></div>
-                    <div id="hist-map" class="map-box"></div>
+                    <div id="hist-nominal-warning" class="warn-banner" style="display:none;"></div>
 
                     <div class="territory-detail-grid">
                         <div>
@@ -326,8 +353,20 @@
                 </aside>
 
                 <div class="map-stage">
+                    <div id="lc-ws-stage" class="an-ws-stage">
+                        <div id="an-lc-ws-bar" class="ga-ws-bar">
+                            <div id="an-lc-ws-search" class="ga-ws-search-slot" style="flex:1 1 220px;min-width:160px;"></div>
+                            <div class="ga-ws-actions">
+                                <button type="button" class="ga-ws-btn" id="lc-ws-reset-extent" title="Сбросить охват карты">🎯 Сброс вида</button>
+                                <button type="button" class="ga-ws-btn" id="lc-ws-reset-state" title="Сбросить сохранённое состояние">↺ Сброс</button>
+                                <button type="button" class="ga-ws-btn" id="lc-ws-fullscreen" title="На весь экран (Esc для выхода)">⛶ На весь экран</button>
+                                <div id="an-lc-ws-export"></div>
+                            </div>
+                        </div>
+                        <div id="lc-map" class="map-box"></div>
+                        <div id="an-lc-object-card"></div>
+                    </div>
                     <div id="lc-status-badges" class="status-badges"></div>
-                    <div id="lc-map" class="map-box"></div>
                     <div id="lc-export-status" role="status" hidden></div>
 
                     <div id="lc-point-box" class="territory-detail-grid" style="display:none;">

@@ -737,3 +737,26 @@ body.m3d-body {
     font-weight: 600 !important;
     border-radius: 0 0 4px 4px;
 }
+
+.m3d-ws-bar {
+    margin-top: 8px;
+    padding: 6px 8px;
+    border-radius: 10px;
+}
+.m3d-toolbar .m3d-ws-bar {
+    background: var(--m3d-sunken);
+    border-color: var(--m3d-border);
+}
+.m3d-shell.ga-ws-fullscreen-active {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    z-index: 9999 !important;
+}
+@media (max-width: 900px) {
+    .m3d-ws-bar {
+        padding: 5px 6px;
+        gap: 6px;
+    }
+}

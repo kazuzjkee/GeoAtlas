@@ -65,10 +65,11 @@
     try {
       const geometry = await get(url('/api/analytics/geometry', { region }));
       if (sequence !== state.sequence) return;
-      const features = geometry.features.filter(item => item.oktmo && item.geojson && !item.geometry_error)
+        const features = geometry.features.filter(item => item.oktmo && item.geojson && !item.geometry_error)
         .map(item => ({ type: 'Feature', id: item.oktmo, properties: { oktmo: item.oktmo }, geometry: item.geojson }));
       setData('municipal', { type: 'FeatureCollection', features });
       const bounds = new maplibregl.LngLatBounds(); features.forEach(item => visitCoordinates(item.geometry.coordinates, point => bounds.extend(point)));
+      state.bounds = bounds;
       if (!bounds.isEmpty()) state.map.fitBounds(bounds, { padding: 25, duration: 0 });
       if (state.catalog?.regions?.[region]?.available) {
         const [basins, rivers] = await Promise.all([
@@ -265,8 +266,11 @@
     }
   }
   async function init() {
-    const requestedRegion = new URLSearchParams(location.search).get('region');
-    if (requestedRegion === 'rostov' || requestedRegion === 'krasnodar') $('hy-region').value = requestedRegion;
+    const ws = window.GeoAtlasWorkspace;
+    const reqParam = new URLSearchParams(location.search).get('region');
+    const overrides = (reqParam === 'rostov' || reqParam === 'krasnodar') ? { region: reqParam } : {};
+    const restored = ws ? ws.state.load('hydrology', { region: 'rostov' }, overrides) : { region: overrides.region || 'rostov' };
+    if (restored.region === 'rostov' || restored.region === 'krasnodar') $('hy-region').value = restored.region;
     const map = new maplibregl.Map({ container: 'hy-map', style: baseStyle(), center: [39.5, 46], zoom: 6,
       preserveDrawingBuffer: true, attributionControl: false }); state.map = map;
     map.addControl(new maplibregl.AttributionControl({ customAttribution: 'HydroSHEDS v1 © WWF; границы и водоёмы © OpenStreetMap (ODbL 1.0); DSM © Copernicus Programme' }));
@@ -282,13 +286,56 @@
     catch (error) { state.catalog = { available: false, reason: error.message }; }
     startInitial();
     restoreContext();
-    $('hy-region').addEventListener('change', loadRegion);
+    $('hy-region').addEventListener('change', () => {
+      if (ws) ws.state.save('hydrology', { region: $('hy-region').value });
+      loadRegion();
+    });
     $('hy-basin').addEventListener('change', () => { if ($('hy-basin').value) selectBasin(Number($('hy-basin').value)); });
     for (const input of ['hy-opacity', 'hy-rivers', 'hy-basins', 'hy-municipal', 'hy-water', 'hy-terrain', 'hy-landcover'])
       $(input).addEventListener('input', () => { applyVisibility(); if (input === 'hy-water' && $('hy-water').checked) loadWater(state.region, state.sequence); });
     $('hy-index-run').addEventListener('click', runWaterIndex);
-    $('hy-fullscreen').addEventListener('click', () => { if (!document.fullscreenElement) $('hy-map-wrap').requestFullscreen(); else document.exitFullscreen(); });
-    document.addEventListener('fullscreenchange', () => setTimeout(() => map.resize(), 100));
+    if (ws) {
+      ws.bindFullscreen($('hy-fullscreen'), $('hy-ws-stage'), {
+        getMap: () => map,
+        labelIdle: 'Полный экран',
+        labelActive: 'Выйти из полного экрана',
+      });
+      ws.mountSearch($('hy-ws-search'), {
+        getRegion: () => $('hy-region').value || 'rostov',
+        placeholder: 'Поиск муниципалитета / центра…',
+        onSelect: async (item) => {
+          if (item.region && (item.region === 'rostov' || item.region === 'krasnodar') && item.region !== $('hy-region').value) {
+            $('hy-region').value = item.region;
+            ws.state.save('hydrology', { region: item.region });
+            await loadRegion();
+          }
+          ws.adaptMap(map).focus(item);
+          ws.showObjectCard($('hy-object-card'), item, {
+            capabilities: { passport: Boolean(item.oktmo), laboratory: true, analytics: Boolean(item.oktmo), terrain3d: Boolean(item.oktmo) },
+            onClose: () => ws.showObjectCard($('hy-object-card'), null),
+          });
+        },
+      });
+      // Экспорт HydroSHEDS: строго PNG, PDF и табличный CSV (без GeoJSON).
+      ws.mountExportMenu($('hy-ws-export'), [
+        { id: 'png', label: 'PNG карты', onClick: exportPng },
+        { id: 'pdf', label: 'Печать / PDF', onClick: exportPdf },
+        { id: 'basin_csv', label: 'CSV бассейна', onClick: () => { const a = $('hy-basin-csv'); if (a && !a.hidden && a.href) window.open(a.href, '_blank', 'noopener'); } },
+        { id: 'profile_csv', label: 'CSV профиля', onClick: () => { const a = $('hy-profile-csv'); if (a && !a.hidden && a.href) window.open(a.href, '_blank', 'noopener'); } },
+      ], { label: 'Экспорт' });
+      $('hy-ws-reset-extent')?.addEventListener('click', () => {
+        if (state.bounds && !state.bounds.isEmpty()) map.fitBounds(state.bounds, { padding: 25, duration: 300 });
+      });
+      $('hy-ws-reset-state')?.addEventListener('click', () => {
+        ws.state.reset('hydrology');
+        ws.showObjectCard($('hy-object-card'), null);
+        $('hy-region').value = 'rostov';
+        loadRegion();
+      });
+    } else {
+      $('hy-fullscreen').addEventListener('click', () => { if (!document.fullscreenElement) $('hy-map-wrap').requestFullscreen(); else document.exitFullscreen(); });
+      document.addEventListener('fullscreenchange', () => setTimeout(() => map.resize(), 100));
+    }
     new MutationObserver(applyVisibility).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     $('hy-png').addEventListener('click', exportPng); $('hy-pdf').addEventListener('click', exportPdf);
     $('hy-save').addEventListener('click', saveProject); $('hy-submit').addEventListener('click', submitProject);

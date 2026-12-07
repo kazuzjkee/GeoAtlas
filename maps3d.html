@@ -13,8 +13,10 @@
     <script src="/public/theme.js"></script>
     <link rel="stylesheet" href="/public/nav.css">
     <script src="/public/nav.js" defer></script>
+    <link rel="stylesheet" href="/public/map-workspace.css">
     <link rel="stylesheet" href="/public/maps3d.css">
     <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+    <script src="/public/map-workspace.js" defer></script>
     <script src="/public/maps3d.js" defer></script>
 </head>
 <body class="m3d-body">
@@ -37,6 +39,13 @@
                 <span id="m3d-toolbar-year">2024</span>
             </div>
             <p class="m3d-disclaimer">Высота столбцов — выбранный статистический показатель, а не высота рельефа.</p>
+            <div id="m3d-ws-bar" class="ga-ws-bar m3d-ws-bar">
+                <div id="m3d-ws-search" class="ga-ws-search-slot" style="flex:1 1 160px;min-width:130px;"></div>
+                <div class="ga-ws-actions">
+                    <div id="m3d-ws-export"></div>
+                    <button type="button" id="m3d-ws-reset-state" class="ga-ws-btn" title="Сбросить сохранённое состояние">↺</button>
+                </div>
+            </div>
         </div>
 
         <button type="button" id="m3d-compass" class="m3d-compass" title="Сбросить ориентацию на север" aria-label="Компас: повернуть на север">
@@ -210,6 +219,7 @@
                 <div class="m3d-card-actions">
                     <a id="m3d-card-open" class="m3d-btn m3d-btn-primary" href="#">📋 Географический паспорт</a>
                     <a id="m3d-card-analytics" class="m3d-btn" href="/analytics">📊 Аналитика района</a>
+                    <a id="m3d-card-lab" class="m3d-btn" href="/laboratory">🔬 Лаборатория</a>
                 </div>
             </section>
 

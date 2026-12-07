@@ -12,9 +12,11 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
     <script src="/public/theme.js"></script>
     <link rel="stylesheet" href="/public/nav.css">
+    <link rel="stylesheet" href="/public/map-workspace.css">
     <script src="/public/nav.js" defer></script>
     <link rel="stylesheet" href="/public/laboratory.css">
     <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+    <script src="/public/map-workspace.js" defer></script>
     <script src="/public/laboratory.js" defer></script>
 </head>
 <body class="lab-body">
@@ -34,21 +36,25 @@
                     <option value="rostov">Ростовская область</option>
                     <option value="krasnodar">Краснодарский край</option>
                 </select>
+                <div id="lab-ws-search"></div>
             </div>
             <div class="lab-tb-group" role="group" aria-label="Рисование объектов">
-                <button type="button" class="lab-btn lab-tool-btn" data-tool="point" title="Точка">📍 Точка</button>
-                <button type="button" class="lab-btn lab-tool-btn" data-tool="line" title="Линия">📏 Линия</button>
-                <button type="button" class="lab-btn lab-tool-btn" data-tool="polygon" title="Полигон">⬟ Полигон</button>
-                <button type="button" class="lab-btn lab-tool-btn" data-tool="rect" title="Прямоугольник">▭ Прямоуг.</button>
-                <button type="button" class="lab-btn lab-tool-btn" data-tool="circle" title="Окружность (геодезическая)">◯ Окружн.</button>
-                <button type="button" id="lab-edit-vertices" class="lab-btn" title="Редактировать вершины">✏️ Вершины</button>
+                <button type="button" class="lab-btn lab-tool-btn" data-tool="point" title="Точка">📍</button>
+                <button type="button" class="lab-btn lab-tool-btn" data-tool="line" title="Линия">📏</button>
+                <button type="button" class="lab-btn lab-tool-btn" data-tool="polygon" title="Полигон">⬟</button>
+                <button type="button" class="lab-btn lab-tool-btn" data-tool="rect" title="Прямоугольник">▭</button>
+                <button type="button" class="lab-btn lab-tool-btn" data-tool="circle" title="Окружность (геодезическая)">◯</button>
+                <button type="button" id="lab-edit-vertices" class="lab-btn" title="Редактировать вершины">✏️</button>
                 <button type="button" id="lab-draw-undo" class="lab-btn" title="Отменить действие">↩️</button>
                 <button type="button" id="lab-draw-finish" class="lab-btn" hidden>✓ Завершить</button>
             </div>
             <div class="lab-tb-group">
-                <button type="button" id="lab-btn-buffer" class="lab-btn">⭕ Буфер</button>
-                <button type="button" id="lab-btn-analyze" class="lab-btn lab-btn-primary">📊 Анализ территории</button>
+                <button type="button" id="lab-btn-buffer" class="lab-btn" title="Буферная зона">⭕ Буфер</button>
+                <button type="button" id="lab-btn-analyze" class="lab-btn lab-btn-primary">📊 Анализ</button>
                 <button type="button" id="lab-btn-2d3d" class="lab-btn">2D / 3D</button>
+                <button type="button" id="lab-btn-reset-extent" class="lab-btn" title="Исходный охват">⌂</button>
+                <button type="button" id="lab-btn-reset-state" class="lab-btn" title="Сбросить настройки">↺</button>
+                <div id="lab-ws-export"></div>
                 <button type="button" id="lab-btn-fullscreen" class="lab-btn" title="Полный экран">⛶</button>
                 <button type="button" id="lab-toggle-results" class="lab-btn" aria-expanded="true" aria-controls="lab-results-panel">📋 Панель</button>
             </div>
@@ -74,6 +80,7 @@
             <main class="lab-map-wrap">
                 <div id="lab-map" class="lab-map" role="application" aria-label="Интерактивная карта пространственной лаборатории"></div>
                 <div id="lab-draw-hint" class="lab-draw-hint" hidden aria-live="polite"></div>
+                <div id="lab-object-card" class="lab-ws-card-float" hidden></div>
             </main>
 
             <!-- Right Analysis, Objects, Comparison, Projects, Scenarios Panel -->

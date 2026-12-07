@@ -40,11 +40,13 @@ body.lab-body {
 
 .lab-toolbar {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: thin;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    padding: 8px 12px;
+    gap: 6px;
+    padding: 5px 10px;
     background: var(--lab-surface);
     border-bottom: 1px solid var(--lab-border);
     z-index: 15;
@@ -52,22 +54,36 @@ body.lab-body {
 
 .lab-tb-group {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    flex: 0 0 auto;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
 }
 
 .lab-btn, .lab-select {
     font: inherit;
-    font-size: 12.5px;
+    font-size: 12px;
     font-weight: 600;
-    padding: 6px 10px;
+    padding: 5px 8px;
+    min-height: 34px;
     border-radius: 8px;
     border: 1px solid var(--lab-border);
     background: var(--lab-sunken);
     color: var(--lab-text);
     cursor: pointer;
     white-space: nowrap;
+}
+#lab-ws-search { min-width: 175px; max-width: 240px; }
+#lab-ws-search .ga-ws-search-wrap { min-height: 34px; }
+.lab-ws-card-float {
+    position: absolute;
+    left: 12px;
+    bottom: 12px;
+    z-index: 12;
+    width: min(330px, calc(100% - 24px));
+}
+@media (max-width: 768px) {
+    .lab-ws-card-float { left: 8px; right: 8px; bottom: 8px; width: auto; }
 }
 
 .lab-btn:hover { border-color: var(--lab-primary); }

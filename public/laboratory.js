@@ -7,23 +7,24 @@
     const BASEMAP_DARK = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}';
     const EMPTY_FC = { type: 'FeatureCollection', features: [] };
 
+    const ws = window.GeoAtlasWorkspace;
     const LAYER_DEFS = [
-        { id: 'boundaries', title: 'Муниципальные границы', kind: 'vector', defaultOn: true, opacity: 0.85, legend: [['#1D4ED8', 'Границы МО (OSM ODbL 1.0)']] },
-        { id: 'centers', title: 'Административные центры', kind: 'vector', defaultOn: true, opacity: 1.0, legend: [['#FFFFFF', 'Административные центры']] },
-        { id: 'settlements', title: 'Населённые пункты', kind: 'lazy-geo', defaultOn: false, opacity: 0.9, legend: [['#0F766E', 'Населённые пункты (OSM)']] },
-        { id: 'rivers', title: 'Реки', kind: 'lazy-hydro', defaultOn: true, opacity: 0.85, legend: [['#0284C7', 'Речная сеть']] },
-        { id: 'water', title: 'Водоёмы', kind: 'lazy-hydro', defaultOn: true, opacity: 0.65, legend: [['#3B82F6', 'Водоёмы']] },
-        { id: 'basins', title: 'Водосборы HydroBASINS · локальный ресурс', kind: 'hydro-basins', defaultOn: false, opacity: 0.3, legend: [['#0D9488', 'Бассейны уровня 6 (HydroSHEDS v1)']] },
-        { id: 'stats', title: 'Муниципальная статистика (население)', kind: 'stat', defaultOn: false, opacity: 0.65, legend: [['#1E3A8A', 'Меньше'], ['#0EA5E9', 'Средне'], ['#F59E0B', 'Больше']] },
-        { id: 'hypsometric', title: 'Абсолютные высоты (гипсометрия)', kind: 'terrain-raster', defaultOn: false, opacity: 0.75, legend: [['#1a528f', '<0 м'], ['#71a873', '100–300 м'], ['#b47d56', '1000+ м'], ['#eeefeb', '3000+ м']] },
-        { id: 'slope', title: 'Крутизна склонов (°)', kind: 'terrain-derived', defaultOn: false, opacity: 0.75, legend: [['#d1fae5', '0–5°'], ['#fde047', '5–15°'], ['#fb923c', '15–25°'], ['#ef4444', '≥25°']] },
-        { id: 'aspect', title: 'Экспозиция склонов', kind: 'terrain-derived', defaultOn: false, opacity: 0.75, legend: [['#ef4444', 'С'], ['#eab308', 'В'], ['#06b6d4', 'Ю'], ['#8b5cf6', 'З'], ['#94a3b8', 'Плоские']] },
-        { id: 'tri', title: 'Неоднородность рельефа (TRI)', kind: 'terrain-derived', defaultOn: false, opacity: 0.75, legend: [['#f8fafc', '0 м'], ['#f97316', '50 м'], ['#581c87', '≥150 м']] },
-        { id: 'relief', title: 'Локальный перепад высот (5×5)', kind: 'terrain-derived', defaultOn: false, opacity: 0.75, legend: [['#ecfdf5', '0 м'], ['#facc15', '150 м'], ['#7f1d1d', '≥400 м']] },
-        { id: 'worldcover', title: 'Земной покров ESA WorldCover 2021', kind: 'wc', defaultOn: false, opacity: 0.75, legend: [['#006400', 'Деревья'], ['#ffff4c', 'Травы'], ['#f096ff', 'Пашня'], ['#fa0000', 'Застройка'], ['#0064c8', 'Водоёмы']] },
-        { id: 'sentinel', title: 'Sentinel-2 NDVI · пилот, весна 2025', kind: 'sentinel', defaultOn: false, opacity: 0.75, legend: [['#313695', 'NDVI −1'], ['#f7f7f7', '0'], ['#006837', '+1; вне участка / облака — NoData']] },
-        { id: 'contours', title: 'Горизонтали (MVT z8–z12)', kind: 'contours', defaultOn: false, opacity: 0.85, legend: [['#4A2511', 'Основные горизонтали'], ['#7C4A2D', 'Промежуточные']] },
-        { id: 'spotHeights', title: 'Высотные отметки (DSM)', kind: 'spots', defaultOn: false, opacity: 1.0, legend: [['#B45309', 'Отметки высот DSM (м)']] },
+        { id: 'boundaries', group: 'admin', title: 'Муниципальные границы', kind: 'vector', defaultOn: true, opacity: 0.85, legend: [['#1D4ED8', 'Границы МО (OSM ODbL 1.0)']] },
+        { id: 'centers', group: 'admin', title: 'Административные центры', kind: 'vector', defaultOn: true, opacity: 1.0, legend: [['#FFFFFF', 'Административные центры']] },
+        { id: 'settlements', group: 'settlements', title: 'Населённые пункты', kind: 'lazy-geo', defaultOn: false, opacity: 0.9, legend: [['#0F766E', 'Населённые пункты (OSM)']] },
+        { id: 'rivers', group: 'hydro_osm', title: 'Реки', kind: 'lazy-hydro', defaultOn: true, opacity: 0.85, legend: [['#0284C7', 'Речная сеть']] },
+        { id: 'water', group: 'hydro_osm', title: 'Водоёмы', kind: 'lazy-hydro', defaultOn: true, opacity: 0.65, legend: [['#3B82F6', 'Водоёмы']] },
+        { id: 'basins', group: 'hydrology', title: 'Водосборы HydroBASINS · локальный ресурс', kind: 'hydro-basins', defaultOn: false, opacity: 0.3, legend: [['#0D9488', 'Бассейны уровня 6 (HydroSHEDS v1)']] },
+        { id: 'stats', group: 'statistics', title: 'Муниципальная статистика (население)', kind: 'stat', defaultOn: false, opacity: 0.65, legend: [['#1E3A8A', 'Меньше'], ['#0EA5E9', 'Средне'], ['#F59E0B', 'Больше']] },
+        { id: 'hypsometric', group: 'terrain', title: 'Абсолютные высоты (гипсометрия)', kind: 'terrain-raster', defaultOn: false, opacity: 0.75, legend: [['#1a528f', '<0 м'], ['#71a873', '100–300 м'], ['#b47d56', '1000+ м'], ['#eeefeb', '3000+ м']] },
+        { id: 'slope', group: 'terrain', title: 'Крутизна склонов (°)', kind: 'terrain-derived', defaultOn: false, opacity: 0.75, legend: [['#d1fae5', '0–5°'], ['#fde047', '5–15°'], ['#fb923c', '15–25°'], ['#ef4444', '≥25°']] },
+        { id: 'aspect', group: 'terrain', title: 'Экспозиция склонов', kind: 'terrain-derived', defaultOn: false, opacity: 0.75, legend: [['#ef4444', 'С'], ['#eab308', 'В'], ['#06b6d4', 'Ю'], ['#8b5cf6', 'З'], ['#94a3b8', 'Плоские']] },
+        { id: 'tri', group: 'terrain', title: 'Неоднородность рельефа (TRI)', kind: 'terrain-derived', defaultOn: false, opacity: 0.75, legend: [['#f8fafc', '0 м'], ['#f97316', '50 м'], ['#581c87', '≥150 м']] },
+        { id: 'relief', group: 'terrain', title: 'Локальный перепад высот (5×5)', kind: 'terrain-derived', defaultOn: false, opacity: 0.75, legend: [['#ecfdf5', '0 м'], ['#facc15', '150 м'], ['#7f1d1d', '≥400 м']] },
+        { id: 'contours', group: 'terrain', title: 'Горизонтали (MVT z8–z12)', kind: 'contours', defaultOn: false, opacity: 0.85, legend: [['#4A2511', 'Основные горизонтали'], ['#7C4A2D', 'Промежуточные']] },
+        { id: 'spotHeights', group: 'terrain', title: 'Высотные отметки (DSM)', kind: 'spots', defaultOn: false, opacity: 1.0, legend: [['#B45309', 'Отметки высот DSM (м)']] },
+        { id: 'worldcover', group: 'landcover', title: 'Земной покров ESA WorldCover 2021', kind: 'wc', defaultOn: false, opacity: 0.75, legend: [['#006400', 'Деревья'], ['#ffff4c', 'Травы'], ['#f096ff', 'Пашня'], ['#fa0000', 'Застройка'], ['#0064c8', 'Водоёмы']] },
+        { id: 'sentinel', group: 'satellite', title: 'Sentinel-2 NDVI · пилот, весна 2025', kind: 'sentinel', defaultOn: false, opacity: 0.75, legend: [['#313695', 'NDVI −1'], ['#f7f7f7', '0'], ['#006837', '+1; вне участка / облака — NoData']] },
     ];
 
     const SCENARIOS = [
@@ -53,13 +54,18 @@
         },
     ];
 
+    const _urlParams = new URLSearchParams(location.search);
+    const _urlRegion = ['rostov', 'krasnodar'].includes(_urlParams.get('region')) ? _urlParams.get('region') : undefined;
+    const _savedWs = ws ? ws.state.load('laboratory', { region: 'rostov' }, _urlRegion ? { region: _urlRegion } : {}) : { region: _urlRegion || 'rostov' };
+
     const state = {
-        region: ['rostov', 'krasnodar'].includes(new URLSearchParams(location.search).get('region'))
-            ? new URLSearchParams(location.search).get('region') : 'rostov',
-        mode: '2d',
+        region: ['rostov', 'krasnodar'].includes(_savedWs.region) ? _savedWs.region : 'rostov',
+        mode: _savedWs.mode === '3d' ? '3d' : '2d',
         map: null,
+        adapter: null,
         ready: false,
-        layers: LAYER_DEFS.map((d) => ({ ...d, visible: d.defaultOn })),
+        layers: LAYER_DEFS.map((d) => ({ ...d, visible: _savedWs.layers && _savedWs.layers[d.id] !== undefined ? !!_savedWs.layers[d.id] : d.defaultOn })),
+        availability: { hydro: false, sentinel: false, terrain: {} },
         bundles: {},
         terrainMeta: {},
         spotMarkers: [],
@@ -189,13 +195,22 @@
         state.map.addControl(new maplibregl.ScaleControl({ maxWidth: 110, unit: 'metric' }), 'bottom-right');
 
         state.map.on('load', async () => {
+            state.adapter = ws ? ws.adaptMap(state.map) : null;
             await loadRegion(state.region);
+            if (_savedWs.center && Array.isArray(_savedWs.center) && _savedWs.center.length === 2 && !_urlParams.get('oktmo') && !_urlRegion) {
+                state.map.jumpTo({ center: _savedWs.center, zoom: Number(_savedWs.zoom || 6.7), pitch: state.mode === '3d' ? 45 : 0 });
+            }
+            const urlOktmo = (_urlParams.get('oktmo') || '').replace(/\D/g, '').slice(0, 8);
+            if (urlOktmo) {
+                await focusOktmo(urlOktmo);
+            }
             state.ready = true;
             window._labReady = true;
             updateStatusBar();
             if (state.assignmentContext) await applyAssignmentContext();
             if (state.requestedProjectId) await openProject(state.requestedProjectId);
         });
+        state.map.on('moveend', saveWsState);
         state.map.on('mousemove', (e) => {
             const c = $('lab-status-coords');
             if (c) c.textContent = `Курсор: ${e.lngLat.lat.toFixed(5)}° с. ш., ${e.lngLat.lng.toFixed(5)}° в. д.`;
@@ -253,7 +268,54 @@
             state.map.fitBounds([[bundle.bounds[0][1], bundle.bounds[0][0]], [bundle.bounds[1][1], bundle.bounds[1][0]]], { padding: 40, duration: 400 });
         }
         await syncActiveLayers();
+        await refreshLayerAvailability(region);
         populateCompareSelect();
+        saveWsState();
+    }
+
+    function saveWsState() {
+        if (!ws || !state.map) return;
+        const c = state.map.getCenter();
+        const lyrFlags = {};
+        state.layers.forEach((l) => { lyrFlags[l.id] = !!l.visible; });
+        ws.state.save('laboratory', {
+            region: state.region,
+            center: [Number(c.lng.toFixed(5)), Number(c.lat.toFixed(5))],
+            zoom: Number(state.map.getZoom().toFixed(2)),
+            mode: state.mode,
+            layers: lyrFlags,
+        });
+    }
+
+    async function refreshLayerAvailability(region) {
+        try {
+            const [hydroRes, sentRes, tMeta] = await Promise.all([
+                fetch('/api/hydrology/catalog').then((r) => r.ok ? r.json() : null).catch(() => null),
+                fetch('/api/remote-sensing/catalog').then((r) => r.ok ? r.json() : null).catch(() => null),
+                ensureTerrainMeta(region),
+            ]);
+            state.availability.hydro = !!(hydroRes?.regions?.[region]?.available);
+            state.availability.sentinel = !!(sentRes?.regions?.[region]?.spring?.available);
+            state.availability.terrain = tMeta || null;
+        } catch (_) {}
+        renderLayerManager();
+    }
+
+    async function focusOktmo(oktmo) {
+        const bundle = await ensureBundle(state.region);
+        const feat = (bundle.features || []).find((f) => String(f.oktmo) === String(oktmo));
+        if (!feat || !ws || !state.adapter) return;
+        const t = (bundle.territories || {})[oktmo] || {};
+        const res = await fetch(`/api/map-workspace/search?region=${encodeURIComponent(state.region)}&q=${encodeURIComponent(oktmo)}&limit=1`)
+            .then((r) => r.ok ? r.json() : null).catch(() => null);
+        const item = res?.results?.[0] || {
+            oktmo, name: t.name || feat.name, region: state.region,
+            region_title: REGION_TITLES[state.region], type_label: 'Муниципальное образование',
+            metrics: { area_km2: t.area_km2 },
+            capabilities: { passport: true, analytics: true, laboratory: false, terrain3d: true, studio: true, timeline: true },
+        };
+        state.adapter.focus(item);
+        ws.showObjectCard($('lab-object-card'), item, { capabilities: { ...item.capabilities, laboratory: false } });
     }
 
     function clearTerrainSources() {
@@ -446,37 +508,69 @@
         renderLegend();
     }
 
+    function isLayerAvailable(lyr) {
+        if (lyr.id === 'basins') return !!state.availability.hydro;
+        if (lyr.id === 'sentinel') return !!state.availability.sentinel;
+        if (['hypsometric', 'slope', 'aspect', 'tri', 'relief', 'contours', 'spotHeights'].includes(lyr.id)) {
+            const meta = state.availability.terrain;
+            if (!meta) return true; // Keep selectable before metadata resolves unless missing
+            if (lyr.id === 'hypsometric' || lyr.id === 'spotHeights') return !!meta.version;
+            return !!(meta.derived_layers && meta.derived_layers[lyr.id]);
+        }
+        return true;
+    }
+
     function renderLayerManager() {
         const list = $('lab-layers-list');
         if (!list) return;
         list.innerHTML = '';
+        const order = ws ? ws.LAYER_GROUP_ORDER : [['admin', 'Слои карты']];
+        const grouped = new Map(order.map(([k, title]) => [k, { title, items: [] }]));
         state.layers.forEach((lyr, idx) => {
-            const row = document.createElement('div');
-            row.className = 'lab-layer-row';
-            row.innerHTML = `
-                <div class="lab-layer-top">
-                    <label><input type="checkbox" ${lyr.visible ? 'checked' : ''} data-lid="${lyr.id}"> ${escapeHtml(lyr.title)}</label>
-                    <div>
-                        <button type="button" class="lab-icon-btn" data-up="${idx}" title="Выше">↑</button>
-                        <button type="button" class="lab-icon-btn" data-dn="${idx}" title="Ниже">↓</button>
+            if (!isLayerAvailable(lyr)) return;
+            const gKey = grouped.has(lyr.group) ? lyr.group : 'admin';
+            grouped.get(gKey).items.push({ lyr, idx });
+        });
+        grouped.forEach((grp, key) => {
+            if (!grp.items.length) return;
+            const details = document.createElement('details');
+            details.className = 'ga-ws-layer-group';
+            details.open = ['admin', 'hydro_osm', 'terrain', 'landcover'].includes(key);
+            const sum = document.createElement('summary');
+            sum.textContent = `${grp.title} (${grp.items.length})`;
+            const body = document.createElement('div');
+            body.className = 'ga-ws-layer-group-body';
+            grp.items.forEach(({ lyr, idx }) => {
+                const row = document.createElement('div');
+                row.className = 'lab-layer-row';
+                row.innerHTML = `
+                    <div class="lab-layer-top">
+                        <label><input type="checkbox" ${lyr.visible ? 'checked' : ''} data-lid="${lyr.id}"> ${escapeHtml(lyr.title)}</label>
+                        <div>
+                            <button type="button" class="lab-icon-btn" data-up="${idx}" title="Выше">↑</button>
+                            <button type="button" class="lab-icon-btn" data-dn="${idx}" title="Ниже">↓</button>
+                        </div>
                     </div>
-                </div>
-                <div class="lab-layer-controls">
-                    <span class="lab-muted">Прозрачн.</span>
-                    <input type="range" min="15" max="100" step="5" value="${Math.round(lyr.opacity * 100)}" data-op="${lyr.id}">
-                </div>
-            `;
-            row.querySelector(`input[data-lid="${lyr.id}"]`).addEventListener('change', (e) => {
-                lyr.visible = !!e.target.checked;
-                syncActiveLayers();
+                    <div class="lab-layer-controls">
+                        <span class="lab-muted">Прозрачн.</span>
+                        <input type="range" min="15" max="100" step="5" value="${Math.round(lyr.opacity * 100)}" data-op="${lyr.id}">
+                    </div>
+                `;
+                row.querySelector(`input[data-lid="${lyr.id}"]`).addEventListener('change', (e) => {
+                    lyr.visible = !!e.target.checked;
+                    syncActiveLayers();
+                    saveWsState();
+                });
+                row.querySelector(`input[data-op="${lyr.id}"]`).addEventListener('input', (e) => {
+                    lyr.opacity = Number(e.target.value) / 100;
+                    syncActiveLayers();
+                });
+                row.querySelector(`button[data-up="${idx}"]`).addEventListener('click', () => moveLayerOrder(idx, -1));
+                row.querySelector(`button[data-dn="${idx}"]`).addEventListener('click', () => moveLayerOrder(idx, 1));
+                body.appendChild(row);
             });
-            row.querySelector(`input[data-op="${lyr.id}"]`).addEventListener('input', (e) => {
-                lyr.opacity = Number(e.target.value) / 100;
-                syncActiveLayers();
-            });
-            row.querySelector(`button[data-up="${idx}"]`).addEventListener('click', () => moveLayerOrder(idx, -1));
-            row.querySelector(`button[data-dn="${idx}"]`).addEventListener('click', () => moveLayerOrder(idx, 1));
-            list.appendChild(row);
+            details.append(sum, body);
+            list.appendChild(details);
         });
     }
 
@@ -1203,11 +1297,44 @@
         $('lab-btn-2d3d')?.addEventListener('click', () => {
             state.mode = state.mode === '3d' ? '2d' : '3d';
             state.map?.easeTo({ pitch: state.mode === '3d' ? 45 : 0, duration: 300 });
+            saveWsState();
         });
-        $('lab-btn-fullscreen')?.addEventListener('click', () => {
-            if (document.fullscreenElement) document.exitFullscreen();
-            else $('lab-shell')?.requestFullscreen();
+        $('lab-btn-reset-extent')?.addEventListener('click', () => {
+            const b = state.bundles[state.region]?.bounds;
+            if (b && state.adapter) state.adapter.resetExtent([[b[0][1], b[0][0]], [b[1][1], b[1][0]]]);
         });
+        $('lab-btn-reset-state')?.addEventListener('click', () => {
+            ws?.state.reset('laboratory');
+            state.layers = LAYER_DEFS.map((d) => ({ ...d, visible: d.defaultOn }));
+            renderLayerManager();
+            syncActiveLayers();
+            ws?.showObjectCard($('lab-object-card'), null);
+            const b = state.bundles[state.region]?.bounds;
+            if (b && state.adapter) state.adapter.resetExtent([[b[0][1], b[0][0]], [b[1][1], b[1][0]]]);
+        });
+        if (ws) {
+            ws.bindFullscreen($('lab-btn-fullscreen'), $('lab-shell'), {
+                getMap: () => state.map,
+                labelIdle: '⛶',
+                labelActive: '✕',
+            });
+            ws.mountSearch($('lab-ws-search'), {
+                getRegion: () => state.region,
+                placeholder: 'Поиск МО или НП…',
+                onSelect: (it) => {
+                    state.adapter?.focus(it);
+                    ws.showObjectCard($('lab-object-card'), it, {
+                        capabilities: { ...(it.capabilities || {}), laboratory: false },
+                    });
+                },
+            });
+            ws.mountExportMenu($('lab-ws-export'), [
+                { id: 'png', label: '🖼️ Карта PNG', onClick: () => exportReport('png') },
+                { id: 'pdf', label: '📄 Отчёт PDF', onClick: () => exportReport('pdf') },
+                { id: 'csv', label: '📊 Таблица CSV', onClick: () => exportReport('csv') },
+                { id: 'geojson', label: '🧭 Объекты GeoJSON', onClick: () => $('lab-export-geojson')?.click() },
+            ]);
+        }
         $('lab-cmp-add')?.addEventListener('click', () => {
             const sel = $('lab-cmp-select');
             if (!sel || !sel.value || state.compareItems.length >= 5) return;

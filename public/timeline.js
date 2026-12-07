@@ -106,7 +106,8 @@
   function updateUrl() { const p=new URLSearchParams({region:state.region,indicator:state.indicator,year:String(state.year),
     year_a:$('tl-year-a').value,year_end:$('tl-year-end').value});
     if(state.selected[0])p.set('oktmo',state.selected[0]);if(state.compare){p.set('compare','1');p.set('indicator_b',state.indicatorB);p.set('year_b',String(state.yearB));}
-    if(state.assignment)p.set('assignment',state.assignment.id);params=p;history.replaceState(null,'',`/timeline?${p}`); }
+    if(state.assignment)p.set('assignment',state.assignment.id);params=p;history.replaceState(null,'',`/timeline?${p}`);
+    if(window.GeoAtlasWorkspace)window.GeoAtlasWorkspace.state.save('timeline',{region:state.region,indicator:state.indicator}); }
   function updateYear(year) {state.year=validYear(state.data,year);$('tl-year').value=String(state.year);$('tl-year-range').value=String(state.data.years.indexOf(state.year));
     renderMap('a');renderAnalysis();updateUrl();}
   function step(direction) {const list=years(state.data),i=list.indexOf(state.year),next=i+direction;
@@ -192,19 +193,66 @@
     divider.onpointermove=e=>{if(!divider.hasPointerCapture(e.pointerId))return;const rect=$('tl-maps').getBoundingClientRect();
       $('tl-maps').style.setProperty('--swipe',`${Math.max(10,Math.min(90,100*(e.clientX-rect.left)/rect.width))}%`);};
     $('tl-panel-toggle').onclick=()=>{const hidden=$('tl-analysis').classList.toggle('collapsed');$('tl-panel-toggle').setAttribute('aria-expanded',String(!hidden));};
-    $('tl-fullscreen').onclick=()=>document.fullscreenElement?document.exitFullscreen():$('tl-workspace').requestFullscreen();
-    document.addEventListener('fullscreenchange',()=>setTimeout(()=>{state.mapA?.resize();state.mapB?.resize();},100));
-    $('tl-csv').onclick=()=>location.href=url('/api/timeline/export.csv',{region:state.region,indicator:state.indicator,
+    const tlCsvHandler=()=>location.href=url('/api/timeline/export.csv',{region:state.region,indicator:state.indicator,
       ...(state.selected.length===1?{oktmo:state.selected[0]}:state.selected.length>1?{items:state.selected.join(',')}:{})});
+    $('tl-csv').onclick=tlCsvHandler;
     $('tl-png').onclick=downloadPng;$('tl-pdf').onclick=()=>window.print();$('tl-save').onclick=saveResearch;
+    const ws=window.GeoAtlasWorkspace;
+    if(ws){
+      ws.bindFullscreen($('tl-fullscreen'),$('tl-workspace'),{
+        getMap:()=>state.mapA,
+        labelIdle:'Полный экран',
+        labelActive:'Выйти из полного экрана',
+        onChange:()=>{state.mapA?.resize();state.mapB?.resize();}
+      });
+      ws.mountSearch($('tl-ws-search'),{
+        getRegion:()=>state.region||'rostov',
+        placeholder:'Поиск муниципалитета / центра…',
+        onSelect:async(item)=>{
+          if(item.region&&validRegion(item.region)&&item.region!==state.region){
+            $('tl-region').value=item.region;
+            await load(item.region,state.indicator);
+          }
+          if(state.mapA)ws.adaptMap(state.mapA).focus(item);
+          ws.showObjectCard($('tl-object-card'),item,{
+            capabilities:{passport:Boolean(item.oktmo),laboratory:true,analytics:Boolean(item.oktmo),terrain3d:Boolean(item.oktmo)},
+            onClose:()=>ws.showObjectCard($('tl-object-card'),null)
+          });
+        }
+      });
+      ws.mountExportMenu($('tl-ws-export'),[
+        {id:'csv',label:'CSV рядов',onClick:tlCsvHandler},
+        {id:'png',label:'PNG карты',onClick:downloadPng},
+        {id:'pdf',label:'Печать / PDF отчёта',onClick:()=>window.print()}
+      ],{label:'Экспорт'});
+      if($('tl-ws-reset-extent'))$('tl-ws-reset-extent').onclick=()=>{
+        const b=state.geometry?.bounds;
+        if(b?.length===2&&state.mapA)state.mapA.fitBounds([[b[0][1],b[0][0]],[b[1][1],b[1][0]]],{padding:25,duration:300});
+      };
+      if($('tl-ws-reset-state'))$('tl-ws-reset-state').onclick=()=>{
+        ws.state.reset('timeline');
+        ws.showObjectCard($('tl-object-card'),null);
+        $('tl-region').value='rostov';
+        load('rostov','population_avg');
+      };
+    }else{
+      $('tl-fullscreen').onclick=()=>document.fullscreenElement?document.exitFullscreen():$('tl-workspace').requestFullscreen();
+      document.addEventListener('fullscreenchange',()=>setTimeout(()=>{state.mapA?.resize();state.mapB?.resize();},100));
+    }
     document.addEventListener('keydown',e=>{if(['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;
       if(e.key==='ArrowLeft'){step(-1);e.preventDefault();}if(e.key==='ArrowRight'){step(1);e.preventDefault();}if(e.key===' '){play();e.preventDefault();}});
     new MutationObserver(()=>{const dark=document.documentElement.dataset.theme==='dark';for(const map of [state.mapA,state.mapB])if(map?.getLayer('base-light')){
       map.setLayoutProperty('base-light','visibility',dark?'none':'visible');map.setLayoutProperty('base-dark','visibility',dark?'visible':'none');}}
     ).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
   }
-  async function init(){bind();await educationContext();state.region=validRegion(params.get('region'))?params.get('region'):'rostov';
-    state.indicator=params.get('indicator')||'population_avg';state.indicatorB=params.get('indicator_b')||state.indicator;
+  async function init(){bind();await educationContext();
+    const ws=window.GeoAtlasWorkspace;
+    const overrides={};
+    if(validRegion(params.get('region')))overrides.region=params.get('region');
+    if(params.get('indicator'))overrides.indicator=params.get('indicator');
+    const restored=ws?ws.state.load('timeline',{region:'rostov',indicator:'population_avg'},overrides):{region:'rostov',indicator:'population_avg',...overrides};
+    state.region=validRegion(restored.region)?restored.region:'rostov';
+    state.indicator=restored.indicator||'population_avg';state.indicatorB=params.get('indicator_b')||state.indicator;
     state.compare=params.get('compare')==='1';$('tl-region').value=state.region;await load(state.region,state.indicator);}
   init();
 })();
