@@ -297,6 +297,48 @@ print(f'NumPy {np.__version__}; CPU baseline {sorted(baseline)}; worldcover impo
                 raise RuntimeError(f"Unexpected tile response: {response.status} {content_type}")
             if not tile.startswith(b"\x89PNG\r\n\x1a\n") or struct.unpack(">II", tile[16:24]) != (256, 256):
                 raise RuntimeError("WorldCover tile is missing or transparent fallback was returned")
+        # Publish into the disposable volume, replace the container, then read
+        # both the SQLite registry and geometry through the new process.
+        seed_map = """
+import json, map_manager
+features = [{'type':'Feature','properties':{'code':str(i),'name':f'Test {i}'},
+    'geometry':{'type':'Polygon','coordinates':[[[38+i,47],[38.1+i,47],[38.1+i,47.1],[38+i,47.1],[38+i,47]]]}}
+    for i in (0,1)]
+draft = map_manager.create_draft(json.dumps({'type':'FeatureCollection','features':features}).encode(),
+    'smoke.geojson', 'Smoke map')
+map_manager.configure(draft['id'], 1, {'name_field':'name','id_field':'code',
+    'source':'Synthetic smoke fixture','license':'Test only','rights_confirmed':True,'legal_reviewed':True})
+map_manager.verify(draft['id'], 1)
+print(map_manager.publish(draft['id'], 1)['slug'])
+"""
+        slug = docker("exec", container, "python", "-c", seed_map).strip().splitlines()[-1]
+        if not slug.startswith("map-"):
+            raise RuntimeError(f"Map Manager did not publish a region: {slug}")
+        docker("rm", "--force", container)
+        container_created = False
+        container = "geoatlas_smoke_replacement_" + suffix
+        docker("run", "--detach", "--name", container,
+               "--mount", f"type=volume,src={volume},dst=/app/data",
+               "--publish", "127.0.0.1::8000", image)
+        container_created = True
+        binding = docker("port", container, "8000/tcp").splitlines()[0]
+        url = "http://127.0.0.1:" + binding.rsplit(":", 1)[1]
+        wait_for_health(container, url)
+        with urllib.request.urlopen(url + "/api/user-maps", timeout=10) as response:
+            if slug not in {item["slug"] for item in json.load(response)["regions"]}:
+                raise RuntimeError("Published user region was lost after container replacement")
+        login = urllib.request.Request(url + "/api/auth/login",
+            data=json.dumps({"email": "smoke@example.test", "password": "SmokePass123!"}).encode(),
+            headers={"Content-Type": "application/json", "X-Forwarded-Proto": "https"}, method="POST")
+        with urllib.request.urlopen(login, timeout=10) as response:
+            session_cookie = response.headers.get("Set-Cookie", "").split(";", 1)[0]
+        for path in (f"/map/{slug}", f"/api/user-maps/{slug}/geometry"):
+            request = urllib.request.Request(url + path, headers={"Cookie": session_cookie,
+                "Sec-Fetch-Site": "same-origin", "X-Forwarded-Proto": "https"})
+            with urllib.request.urlopen(request, timeout=15) as response:
+                if response.status != 200 or not response.read():
+                    raise RuntimeError(f"User map lost after container replacement: {path}")
+        print("Map Manager SQLite registry and geometry survived container replacement", flush=True)
         print(f"Uvicorn, home, login, map, analytics and WorldCover tile OK ({len(tile)} bytes)", flush=True)
         passed = True
     finally:

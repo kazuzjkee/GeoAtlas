@@ -532,6 +532,45 @@ def _migrate_v6_legal_compliance(conn: sqlite3.Connection) -> None:
     """)
 
 
+def _migrate_v7_user_maps(conn: sqlite3.Connection) -> None:
+    """Persistent, versioned maps stored separately from bundled cartography."""
+    conn.executescript("""
+        CREATE TABLE IF NOT EXISTS user_maps (
+            id TEXT PRIMARY KEY,
+            slug TEXT NOT NULL UNIQUE,
+            title TEXT NOT NULL,
+            description TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','verified','published','hidden','error')),
+            current_version INTEGER NOT NULL DEFAULT 0,
+            created_at REAL NOT NULL,
+            updated_at REAL NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS user_map_versions (
+            map_id TEXT NOT NULL REFERENCES user_maps(id) ON DELETE CASCADE,
+            version INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','verified','published','hidden','error')),
+            staging_name TEXT NOT NULL DEFAULT '',
+            geometry_path TEXT NOT NULL DEFAULT '',
+            sha256 TEXT NOT NULL DEFAULT '',
+            size_bytes INTEGER NOT NULL DEFAULT 0,
+            object_count INTEGER NOT NULL DEFAULT 0,
+            crs TEXT NOT NULL DEFAULT '',
+            fields_json TEXT NOT NULL DEFAULT '[]',
+            name_field TEXT NOT NULL DEFAULT '',
+            id_field TEXT NOT NULL DEFAULT '',
+            source TEXT NOT NULL DEFAULT '',
+            license TEXT NOT NULL DEFAULT '',
+            source_date TEXT NOT NULL DEFAULT '',
+            rights_confirmed INTEGER NOT NULL DEFAULT 0,
+            legal_reviewed INTEGER NOT NULL DEFAULT 0,
+            created_at REAL NOT NULL,
+            updated_at REAL NOT NULL,
+            PRIMARY KEY(map_id, version)
+        );
+        CREATE INDEX IF NOT EXISTS idx_user_maps_status ON user_maps(status, updated_at DESC);
+    """)
+
+
 SCHEMA_MIGRATIONS = (
     (1, "2.3.1_core_and_lab_projects", _migrate_v1_core_columns_and_indexes),
     (2, "2.3.1_lab_and_error_indexes", _migrate_v2_lab_and_error_indexes),
@@ -539,6 +578,7 @@ SCHEMA_MIGRATIONS = (
     (4, "2.3.2_education_work", _migrate_v4_education_work),
     (5, "3.0.0_edu_atlases", _migrate_v5_edu_atlases),
     (6, "3.0.0_rc2_legal_compliance", _migrate_v6_legal_compliance),
+    (7, "3.1.1_persistent_user_maps", _migrate_v7_user_maps),
 )
 
 

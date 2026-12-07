@@ -113,7 +113,7 @@ def test_rc_security_proxy_zip_upload_and_gadm_surface(rc_db, monkeypatch):
     index_html = (ROOT / "index.html").read_text(encoding="utf-8")
     assert "GADM" not in index_html
 
-    server.app.dependency_overrides[server.check_admin] = lambda: {"id": 1, "role": "admin", "full_name": "Admin"}
+    server.app.dependency_overrides[server.check_strict_admin] = lambda: {"id": 1, "role": "admin", "full_name": "Admin"}
     client = TestClient(server.app)
 
     # Zip bomb (> 200 files) rejected before extraction
@@ -121,12 +121,12 @@ def test_rc_security_proxy_zip_upload_and_gadm_surface(rc_db, monkeypatch):
     with zipfile.ZipFile(buf, "w") as zf:
         for idx in range(205):
             zf.writestr(f"f_{idx}.txt", "x")
-    resp_many = client.post("/api/upload-map", files={"file": ("many.zip", buf.getvalue(), "application/zip")})
+    resp_many = client.post("/api/upload-map", files={"file": ("many.zip", buf.getvalue(), "application/zip")}, data={"region_name":"Тест"})
     assert resp_many.status_code == 400
 
     # Oversized archive (> 50 MB) rejected with 413
     oversized = b"PK\x05\x06" + b"\x00" * (50 * 1024 * 1024 + 100)
-    resp_big = client.post("/api/upload-map", files={"file": ("big.zip", oversized, "application/zip")})
+    resp_big = client.post("/api/upload-map", files={"file": ("big.zip", oversized, "application/zip")}, data={"region_name":"Тест"})
     assert resp_big.status_code == 413
 
     # Disabled Russia / GADM endpoints remain blocked for authenticated users (and never exposed to anonymous users)

@@ -1,44 +1,148 @@
-"""Synthetic end-to-end check of the existing, provisional Shapefile importer."""
-
+"""Persistent Map Manager contract with synthetic Shapefile and isolated SQLite."""
 from io import BytesIO
-from pathlib import Path
+import json
 import zipfile
-
 import geopandas as gpd
 from shapely.geometry import Polygon
 
 
-def test_upload_map_generates_real_html_from_synthetic_zip(client, tmp_path, monkeypatch):
-    import main
-    import server
+def archive(tmp_path):
+    shp=tmp_path/'districts.shp'
+    gpd.GeoDataFrame({'CODE':['01','02'],'NAME':['Первый','Второй']},
+        geometry=[Polygon([(38,47),(38.2,47),(38.2,47.2),(38,47.2)]),
+                  Polygon([(38.2,47),(38.4,47),(38.4,47.2),(38.2,47.2)])],crs='EPSG:4326').to_file(shp,encoding='utf-8')
+    buf=BytesIO()
+    with zipfile.ZipFile(buf,'w') as out:
+        for part in tmp_path.glob('districts.*'):out.write(part,part.name)
+    return buf.getvalue()
 
-    maps_dir = tmp_path / "maps"
-    monkeypatch.setattr(main, "MAPS_DIR", str(maps_dir))
-    monkeypatch.setattr(server, "MAPS_DIR", str(maps_dir))
-    shp = tmp_path / "districts.shp"
-    gpd.GeoDataFrame(
-        {"NAME": ["Synthetic district"]},
-        geometry=[Polygon([(38, 47), (38.2, 47), (38.2, 47.2), (38, 47.2)])],
-        crs="EPSG:4326",
-    ).to_file(shp, encoding="utf-8")
-    archive = BytesIO()
-    with zipfile.ZipFile(archive, "w") as out:
-        for part in tmp_path.glob("districts.*"):
-            out.write(part, part.name)
 
-    try:
-        response = client.post(
-            "/api/upload-map",
-            files={"file": ("synthetic.zip", archive.getvalue(), "application/zip")},
-            data={"region_name": "Synthetic UX Test"},
-        )
-        assert response.status_code == 200, response.text
-        result = response.json()
-        assert result["districts_count"] == 1
-        html = (maps_dir / result["filename"]).read_text(encoding="utf-8")
-        assert "Synthetic district" in html
-        assert "leaflet" in html.lower()
-        assert (maps_dir / f"{result['slug']}_meta.json").is_file()
-        assert result["slug"] in server.REGIONS_INFO
-    finally:
-        server.REGIONS_INFO.pop("synthetic_ux_test", None)
+def test_user_map_import_publish_restart_and_visibility(client,tmp_path,monkeypatch):
+    import db,map_manager,auth_service,server,secrets
+    from fastapi.testclient import TestClient
+    monkeypatch.setattr(db,'DATA_DIR',str(tmp_path))
+    monkeypatch.setattr(db,'DB_FILE',str(tmp_path/'geoatlas.db'))
+    db.init_db()
+    user,_=db.upsert_pending_registration_user('map-student@example.test','Map Student','TEST',
+        auth_service.hash_password('Test12345!'))
+    db.mark_user_email_verified('map-student@example.test')
+    token=secrets.token_urlsafe(32)
+    db.create_user_session(auth_service.hash_token(token,'session'),int(user['id']))
+    student_client=TestClient(server.app)
+    student_client.cookies.set(server.SESSION_COOKIE_NAME,token)
+    student_client.headers.update({'Sec-Fetch-Site':'same-origin'})
+    response=client.post('/api/upload-map',files={'file':('synthetic.zip',archive(tmp_path),'application/zip')},
+                         data={'region_name':'Тестовый регион'})
+    assert response.status_code==200,response.text
+    draft=response.json(); assert draft['object_count']==2 and draft['status']=='draft'
+    slug,map_id=draft['slug'],draft['id']
+    registry=client.get('/api/admin/user-maps')
+    assert registry.status_code==200
+    assert {item['id'] for item in registry.json()['builtin']}=={'rostov','krasnodar'}
+    assert any(item['id']==map_id for item in registry.json()['imported'])
+    assert all(item['slug']!=slug for item in client.get('/api/user-maps').json()['regions'])
+    assert student_client.get(f'/map/{slug}').status_code==404
+    base=f'/api/admin/user-maps/{map_id}/versions/1'
+    values={'title':'Тестовый регион','name_field':'NAME','id_field':'CODE','source':'Синтетическая фикстура',
+        'license':'Только тест','source_date':'2026-01-01','rights_confirmed':True,'legal_reviewed':True}
+    assert client.patch(f'{base}/configure',json=values).status_code==200
+    preview=client.get(f'{base}/preview')
+    assert preview.status_code==200 and len(preview.json()['features'])==2
+    verified=client.post(f'{base}/verify'); assert verified.status_code==200,verified.text
+    assert client.post(f'{base}/publish').status_code==200
+    assert student_client.get(f'/map/{slug}').status_code==200
+    geometry=student_client.get(f'/api/user-maps/{slug}/geometry')
+    assert geometry.status_code==200
+    assert [f['properties']['name'] for f in geometry.json()['features']]==['Первый','Второй']
+    manifest=json.loads((map_manager.root()/map_id/'v1'/'manifest.json').read_text())
+    assert manifest['sha256']==verified.json()['sha256']
+    db.init_db()  # New process reopens the same data paths.
+    assert student_client.get(f'/map/{slug}').status_code==200
+    assert any(item['slug']==slug for item in client.get('/api/user-maps').json()['regions'])
+    assert client.post(f'/api/admin/user-maps/{map_id}/visibility',json={'status':'hidden'}).status_code==200
+    assert student_client.get(f'/map/{slug}').status_code==404
+    assert student_client.get(f'/api/user-maps/{slug}/geometry').status_code==404
+    assert client.post(f'/api/admin/user-maps/{map_id}/visibility',json={'status':'published'}).status_code==200
+    assert student_client.get(f'/map/{slug}').status_code==200
+    assert client.delete(f'/api/admin/user-maps/{map_id}').status_code==409
+    assert client.post(f'/api/admin/user-maps/{map_id}/visibility',json={'status':'hidden'}).status_code==200
+    with db._conn() as conn:
+        conn.execute("INSERT INTO lab_projects(user_id,title,region,state_json,created_at,updated_at) VALUES(?,?,?,?,1,1)",
+                     (int(user['id']),'Связанный проект',slug,'{}'))
+        conn.commit()
+    assert client.delete(f'/api/admin/user-maps/{map_id}').status_code==409
+    with db._conn() as conn:
+        conn.execute("DELETE FROM lab_projects WHERE region=?",(slug,))
+        conn.commit()
+    assert client.delete(f'/api/admin/user-maps/{map_id}').status_code==200
+    assert student_client.get(f'/map/{slug}').status_code==404
+
+
+def test_user_map_rejects_unsafe_inputs(client,tmp_path,monkeypatch):
+    import db
+    monkeypatch.setattr(db,'DATA_DIR',str(tmp_path));monkeypatch.setattr(db,'DB_FILE',str(tmp_path/'geoatlas.db'))
+    db.init_db()
+    invalid={'type':'FeatureCollection','features':[{'type':'Feature','properties':{'id':'a','name':'A'},
+        'geometry':{'type':'Point','coordinates':[38,47]}}]}
+    response=client.post('/api/upload-map',files={'file':('bad.geojson',json.dumps(invalid).encode(),'application/geo+json')},
+                         data={'region_name':'Плохой'})
+    assert response.status_code==400
+    buf=BytesIO()
+    with zipfile.ZipFile(buf,'w') as out:out.writestr('../escape.shp',b'unsafe')
+    response=client.post('/api/upload-map',files={'file':('evil.zip',buf.getvalue(),'application/zip')},
+                         data={'region_name':'Плохой'})
+    assert response.status_code==400
+
+
+def test_user_map_permissions_review_and_versions(client,anon_client,tmp_path,monkeypatch):
+    import db
+    monkeypatch.setattr(db,'DATA_DIR',str(tmp_path));monkeypatch.setattr(db,'DB_FILE',str(tmp_path/'geoatlas.db'))
+    db.init_db()
+    data={'type':'FeatureCollection','features':[
+        {'type':'Feature','properties':{'code':'01','name':'Один'},'geometry':{'type':'Polygon',
+            'coordinates':[[[38,47],[38.1,47],[38.1,47.1],[38,47.1],[38,47]]]}},
+        {'type':'Feature','properties':{'code':'02','name':'Два'},'geometry':{'type':'Polygon',
+            'coordinates':[[[39,47],[39.1,47],[39.1,47.1],[39,47.1],[39,47]]]}}]}
+    payload=json.dumps(data,ensure_ascii=False).encode()
+    url='/api/upload-map'
+    args={'files':{'file':('test.geojson',payload,'application/geo+json')},'data':{'region_name':'Версионная карта'}}
+    assert anon_client.post(url,**args).status_code==401
+    first=client.post(url,**args); assert first.status_code==200,first.text
+    item=first.json(); base=f"/api/admin/user-maps/{item['id']}/versions/1"
+    values={'name_field':'name','id_field':'code','source':'Тест','license':'Только тест'}
+    assert client.patch(f'{base}/configure',json=values).status_code==200
+    assert client.post(f'{base}/verify').status_code==200
+    assert client.post(f'{base}/publish').status_code==409  # no rights/legal confirmation
+    values.update(rights_confirmed=True,legal_reviewed=True)
+    assert client.patch(f'{base}/configure',json=values).status_code==200
+    assert client.post(f'{base}/verify').status_code==200
+    assert client.post(f'{base}/publish').status_code==200
+    second=client.post(url,files=args['files'],data={**args['data'],'map_id':item['id']})
+    assert second.status_code==200 and second.json()['version']==2
+    assert item['slug'] in {x['slug'] for x in client.get('/api/user-maps').json()['regions']}
+    assert client.get(f"/api/admin/user-maps/{item['id']}").json()['version']==2
+    assert anon_client.get(f"/api/admin/user-maps/{item['id']}").status_code==401
+
+
+def test_missing_shapefile_crs_requires_explicit_admin_input(client,tmp_path,monkeypatch):
+    import db
+    monkeypatch.setattr(db,'DATA_DIR',str(tmp_path));monkeypatch.setattr(db,'DB_FILE',str(tmp_path/'geoatlas.db'))
+    db.init_db()
+    archive(tmp_path)
+    buf=BytesIO()
+    with zipfile.ZipFile(buf,'w') as out:
+        for suffix in ('.shp','.shx','.dbf'):
+            part=tmp_path/f'districts{suffix}'
+            out.write(part,part.name)
+    draft=client.post('/api/upload-map',files={'file':('no-prj.zip',buf.getvalue(),'application/zip')},
+                      data={'region_name':'Без CRS'})
+    assert draft.status_code==200,draft.text
+    item=draft.json(); assert not item['crs']
+    base=f"/api/admin/user-maps/{item['id']}/versions/1"
+    values={'name_field':'NAME','id_field':'CODE','source':'Тест','license':'Только тест'}
+    assert client.patch(f'{base}/configure',json=values).status_code==200
+    assert client.get(f'{base}/preview').status_code==400
+    assert client.post(f'{base}/verify').status_code==400
+    values['source_crs']='EPSG:4326'
+    assert client.patch(f'{base}/configure',json=values).status_code==200
+    assert client.get(f'{base}/preview').status_code==200

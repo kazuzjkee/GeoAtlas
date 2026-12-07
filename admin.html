@@ -538,140 +538,49 @@
 
     <!-- ВКЛАДКА 4: УПРАВЛЕНИЕ КАРТАМИ -->
     <div class="admin-tab-pane" id="tab-maps" style="display: none;">
-        <!-- ЗАГРУЗКА И ГЕНЕРАЦИЯ НОВЫХ КАРТ (SHAPEFILE ZIP) -->
         <section class="section-card" id="map-upload-section">
-            <div class="section-header">
-                <div class="section-title">
-                    <span>📤</span> <span>Пробная генерация карты (Shapefile ZIP)</span>
+            <div class="section-header"><div class="section-title"><span>🗺️</span> <span>Менеджер карт</span></div></div>
+            <p>Импорт создаёт закрытый черновик. Опубликованные карты хранятся в постоянном каталоге и доступны в каталоге регионов.</p>
+            <ol class="mm-steps" aria-label="Этапы импорта"><li>Загрузка</li><li>Структура</li><li>Атрибуты</li><li>Предпросмотр</li><li>Публикация</li></ol>
+            <form id="map-upload-form" onsubmit="handleMapUploadSubmit(event)">
+                <label class="form-label" for="upload-region-name">Название карты</label>
+                <input class="form-input" id="upload-region-name" required maxlength="160" placeholder="Название региона">
+                <div class="map-dropzone" id="map-dropzone">
+                    <div id="dropzone-title">Выберите ZIP Shapefile или GeoJSON</div>
+                    <div id="dropzone-subtitle">До 50 МБ, один полигональный слой</div>
+                    <div id="dropzone-file-display" hidden></div>
+                    <input type="file" id="map-file-input" accept=".zip,.geojson,application/geo+json" onchange="handleMapFileSelected(this.files)">
                 </div>
-                <span style="font-size: 11px; color: #10B981; font-weight: 700; background: #ECFDF5; border: 1px solid #A7F3D0; padding: 2px 8px; border-radius: 6px;">
-                    🗺️ Автогенерация в public/maps/
-                </span>
-            </div>
-
-            <div class="upload-section-body">
-                <form id="map-upload-form" onsubmit="handleMapUploadSubmit(event)">
-                    <div class="upload-grid">
-                        <div class="upload-col-info">
-                            <div class="upload-info-note">
-                                <span>💡</span>
-                                <span>Загрузите ZIP-архив с векторными слоями региона (.shp, .dbf, .shx, .prj). Будет создана карта в <code>public/maps/</code>. Это пробный импорт: каталог регионов хранится в памяти процесса, а файлы карты внутри контейнера не сохраняются при замене образа. Для публикации региона нужна отдельная проверка данных и лицензии.</span>
-                            </div>
-
-                            <!-- Врезка с правилами именования файлов слоев -->
-                            <div class="upload-naming-rules">
-                                <div class="naming-rules-title">
-                                    <span>📌</span> <span><strong>Важно:</strong> скрипт распознает слои по их названиям в архиве!</span>
-                                </div>
-                                <ul class="naming-rules-list">
-                                    <li><code>districts</code> (.shp/.dbf/...) — <strong>Территории/районы</strong> <span class="rules-badge-req">обязательный слой</span></li>
-                                    <li><code>rivers</code> — Реки и водотоки <span class="rules-badge-opt">опционально</span></li>
-                                    <li><code>water_bodies</code> или <code>lakes</code> — Водоемы и озера <span class="rules-badge-opt">опционально</span></li>
-                                    <li><code>district_centers</code> или <code>cities</code> — Административные центры <span class="rules-badge-opt">опционально</span></li>
-                                </ul>
-                            </div>
-
-                            <div class="form-field" style="margin-top: 10px;">
-                                <label class="form-label" for="upload-region-name">Название региона / карты</label>
-                                <input type="text" id="upload-region-name" class="form-input" placeholder="Например: Самарская область (опционально)">
-                            </div>
-                            <div class="upload-action-buttons">
-                                <button type="button" class="btn btn-secondary btn-sm" onclick="resetMapUploadForm()">Сброс</button>
-                                <button type="submit" class="btn btn-primary" id="btn-upload-map" disabled>
-                                    <span>🚀</span> <span>Сгенерировать карту</span>
-                                </button>
-                            </div>
-                        </div>
-
-                        <div class="upload-col-drop">
-                            <!-- Компактная Drag & Drop Зона -->
-                            <div id="map-dropzone" class="map-dropzone" onclick="document.getElementById('map-file-input').click()">
-                                <div class="dropzone-icon">📦</div>
-                                <div class="dropzone-title" id="dropzone-title">Перетащите ZIP сюда или кликните</div>
-                                <div class="dropzone-subtitle" id="dropzone-subtitle">.shp, .dbf, .shx, .prj в архиве</div>
-                                <div id="dropzone-file-display" style="display: none;"></div>
-                                <input type="file" id="map-file-input" accept=".zip,application/zip,application/x-zip-compressed" style="display: none;" onchange="handleMapFileSelected(this.files)">
-                            </div>
-                        </div>
-                    </div>
-                </form>
-
-                <!-- Индикатор прогресса -->
-                <div id="upload-progress-box" style="display: none; margin-top: 14px; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px; padding: 12px 16px;">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-                        <span id="upload-status-text" style="font-size: 12.5px; font-weight: 700; color: #1E293B;">⏳ Обработка архива и генерация карты...</span>
-                        <span id="upload-percent-text" style="font-size: 11.5px; font-weight: 800; color: #2563EB;">60%</span>
-                    </div>
-                    <div style="width: 100%; height: 6px; background: #E2E8F0; border-radius: 3px; overflow: hidden;">
-                        <div id="upload-progress-bar" style="width: 60%; height: 100%; background: linear-gradient(90deg, #2563EB, #7C3AED); transition: width 0.3s ease;"></div>
-                    </div>
+                <div class="upload-action-buttons"><button type="button" class="btn btn-secondary btn-sm" onclick="resetMapUploadForm()">Сброс</button>
+                    <button type="submit" class="btn btn-primary" id="btn-upload-map" disabled>Загрузить черновик</button></div>
+            </form>
+            <p id="mm-message" role="status" aria-live="polite"></p>
+            <div id="mm-wizard" hidden>
+                <h3 id="mm-step-title">Проверка структуры</h3>
+                <p id="mm-structure"></p>
+                <div class="mm-fields">
+                    <label>Название объекта <select id="mm-name-field" class="form-input"></select></label>
+                    <label>Идентификатор объекта <select id="mm-id-field" class="form-input"></select></label>
+                    <label>Система координат <input id="mm-crs" class="form-input" placeholder="EPSG:4326"></label>
+                    <label>Описание <textarea id="mm-description" class="form-input" maxlength="1000"></textarea></label>
+                    <label>Источник данных <input id="mm-source" class="form-input" required maxlength="500"></label>
+                    <label>Лицензия / условия использования <input id="mm-license" class="form-input" required maxlength="300"></label>
+                    <label>Дата данных <input id="mm-source-date" class="form-input" placeholder="ГГГГ-ММ-ДД"></label>
                 </div>
-
-                <!-- Уведомление об успешной генерации -->
-                <div id="upload-success-box" style="display: none; margin-top: 14px; background: #F0FDF4; border: 1px solid #86EFAC; border-radius: 10px; padding: 14px 18px;">
-                    <div style="display: flex; align-items: flex-start; gap: 12px;">
-                        <div style="font-size: 26px; line-height: 1;">🎉</div>
-                        <div style="flex: 1;">
-                            <div style="font-size: 14.5px; font-weight: 800; color: #166534; margin-bottom: 2px;" id="upload-success-title">Карта успешно создана!</div>
-                            <div style="font-size: 12px; color: #15803D; margin-bottom: 10px;" id="upload-success-desc">Файл сохранен в public/maps/ и готов к использованию в учебном процессе.</div>
-                            
-                            <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-                                <a id="upload-result-link" href="#" target="_blank" class="btn btn-success btn-sm">
-                                    <span>🗺️</span> <span>Открыть созданную карту</span>
-                                </a>
-                                <button type="button" class="btn btn-secondary btn-sm" onclick="copyUploadedMapLink()">
-                                    <span>📋</span> <span>Скопировать ссылку</span>
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Сообщение об ошибке -->
-                <div id="upload-error-box" style="display: none; margin-top: 14px; background: #FEF2F2; border: 1px solid #FCA5A5; border-radius: 10px; padding: 12px 16px; color: #991B1B; font-size: 12.5px;">
-                    <div style="display: flex; align-items: center; gap: 6px; font-weight: 800; margin-bottom: 2px;">
-                        <span>⚠️</span> <span>Ошибка генерации карты</span>
-                    </div>
-                    <div id="upload-error-message">Описание ошибки...</div>
-                </div>
+                <button type="button" class="btn btn-primary" id="mm-configure">Сохранить и показать карту</button>
+                <div id="mm-preview-panel" hidden><h3>Предпросмотр</h3><div id="mm-preview-map" aria-label="Предпросмотр карты"></div>
+                    <p id="mm-preview-summary"></p><button type="button" class="btn btn-primary" id="mm-verify">Проверить карту</button></div>
+                <div id="mm-publish-panel" hidden><h3>Подтверждение публикации</h3>
+                    <label><input type="checkbox" id="mm-rights"> Права на публикацию и указанные условия использования подтверждены</label><br>
+                    <label><input type="checkbox" id="mm-legal"> Материал проверен на соответствие применимым требованиям законодательства РФ</label><br>
+                    <button type="button" class="btn btn-primary" id="mm-publish">Опубликовать</button></div>
             </div>
         </section>
-
-        <!-- УПРАВЛЕНИЕ КАРТАМИ -->
         <section class="section-card" id="maps-management-section">
-            <div class="section-header">
-                <div class="section-title">
-                    <span>🗺️</span> <span>Реестр установленных карт</span>
-                </div>
-                <div style="display: flex; gap: 10px; align-items: center;">
-                    <span id="maps-counter-badge" style="font-size: 11.5px; font-weight: 700; color: #0284C7; background: #E0F2FE; border: 1px solid #BAE6FD; padding: 3px 10px; border-radius: 6px;">0 карт</span>
-                    <button type="button" class="btn btn-secondary btn-sm" onclick="loadMapsList()" title="Обновить список карт">
-                        <span>🔄</span> <span>Обновить</span>
-                    </button>
-                </div>
-            </div>
-
-            <div class="table-responsive">
-                <table class="journal-table" id="maps-table">
-                    <thead>
-                        <tr>
-                            <th style="width: 38%;">Файл интерактивной карты</th>
-                            <th style="width: 18%;">Размер файла</th>
-                            <th style="width: 22%;">Дата создания</th>
-                            <th style="width: 22%; text-align: right;">Действия</th>
-                        </tr>
-                    </thead>
-                    <tbody id="maps-table-body">
-                        <!-- Заполняется динамически через JS -->
-                    </tbody>
-                </table>
-            </div>
-
-            <div id="maps-empty-placeholder" class="empty-placeholder" style="display: none; padding: 26px 16px;">
-                <div style="font-size: 32px; margin-bottom: 8px;">🗺️</div>
-                <div style="font-size: 15px; font-weight: 700; color: #334155;">Сгенерированные карты отсутствуют</div>
-                <div style="font-size: 13px; color: #64748B;">Загрузите архив с шейп-файлами выше, чтобы сгенерировать новую интерактивную карту.</div>
-            </div>
+            <div class="section-header"><div class="section-title"><span>🗂️</span> <span>Реестр регионов</span></div>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="loadMapsList()">Обновить</button></div>
+            <div class="table-responsive"><table class="journal-table"><thead><tr><th>Регион / сведения</th><th>Состояние</th><th>Ресурсы</th><th>Действия</th></tr></thead>
+                <tbody id="maps-table-body"></tbody></table></div>
         </section>
     </div>
 
@@ -1226,7 +1135,12 @@ __SERVER_ALL_TEACHERS_JSON__
 __SERVER_BRANDING_JSON__
 </script>
 
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="/public/map-controls.css">
+<link rel="stylesheet" href="/public/map-manager-admin.css">
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="/public/admin.js"></script>
+<script src="/public/map-manager-admin.js"></script>
 
 </body>
 </html>

@@ -39,6 +39,7 @@ import auth_service
 import worldcover
 import terrain
 import backup_service
+import map_manager
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 db.init_db()
@@ -309,6 +310,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     db.init_db()
+    map_manager.cleanup_staging()
     db.migrate_legacy_json(BASE_DIR)
     load_duel_rooms_from_disk()
     _http_metrics["started_at"] = time.time()
@@ -546,7 +548,7 @@ async def security_headers(request: Request, call_next):
     )
 
     path = request.url.path
-    private_prefixes = ("/api/auth/", "/api/student/", "/api/results/", "/api/admin/", "/api/exam/", "/api/duel/", "/public/maps/", "/map", "/region/")
+    private_prefixes = ("/api/auth/", "/api/student/", "/api/results/", "/api/admin/", "/api/user-maps/", "/api/exam/", "/api/duel/", "/public/maps/", "/map", "/region/")
     if path.startswith("/api/privacy/") or path.startswith("/account/"):
         response.headers["Cache-Control"] = "private, no-store, no-cache, must-revalidate"
         response.headers["Pragma"] = "no-cache"
@@ -3928,6 +3930,13 @@ def render_dynamic_map_response(region_query: Optional[str] = None) -> HTMLRespo
     require_osm_pilot_enabled(region_query)
     if not RUSSIA_MAP_ENABLED and is_russia_map_target(region_query):
         return render_russia_unavailable_page(status_code=503)
+    if region_query and re.fullmatch(r"map-[0-9a-f]{32}", str(region_query)):
+        try:
+            map_manager.get_by_slug(str(region_query))
+        except map_manager.MapError as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+        page = os.path.join(BASE_DIR, "user_map.html")
+        return HTMLResponse(Path(page).read_text(encoding="utf-8"), headers={"Cache-Control": "private, no-store"})
     info = resolve_region_info(region_query)
     if not RUSSIA_MAP_ENABLED and (info.get("is_rf") or info.get("id") == "russia"):
         return render_russia_unavailable_page(status_code=503)
@@ -4067,148 +4076,135 @@ window.GEOATLAS_BRANDING = {json.dumps(branding, ensure_ascii=False)};
 @app.post("/api/upload-map")
 async def upload_map(
     file: UploadFile = File(...),
-    region_name: Optional[str] = Form(None),
-    teacher: Dict[str, Any] = Depends(check_admin)
+    region_name: str = Form(...),
+    map_id: Optional[str] = Form(None),
+    admin: Dict[str, Any] = Depends(check_strict_admin),
 ) -> Dict[str, Any]:
-    """Распаковка архива Shapefile и генерация интерактивной карты."""
-    fname = (file.filename or "").lower()
-    if not fname.endswith(".zip"):
-        raise HTTPException(
-            status_code=400,
-            detail="Недопустимый формат файла. Загрузите архив в формате ZIP (.zip), содержащий файлы Shapefile (.shp, .dbf, .shx, .prj)."
-        )
+    """Start a private draft; upload alone never publishes a region."""
+    try:
+        content = await file.read(map_manager.MAX_UPLOAD + 1)
+        return map_manager.create_draft(content, file.filename or "", region_name, map_id=map_id)
+    except map_manager.MapError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
-    max_zip_bytes = 50 * 1024 * 1024
-    max_unzipped_bytes = 200 * 1024 * 1024
-    max_zip_files = 200
 
-    import geopandas as gpd
-    from main import InteractiveAtlas
-
-    with tempfile.TemporaryDirectory() as temp_dir:
-        zip_path = os.path.join(temp_dir, "uploaded_archive.zip")
+@app.get("/api/admin/user-maps")
+def admin_user_maps(admin: Dict[str, Any] = Depends(check_strict_admin)) -> Dict[str, Any]:
+    import hydrology_runtime
+    import sentinel_runtime
+    try:
+        hydro_regions = hydrology_runtime.catalog().get("regions", {})
+    except (OSError, ValueError, KeyError):
+        hydro_regions = {}
+    def bundled_capabilities(key: str) -> Dict[str, bool]:
         try:
-            content = await file.read(max_zip_bytes + 1)
-            if len(content) > max_zip_bytes:
-                raise HTTPException(status_code=413, detail="Размер ZIP-архива превышает ограничение 50 МБ.")
-            with open(zip_path, "wb") as f:
-                f.write(content)
-        except HTTPException:
-            raise
-        except Exception as e:
-            logger.error("Ошибка сохранения загруженного ZIP: %s", e)
-            raise HTTPException(status_code=500, detail=f"Ошибка сохранения загруженного файла: {e}")
+            terrain_ready = terrain.metadata(key) is not None
+        except (OSError, ValueError, KeyError):
+            terrain_ready = False
+        satellite_ready = False
+        for period in sentinel_runtime.MANIFEST["regions"].get(key, {}):
+            try:
+                satellite_ready |= sentinel_runtime.available(key, period)
+            except (OSError, ValueError, KeyError):
+                continue
+        return {"map": True, "practicum": True, "laboratory": True, "statistics": True,
+                "terrain": terrain_ready, "satellite": satellite_ready,
+                "hydrology": bool(hydro_regions.get(key, {}).get("available"))}
+    return {"builtin": [
+        {"id": key, "title": REGIONS_INFO[key]["title"], "status": "published", "kind": "builtin",
+         "capabilities": bundled_capabilities(key)}
+        for key in ("rostov", "krasnodar")],
+        "imported": map_manager.list_maps()}
 
-        # Защита от Zip Slip и Zip Bomb
-        try:
-            with zipfile.ZipFile(zip_path, "r") as zf:
-                infos = zf.infolist()
-                if len(infos) > max_zip_files:
-                    raise HTTPException(status_code=400, detail="В ZIP-архиве слишком много файлов (максимум 200).")
-                if sum(max(0, m.file_size) for m in infos) > max_unzipped_bytes:
-                    raise HTTPException(status_code=400, detail="Суммарный распакованный размер превышает 200 МБ.")
-                resolved_temp_dir = os.path.realpath(temp_dir)
-                for member in infos:
-                    target_path = os.path.realpath(os.path.join(resolved_temp_dir, member.filename))
-                    if not (target_path == resolved_temp_dir or target_path.startswith(resolved_temp_dir + os.sep)):
-                        raise HTTPException(
-                            status_code=400,
-                            detail="Обнаружена недопустимая попытка распаковки за пределы временной директории (Zip Slip)"
-                        )
-                zf.extractall(temp_dir)
-        except HTTPException:
-            raise
-        except Exception as e:
-            logger.error("Ошибка распаковки ZIP-архива: %s", e)
-            raise HTTPException(status_code=400, detail=f"Не удалось распаковать ZIP-архив: {e}")
 
-        shp_files = []
-        for root_dir, _, filenames in os.walk(temp_dir):
-            for f_name in filenames:
-                if f_name.lower().endswith(".shp"):
-                    shp_files.append(os.path.join(root_dir, f_name))
+@app.get("/api/admin/user-maps/{map_id}")
+def admin_user_map(map_id: str, admin: Dict[str, Any] = Depends(check_strict_admin)) -> Dict[str, Any]:
+    try:
+        return map_manager.get_map(map_id, fields=True)
+    except map_manager.MapError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
-        if not shp_files:
-            raise HTTPException(
-                status_code=400,
-                detail="В архиве не найден файл с расширением .shp. Убедитесь, что внутри архива содержатся файлы шейп-файла (.shp, .dbf, .shx, .prj)."
-            )
 
-        main_shp = None
-        for s in shp_files:
-            bname = os.path.basename(s).lower()
-            if any(k in bname for k in ['district', 'raion', 'region', 'boundary', 'rayon', 'border', 'adm']):
-                main_shp = s
-                break
-        if not main_shp:
-            main_shp = shp_files[0]
+@app.patch("/api/admin/user-maps/{map_id}/versions/{version}/configure")
+def admin_configure_user_map(map_id: str, version: int, values: Dict[str, Any],
+                             admin: Dict[str, Any] = Depends(check_strict_admin)) -> Dict[str, Any]:
+    try:
+        return map_manager.configure(map_id, version, values)
+    except map_manager.MapError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
-        rivers_shp = next((s for s in shp_files if s != main_shp and any(k in os.path.basename(s).lower() for k in ['river', 'река', 'reka', 'water_line', 'water-line'])), None)
-        lakes_shp = next((s for s in shp_files if s != main_shp and any(k in os.path.basename(s).lower() for k in ['lake', 'водоем', 'ozero', 'water_bodies', 'water-bodies', 'water_poly', 'water-poly'])), None)
-        cities_shp = next((s for s in shp_files if s != main_shp and any(k in os.path.basename(s).lower() for k in ['city', 'cities', 'center', 'gorod', 'raicentr'])), None)
 
-        try:
-            districts_gdf = gpd.read_file(main_shp)
-        except Exception as e:
-            logger.error("Ошибка чтения Shapefile через GeoPandas: %s", e)
-            raise HTTPException(status_code=400, detail=f"Ошибка чтения Shapefile: {e}")
+@app.get("/api/admin/user-maps/{map_id}/versions/{version}/preview")
+def admin_preview_user_map(map_id: str, version: int,
+                           admin: Dict[str, Any] = Depends(check_strict_admin)) -> Dict[str, Any]:
+    try:
+        return map_manager.preview(map_id, version)
+    except map_manager.MapError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
-        if districts_gdf.empty:
-            raise HTTPException(status_code=400, detail="Загруженный Shapefile пуст (не содержит геометрических объектов)")
 
-        clean_title = (region_name or "").strip()
-        if not clean_title:
-            base_name = os.path.splitext(os.path.basename(main_shp))[0]
-            clean_title = base_name.replace("_", " ").replace("-", " ").title()
+@app.post("/api/admin/user-maps/{map_id}/versions/{version}/verify")
+def admin_verify_user_map(map_id: str, version: int,
+                          admin: Dict[str, Any] = Depends(check_strict_admin)) -> Dict[str, Any]:
+    try:
+        return map_manager.verify(map_id, version)
+    except map_manager.MapError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
-        c_rivers = gpd.read_file(rivers_shp) if rivers_shp else None
-        c_lakes = gpd.read_file(lakes_shp) if lakes_shp else None
-        c_cities = gpd.read_file(cities_shp) if cities_shp else None
 
-        try:
-            atlas = InteractiveAtlas(
-                region_name=clean_title,
-                region_districts=districts_gdf,
-                clipped_rivers=c_rivers,
-                clipped_lakes=c_lakes,
-                clipped_cities=c_cities
-            )
-            atlas.add_districts()
-            atlas.add_water_bodies()
-            atlas.add_rivers()
-            atlas.add_district_centers()
-            output_filepath = atlas.save()
-        except Exception as e:
-            logger.error("Ошибка генерации карты в InteractiveAtlas: %s", e)
-            raise HTTPException(status_code=500, detail=f"Ошибка генерации интерактивной карты: {e}")
+@app.post("/api/admin/user-maps/{map_id}/versions/{version}/publish")
+def admin_publish_user_map(map_id: str, version: int,
+                           admin: Dict[str, Any] = Depends(check_strict_admin)) -> Dict[str, Any]:
+    try:
+        return map_manager.publish(map_id, version)
+    except map_manager.MapError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
-        map_filename = os.path.basename(output_filepath)
-        direct_url = f"/public/maps/{map_filename}"
-        slug = atlas.slug
 
-        REGIONS_INFO[slug] = {
-            "id": slug,
-            "title": atlas.ru_title,
-            "center": atlas.center,
-            "zoom": atlas.zoom,
-            "map_file": output_filepath,
-            "geojson_file": f"{slug}.shp",
-            "is_rf": False,
-            "aliases": [slug, atlas.ru_title.lower()]
-        }
+@app.post("/api/admin/user-maps/{map_id}/visibility")
+def admin_user_map_visibility(map_id: str, values: Dict[str, Any],
+                              admin: Dict[str, Any] = Depends(check_strict_admin)) -> Dict[str, Any]:
+    try:
+        return map_manager.set_visibility(map_id, str(values.get("status") or ""))
+    except map_manager.MapError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
-        logger.info("Новая карта успешно сгенерирована: %s (%s)", atlas.ru_title, direct_url)
 
-        return {
-            "status": "ok",
-            "message": f"Карта «{atlas.ru_title}» успешно создана и сохранена!",
-            "region_name": atlas.ru_title,
-            "slug": slug,
-            "filename": map_filename,
-            "map_url": direct_url,
-            "direct_url": direct_url,
-            "districts_count": len(atlas.districts_gdf) if atlas.districts_gdf is not None else len(districts_gdf)
-        }
+@app.delete("/api/admin/user-maps/{map_id}")
+def admin_delete_user_map(map_id: str, admin: Dict[str, Any] = Depends(check_strict_admin)) -> Dict[str, str]:
+    try:
+        map_manager.delete(map_id)
+        return {"status": "ok"}
+    except map_manager.MapError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+
+
+@app.get("/api/user-maps")
+def public_user_maps() -> Dict[str, Any]:
+    return {"regions": map_manager.list_maps(published_only=True)}
+
+
+@app.get("/api/user-maps/{slug}")
+def public_user_map(slug: str, user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
+    try:
+        return map_manager.get_by_slug(slug)
+    except map_manager.MapError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+
+
+@app.get("/api/user-maps/{slug}/geometry")
+def public_user_map_geometry(slug: str, v: Optional[int] = None,
+                             user: Dict[str, Any] = Depends(require_authenticated_user)) -> FileResponse:
+    try:
+        item = map_manager.get_by_slug(slug)
+        if v is not None and v != item["current_version"]:
+            raise map_manager.MapError("Версия карты не опубликована", 404)
+        path, details = map_manager.geometry_path(item["id"], item["current_version"])
+        return FileResponse(path, media_type="application/geo+json", headers={
+            "ETag": f'"{details["sha256"]}"', "Cache-Control": "private, max-age=3600"})
+    except map_manager.MapError as exc:
+        raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+
 
 @app.get("/api/maps")
 def get_maps_list(user: Dict[str, Any] = Depends(require_authenticated_user)) -> List[Dict[str, Any]]:
@@ -4260,40 +4256,9 @@ def get_maps_list(user: Dict[str, Any] = Depends(require_authenticated_user)) ->
 @app.delete("/api/maps/{filename}")
 def delete_map(
     filename: str,
-    teacher: Optional[Dict[str, Any]] = Depends(check_admin_optional)
+    admin: Dict[str, Any] = Depends(check_strict_admin)
 ) -> Dict[str, Any]:
-    safe_name = os.path.basename(filename.strip())
-    if not safe_name.lower().endswith(".html"):
-        raise HTTPException(status_code=400, detail="Разрешено удаление только HTML-файлов карт")
-
-    target_path = os.path.realpath(os.path.join(MAPS_DIR, safe_name))
-    resolved_maps_dir = os.path.realpath(MAPS_DIR)
-
-    if not (target_path == resolved_maps_dir or target_path.startswith(resolved_maps_dir + os.sep)):
-        raise HTTPException(status_code=400, detail="Недопустимый путь к файлу")
-
-    if not os.path.exists(target_path) or not os.path.isfile(target_path):
-        raise HTTPException(status_code=404, detail=f"Карта «{safe_name}» не найдена")
-
-    try:
-        os.remove(target_path)
-    except Exception as e:
-        logger.error("Ошибка при удалении файла карты %s: %s", safe_name, e)
-        raise HTTPException(status_code=500, detail=f"Не удалось удалить файл: {e}")
-
-    slug_to_remove = None
-    for slug, info in REGIONS_INFO.items():
-        if os.path.basename(info.get("map_file", "")) == safe_name:
-            slug_to_remove = slug
-            break
-    if slug_to_remove and slug_to_remove not in ["rostov", "krasnodar", "russia"]:
-        REGIONS_INFO.pop(slug_to_remove, None)
-
-    return {
-        "status": "ok",
-        "message": f"Карта «{safe_name}» успешно удалена",
-        "filename": safe_name
-    }
+    raise HTTPException(status_code=410, detail="Удаление файлов карт отключено. Используйте Map Manager для черновиков и скрытия опубликованных карт")
 
 @app.get("/", response_model=None)
 def get_index(request: Request, region: Optional[str] = None):

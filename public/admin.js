@@ -906,8 +906,8 @@ let allResults = [];
     function handleMapFileSelected(files) {
         if (!files || files.length === 0) return;
         const file = files[0];
-        if (!file.name.toLowerCase().endsWith('.zip')) {
-            showToast('Пожалуйста, выберите архив в формате .zip', true);
+        if (!/\.(zip|geojson)$/i.test(file.name)) {
+            showToast('Выберите ZIP Shapefile или GeoJSON', true);
             return;
         }
 
@@ -956,6 +956,7 @@ let allResults = [];
         if (btnUpload) btnUpload.disabled = true;
 
         hideUploadFeedback();
+        if (typeof mmResetState === 'function') mmResetState();
     }
 
     function hideUploadFeedback() {
@@ -966,220 +967,6 @@ let allResults = [];
         if (successBox) successBox.style.display = 'none';
         if (errorBox) errorBox.style.display = 'none';
     }
-
-    async function handleMapUploadSubmit(event) {
-        event.preventDefault();
-        if (!selectedMapFile) {
-            showToast('Выберите ZIP-файл перед загрузкой', true);
-            return;
-        }
-
-        const regionName = (document.getElementById('upload-region-name').value || '').trim();
-        const progressBox = document.getElementById('upload-progress-box');
-        const progressBar = document.getElementById('upload-progress-bar');
-        const progressStatus = document.getElementById('upload-status-text');
-        const progressPercent = document.getElementById('upload-percent-text');
-        const successBox = document.getElementById('upload-success-box');
-        const errorBox = document.getElementById('upload-error-box');
-        const btnUpload = document.getElementById('btn-upload-map');
-
-        hideUploadFeedback();
-        if (btnUpload) btnUpload.disabled = true;
-        if (progressBox) progressBox.style.display = 'block';
-
-        if (progressBar) progressBar.removeAttribute('value');
-        if (progressPercent) progressPercent.textContent = 'Выполняется';
-        if (progressStatus) progressStatus.textContent = '⏳ Передача ZIP-архива на сервер...';
-        if (progressBar) progressBar.style.width = '100%';
-        if (progressBar) progressBar.style.animation = 'geoatlas-loading-pulse 1.2s ease-in-out infinite alternate';
-
-        const formData = new FormData();
-        formData.append('file', selectedMapFile);
-        if (regionName) {
-            formData.append('region_name', regionName);
-        }
-
-        try {
-            const res = await fetch('/api/upload-map', {
-                method: 'POST',
-                body: formData
-            });
-
-            if (progressBar) progressBar.style.animation = '';
-
-            if (!res.ok) {
-                let errText = 'Ошибка при обработке архива';
-                try {
-                    const errJson = await res.json();
-                    errText = errJson.detail || errJson.message || errText;
-                } catch(e) {}
-                throw new Error(errText);
-            }
-
-            const data = await res.json();
-            if (progressPercent) progressPercent.textContent = '100%';
-            if (progressStatus) progressStatus.textContent = '✅ Карта успешно создана!';
-
-            setTimeout(() => {
-                if (progressBox) progressBox.style.display = 'none';
-                if (successBox) successBox.style.display = 'block';
-
-                const titleEl = document.getElementById('upload-success-title');
-                const descEl = document.getElementById('upload-success-desc');
-                const linkEl = document.getElementById('upload-result-link');
-
-                if (titleEl) titleEl.textContent = `Карта «${data.region_name}» готова!`;
-                if (descEl) descEl.textContent = `Сформировано ${data.districts_count || 0} полигонов. Пробная карта сохранена в public/maps/${data.filename} текущего контейнера; при обновлении образа она будет потеряна.`;
-                if (linkEl) {
-                    linkEl.href = data.map_url || data.direct_url;
-                    lastUploadedMapUrl = data.map_url || data.direct_url;
-                }
-
-                // Добавляем созданную карту в выпадающий список тестирования
-                const dispatchSelect = document.getElementById('dispatch-region-select');
-                if (dispatchSelect && data.filename) {
-                    const opt = document.createElement('option');
-                    opt.value = data.filename;
-                    opt.textContent = `🗺️ ${data.region_name} (Загруженная карта)`;
-                    opt.selected = true;
-                    dispatchSelect.insertBefore(opt, dispatchSelect.firstChild);
-                }
-
-                showToast(`Карта «${data.region_name}» сгенерирована!`);
-                loadMapsList();
-            }, 600);
-
-        } catch (err) {
-            if (progressBar) progressBar.style.animation = '';
-            if (progressBox) progressBox.style.display = 'none';
-            if (errorBox) errorBox.style.display = 'block';
-            const msgEl = document.getElementById('upload-error-message');
-            if (msgEl) msgEl.textContent = err.message || 'Произошла непредвиденная ошибка';
-            showToast('Ошибка при загрузке карты', true);
-        } finally {
-            if (btnUpload) btnUpload.disabled = false;
-        }
-    }
-
-    function copyUploadedMapLink() {
-        if (!lastUploadedMapUrl) return;
-        const fullUrl = `${window.location.origin}${lastUploadedMapUrl.startsWith('/') ? '' : '/'}${lastUploadedMapUrl}`;
-        navigator.clipboard.writeText(fullUrl).then(() => {
-            showToast('Ссылка на карту скопирована в буфер обмена!');
-        }).catch(() => {
-            showToast('Не удалось скопировать ссылку', true);
-        });
-    }
-
-    window.addEventListener('DOMContentLoaded', initDropzoneEvents);
-
-
-    // Maps CRUD
-    async function loadMapsList() {
-        const tbody = document.getElementById('maps-table-body');
-        const emptyBox = document.getElementById('maps-empty-placeholder');
-        const counterBadge = document.getElementById('maps-counter-badge');
-        if (!tbody) return;
-
-        try {
-            const res = await fetch('/api/maps');
-            if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            const maps = await res.json();
-
-            if (counterBadge) {
-                counterBadge.textContent = `${maps.length} ${getMapWordEnding(maps.length)}`;
-            }
-
-            if (!maps || maps.length === 0) {
-                tbody.innerHTML = '';
-                if (emptyBox) emptyBox.style.display = 'block';
-                return;
-            }
-
-            if (emptyBox) emptyBox.style.display = 'none';
-
-            tbody.innerHTML = maps.map(m => {
-                const safeName = escapeHtml(m.filename || m.name);
-                const sizeStr = escapeHtml(m.size_formatted || `${m.size} Б`);
-                const dateStr = escapeHtml(m.created_at || m.date || '—');
-                const mapUrl = m.url || `/public/maps/${encodeURIComponent(m.filename || m.name)}`;
-
-                return `
-                    <tr>
-                        <td>
-                            <div style="display: flex; align-items: center; gap: 10px;">
-                                <span style="font-size: 20px;">🗺️</span>
-                                <div>
-                                    <div style="font-weight: 700; color: #0F172A;">${safeName}</div>
-                                    <div style="font-size: 11px; color: #64748B;">public/maps/${safeName}</div>
-                                </div>
-                            </div>
-                        </td>
-                        <td>
-                            <span style="font-size: 12px; font-weight: 600; color: #334155; background: #F1F5F9; padding: 3px 8px; border-radius: 6px; border: 1px solid #E2E8F0;">
-                                ${sizeStr}
-                            </span>
-                        </td>
-                        <td>
-                            <span style="font-size: 12px; color: #475569;">
-                                ${dateStr}
-                            </span>
-                        </td>
-                        <td style="text-align: right;">
-                            <div style="display: flex; gap: 8px; justify-content: flex-end; align-items: center;">
-                                <a href="${mapUrl}" target="_blank" class="btn btn-secondary btn-sm" title="Открыть карту в новой вкладке">
-                                    <span>↗️</span> <span>Открыть</span>
-                                </a>
-                                <button type="button" class="btn btn-danger btn-sm" onclick="deleteMap('${safeName}')" title="Удалить файл карты">
-                                    <span>🗑️</span> <span>Удалить</span>
-                                </button>
-                            </div>
-                        </td>
-                    </tr>
-                `;
-            }).join('');
-        } catch (e) {
-            console.error('Ошибка загрузки списка карт:', e);
-            if (tbody) {
-                tbody.innerHTML = `<tr><td colspan="4" style="text-align: center; color: #EF4444; padding: 18px;">⚠️ Не удалось загрузить список карт</td></tr>`;
-            }
-        }
-    }
-
-    async function deleteMap(filename) {
-        if (!filename) return;
-        const confirmed = window.confirm(`Вы уверены, что хотите удалить карту «${filename}»?\n\nФайл будет безвозвратно удален с сервера.`);
-        if (!confirmed) return;
-
-        try {
-            const res = await fetch(`/api/maps/${encodeURIComponent(filename)}`, {
-                method: 'DELETE'
-            });
-
-            if (res.ok) {
-                const data = await res.json().catch(() => ({}));
-                showToast(data.message || `Карта «${filename}» успешно удалена`);
-                loadMapsList();
-            } else {
-                const err = await res.json().catch(() => ({}));
-                showToast(err.detail || 'Не удалось удалить карту', true);
-            }
-        } catch (e) {
-            showToast('Сетевая ошибка при удалении карты', true);
-        }
-    }
-
-    function getMapWordEnding(count) {
-        const rem10 = count % 10;
-        const rem100 = count % 100;
-        if (rem100 >= 11 && rem100 <= 19) return 'карт';
-        if (rem10 === 1) return 'карта';
-        if (rem10 >= 2 && rem10 <= 4) return 'карты';
-        return 'карт';
-    }
-
-    window.addEventListener('DOMContentLoaded', loadMapsList);
-
 
     // Executive dashboard
     function initExecutiveDashboard() {

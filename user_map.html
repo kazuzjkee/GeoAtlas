@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Пользовательская карта — GeoAtlas</title>
+  <link rel="stylesheet" href="/public/nav.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+  <link rel="stylesheet" href="/public/map-controls.css">
+  <link rel="stylesheet" href="/public/user-map.css">
+  <script src="/public/theme.js"></script><script src="/public/nav.js" defer></script>
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" defer></script>
+  <script src="/public/user-map.js" defer></script>
+</head>
+<body>
+  <header class="top-navbar" data-geoatlas-nav></header>
+  <main class="um-shell">
+    <div class="um-heading"><div><p class="um-kicker">GeoAtlas · пользовательская карта</p><h1 id="um-title">Загрузка карты…</h1>
+      <p id="um-description"></p></div><a href="/#regions-section">Все регионы</a></div>
+    <div class="um-workspace">
+      <aside class="um-panel" aria-label="Сведения и режимы карты">
+        <h2>Сведения</h2><p id="um-status" role="status">Загрузка геометрии…</p>
+        <dl><dt>Объекты</dt><dd id="um-count">—</dd><dt>Источник</dt><dd id="um-source">—</dd>
+          <dt>Лицензия</dt><dd id="um-license">—</dd><dt>Версия</dt><dd id="um-version">—</dd></dl>
+        <button type="button" id="um-practicum" hidden>Найти объект на карте</button>
+        <p id="um-target" role="status"></p>
+        <p class="um-note">Статистика, паспорта, рельеф, ДЗЗ и гидрологический анализ для этой карты не подключены.</p>
+      </aside>
+      <section class="um-map-wrap" id="um-map-wrap" aria-label="Карта">
+        <div id="um-map"></div><button type="button" id="um-fullscreen">На весь экран</button>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
