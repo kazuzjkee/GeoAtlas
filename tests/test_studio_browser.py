@@ -17,6 +17,32 @@ pytestmark = pytest.mark.skipif(not BASE.startswith(("http://127.0.0.1:", "http:
 SHOTS = Path(tempfile.gettempdir()) / "geoatlas-234-studio-screenshots"
 
 
+@pytest.mark.parametrize("width", [320, 390, 700, 768, 1366])
+def test_studio_mobile_panels_reveal_map_and_keep_controls_accessible(width):
+    playwright = pytest.importorskip("playwright.sync_api")
+    with playwright.sync_playwright() as driver:
+        browser = driver.chromium.launch(headless=True)
+        page = browser.new_page(viewport={"width": width, "height": 850}, service_workers="block")
+        page.goto(BASE + "/studio", wait_until="domcontentloaded")
+        page.wait_for_function("document.querySelector('#st-status').textContent.includes('Карта готова')", timeout=30000)
+        data_toggle = page.locator(".st-data .st-panel-toggle")
+        settings_toggle = page.locator(".st-settings .st-panel-toggle")
+        if width <= 700:
+            assert page.locator("#st-map-frame").bounding_box()["y"] < 700
+            assert data_toggle.is_visible() and settings_toggle.is_visible()
+            assert page.locator("#st-region").is_hidden()
+            data_toggle.click()
+            assert data_toggle.get_attribute("aria-expanded") == "true"
+            page.locator("#st-region").select_option("krasnodar")
+            data_toggle.click()
+            settings_toggle.click()
+            assert page.locator("#st-method").is_visible()
+        else:
+            assert data_toggle.is_hidden() and page.locator("#st-region").is_visible()
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2")
+        browser.close()
+
+
 def test_studio_sources_methods_import_exports_and_responsive():
     playwright = pytest.importorskip("playwright.sync_api")
     from PIL import Image

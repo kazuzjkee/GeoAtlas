@@ -557,6 +557,13 @@
     } catch (error) { status(error.message, true); }
   }
   function controls() {
+    document.querySelectorAll('.st-panel-toggle').forEach((button) => button.addEventListener('click', () => {
+      const panel = button.closest('.st-panel');
+      const expanded = panel.classList.toggle('expanded');
+      button.setAttribute('aria-expanded', String(expanded));
+      button.textContent = button.textContent.replace(/[▾▴]$/, expanded ? '▴' : '▾');
+      setTimeout(() => state.map?.resize(), 0);
+    }));
     $('st-region').value = state.region; $('st-basemap').value = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
     $('st-region').onchange = async () => { state.region = $('st-region').value; state.custom = null; state.customMeta = null;
       state.geometry = null; state.year = null; state.selected = null; state.pendingSnapshot = null; await load(true); };

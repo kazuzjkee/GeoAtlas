@@ -22,6 +22,7 @@
     <p id="st-status" role="status" aria-live="polite">Загрузка…</p>
     <section class="st-workspace">
       <aside class="st-panel st-data" aria-label="Данные">
+        <button type="button" class="st-panel-toggle" aria-expanded="false">Данные и регион ▾</button>
         <h2>Источники данных</h2>
         <label>Регион <select id="st-region"><option value="rostov">Ростовская область</option><option value="krasnodar">Краснодарский край</option></select></label>
         <label>Набор <select id="st-source"><option value="history">БДМО Росстата · исторические ряды</option><option value="terrain">Copernicus DEM · морфометрия</option><option value="landcover">ESA WorldCover · муниципальные доли</option><option value="custom">Мой CSV</option></select></label>
@@ -50,6 +51,7 @@
         <p id="st-warning" class="st-warning" hidden></p>
       </div>
       <aside class="st-panel st-settings" aria-label="Настройки карты">
+        <button type="button" class="st-panel-toggle" aria-expanded="false">Оформление и экспорт ▾</button>
         <h2>Визуализация</h2><label>Способ <select id="st-method"><option value="choropleth">Картограмма</option><option value="symbols">Пропорциональные круги</option><option value="pie">Круговые картодиаграммы</option><option value="bars">Столбчатые картодиаграммы</option><option value="stacked">Составные столбцы</option></select></label>
         <label id="st-secondary-wrap">Второй показатель <select id="st-secondary"></select></label>
         <h2>Классификация</h2><label>Алгоритм <select id="st-class-method"><option value="equal">Равные интервалы</option><option value="quantile">Квантили</option><option value="jenks">Естественные границы (Дженкс)</option><option value="manual">Ручные границы</option></select></label>
