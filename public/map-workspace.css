@@ -4,9 +4,11 @@
     --ws-sunken: #F8FAFC;
     --ws-text: #0F172A;
     --ws-muted: #475569;
-    --ws-border: #CBD5E1;
-    --ws-primary: #2563EB;
-    --ws-primary-soft: rgba(37, 99, 235, 0.12);
+    --ws-border: #7E8EA3;
+    --ws-border-soft: #CBD5E1;
+    --ws-primary: #1D4ED8;
+    --ws-primary-solid: #1D4ED8;
+    --ws-primary-soft: rgba(29, 78, 216, 0.12);
     --ws-shadow: 0 12px 32px rgba(15, 23, 42, 0.16);
 }
 [data-theme="dark"] {
@@ -14,9 +16,11 @@
     --ws-sunken: #162033;
     --ws-text: #F8FAFC;
     --ws-muted: #CBD5E1;
-    --ws-border: #24344D;
-    --ws-primary: #3B82F6;
-    --ws-primary-soft: rgba(59, 130, 246, 0.2);
+    --ws-border: #586A84;
+    --ws-border-soft: #24344D;
+    --ws-primary: #60A5FA;
+    --ws-primary-solid: #2563EB;
+    --ws-primary-soft: rgba(96, 165, 250, 0.22);
     --ws-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
 }
 
@@ -48,9 +52,9 @@
 }
 .ga-ws-btn:hover { border-color: var(--ws-primary); }
 .ga-ws-btn[aria-pressed="true"] {
-    background: var(--ws-primary);
+    background: var(--ws-primary-solid);
     color: #fff;
-    border-color: var(--ws-primary);
+    border-color: var(--ws-primary-solid);
 }
 .ga-ws-btn:focus-visible,
 .ga-ws-search-input:focus-visible,
@@ -86,6 +90,10 @@
     font: 13px/1.3 inherit;
     padding: 6px 4px;
     outline: none;
+}
+.ga-ws-search-input::placeholder {
+    color: var(--ga-placeholder, var(--ws-muted));
+    opacity: 1;
 }
 .ga-ws-search-clear {
     border: none;
@@ -129,8 +137,11 @@
     font: 13px/1.3 inherit;
 }
 .ga-ws-search-item:hover,
-.ga-ws-search-item.active {
+.ga-ws-search-item.active,
+.ga-ws-search-item[aria-selected="true"] {
     background: var(--ws-primary-soft);
+    outline: 2px solid var(--ws-primary);
+    outline-offset: -2px;
 }
 .ga-ws-search-sub {
     font-size: 11px;
@@ -209,8 +220,8 @@
     background: var(--ws-sunken);
     color: var(--ws-text);
     border-radius: 8px;
-    min-width: 30px;
-    min-height: 30px;
+    min-width: 34px;
+    min-height: 34px;
     cursor: pointer;
     font-weight: 700;
 }
@@ -234,7 +245,8 @@
 .ga-ws-card-actions a {
     display: inline-flex;
     align-items: center;
-    padding: 5px 9px;
+    min-height: 34px;
+    padding: 6px 10px;
     border-radius: 7px;
     border: 1px solid var(--ws-border);
     background: var(--ws-sunken);

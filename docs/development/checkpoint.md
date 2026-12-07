@@ -1,13 +1,12 @@
 # GeoAtlas Session Checkpoint
 
-- **Текущая задача:** GeoAtlas — Antigravity Workflow Optimization (завершение настройки правил, хуков и документации).
+- **Текущая задача:** GeoAtlas 3.1.5 — Final UX, Education & Accessibility Release (подготовка к финальному commit, push и проверке GitHub Actions).
 - **Выполненные пункты:**
-  - Завершён и подтверждён CI/Docker этапов GeoAtlas 3.1.2 Unified Map Workspace (`a06ac3b`) и корректировки политики регистрации (`10aac97`).
-  - Консолидирован и дедуплицирован `AGENTS.md`.
-  - Настроены проектные хуки `.agents/hooks.json` (`SessionStart`, `PreInvocation`, `PreToolUse`) и скрипты `.agents/hooks/*.py`.
-  - Созданы `docs/development/antigravity-workflow.md` и `tests/test_antigravity_hooks.py`.
-- **Незавершённые пункты:** нет (после прохождения финального `pytest`, commit и push).
-- **Изменённые файлы:** `AGENTS.md`, `.agents/hooks.json`, `.agents/hooks/session_start.py`, `.agents/hooks/pre_invocation.py`, `.agents/hooks/pre_tool_use.py`, `docs/development/antigravity-workflow.md`, `docs/development/checkpoint.md`, `docs/task-progress.md`, `tests/test_antigravity_hooks.py`.
-- **Результаты проверок:** `tests/test_antigravity_hooks.py` (`4 passed`), прямой вызов `SessionStart` через `cmd /c`, изолированный `import server`, `docker compose config -q`, `git diff --check` и полный `pytest -v --tb=short` на Python 3.11.18 (`257 passed, 105 skipped`, 0 failed).
-- **Последний коммит:** обновляется при отправке текущего этапа (`main`, предыдущий `10aac97ffc3fa83dd94a6e38ec4e531d2a22e177` — `CI` и `Docker` `success`).
-- **Следующее необходимое действие:** при старте новой задачи прочитать текущий `checkpoint.md`, проверить `git status --short --branch` и продолжить с незавершённого шага в ветке `main`.
+  - Завершён релиз `3.1.5`: Education UX (`/education`, `/atlases`, `/account/privacy`), Accessibility WCAG 2.2 AA (`public/a11y.js`, `public/map-workspace.js`, `public/nav.js`, `docs/development/accessibility-report.md`) и Final Visual Polish (`public/design-system.css`, HTML/CSS/JS модулей, очистка ресурсов на `pagehide`, исправления гонок поиска/рендера и `.ga-ws-search-input`).
+  - Версия обновлена до `3.1.5` (`server.py`, `Dockerfile`, `sw.js` `geoatlas-public-v15`), создан `scripts/watch_ci.ps1` и тесты `tests/test_watch_ci.py`, `tests/test_release_315_browser.py`.
+  - Обновлены `AGENTS.md`, `README.md`, `docs/release/geoatlas-3.1.5.md`, `docs/development/antigravity-workflow.md`, `docs/task-progress.md`.
+- **Незавершённые пункты:** commit (`feat: finalize GeoAtlas 3.1.5 education UX accessibility and visual polish`), `git push origin main` и подтверждение `scripts/watch_ci.ps1` (`CI` и `Build and Publish Docker Image`).
+- **Изменённые файлы:** `server.py`, `Dockerfile`, `sw.js`, `AGENTS.md`, `README.md`, `index.html`, `admin.html`, `analytics.html`, `atlases.html`, `auth.html`, `dictionary.html`, `education.html`, `practicum.html`, `privacy.html`, `public/a11y.js`, `public/design-system.css`, `public/nav.css`, `public/nav.js`, `public/map-workspace.css`, `public/map-workspace.js`, `public/education.css`, `public/education.js`, `public/atlases.css`, `public/atlases.js`, `public/privacy.js`, `public/analytics.js`, `public/timeline.js`, `public/hydrology.js`, `public/studio.js`, `public/laboratory.css`, `public/laboratory.js`, `public/maps3d.css`, `public/user-map.css`, `scripts/watch_ci.ps1`, `tests/test_watch_ci.py`, `tests/test_release_315_browser.py`, `docs/release/geoatlas-3.1.5.md`, `docs/development/accessibility-report.md`, `docs/development/antigravity-workflow.md`, `docs/development/checkpoint.md`, `docs/task-progress.md`.
+- **Результаты проверок:** Python 3.11.18 — `node --check` (12 JS) OK, `import server` OK, `check_geodata_quality.py` (`total=9, pass=8, warn=1, fail=0`), `docker compose config -q` OK, `git diff --check` OK; Playwright (7 наборов на `:8155`) `44/44 passed`; полный `pytest -v --tb=short` (`260 passed, 117 skipped, 2 warnings`).
+- **Последний коммит:** `089f699b1df8d347d267996f28507e64fcf07339` (`main`; далее создаётся финальный коммит `3.1.5`).
+- **Следующее необходимое действие:** зафиксировать изменения в `main`, выполнить `git push origin main` и запустить `scripts/watch_ci.ps1 -Sha <SHA>` до статуса `success`.

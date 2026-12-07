@@ -5,6 +5,18 @@
   let curConsentVer = '';
   let curConsentSha = '';
 
+  const REQUEST_TYPE_LABELS = {
+    access_info: 'Запрос сведений о ПДн',
+    delete_account: 'Удаление / обезличивание аккаунта',
+    rectify: 'Уточнение персональных данных',
+  };
+  const REQUEST_STATUS_LABELS = {
+    submitted: '⏳ Зарегистрировано',
+    in_review: '🔍 На рассмотрении',
+    resolved: '✅ Выполнено',
+    rejected: '⛔ Отклонено',
+  };
+
   async function api(url, opts = {}) {
     const res = await fetch(url, {
       credentials: 'same-origin',
@@ -17,7 +29,12 @@
     return data;
   }
 
-  function setStatus(msg) { $('pr-status').textContent = msg; }
+  function setStatus(msg, isError = false) {
+    const el = $('pr-status');
+    if (!el) return;
+    el.textContent = msg;
+    el.style.borderColor = isError ? 'var(--ga-danger)' : '';
+  }
 
   async function refresh() {
     try {
@@ -46,18 +63,27 @@
       const cBox = $('pr-consents-list');
       cBox.replaceChildren();
       if (!data.consents?.length) {
-        cBox.textContent = 'Записи о согласиях отсутствуют.';
+        const emptyP = document.createElement('p');
+        emptyP.className = 'lg-muted';
+        emptyP.textContent = 'Записи о согласиях отсутствуют.';
+        cBox.append(emptyP);
       } else {
         data.consents.forEach((c) => {
           const item = document.createElement('div'); item.className = 'lg-item';
           const body = document.createElement('div'); body.className = 'lg-item-body';
           const strong = document.createElement('strong');
           strong.textContent = `${c.doc_key} (${c.doc_version}) · ${c.purpose}`;
+          const badge = document.createElement('span');
+          badge.className = 'lg-badge';
+          badge.textContent = c.status === 'revoked' ? '⛔ Отозвано' : '✅ Действует';
+          badge.style.marginLeft = '0.4rem';
+          const headWrap = document.createElement('div');
+          headWrap.append(strong, badge);
           const meta = document.createElement('div'); meta.className = 'lg-muted';
           meta.textContent = c.status === 'revoked'
             ? `Отозвано: ${fmt(c.revoked_at)} · Выдано: ${fmt(c.granted_at)}`
-            : `Действует · Выдано: ${fmt(c.granted_at)} · SHA-256: ${String(c.doc_sha256 || '').slice(0, 12)}…`;
-          body.append(strong, meta);
+            : `Выдано: ${fmt(c.granted_at)} · SHA-256: ${String(c.doc_sha256 || '').slice(0, 12)}…`;
+          body.append(headWrap, meta);
           item.append(body);
           if (c.status === 'granted') {
             const btn = document.createElement('button');
@@ -67,7 +93,7 @@
                 await api(`/api/privacy/consents/${c.id}/revoke`, { method: 'POST', body: JSON.stringify({ reason: 'Отозвано субъектом в кабинете' }) });
                 setStatus('Согласие отозвано.');
                 await refresh();
-              } catch (e) { setStatus(e.message); }
+              } catch (e) { setStatus(e.message, true); }
             };
             item.append(btn);
           }
@@ -77,39 +103,57 @@
 
       const rBox = $('pr-requests-list');
       rBox.replaceChildren();
-      (data.requests || []).forEach((r) => {
-        const item = document.createElement('div'); item.className = 'lg-item';
-        const body = document.createElement('div'); body.className = 'lg-item-body';
-        const strong = document.createElement('strong'); strong.textContent = `${r.request_type} · ${r.status}`;
-        const meta = document.createElement('div'); meta.className = 'lg-muted';
-        const dueLabel = r.due_at ? ` · Срок 152-ФЗ: ${fmt(r.due_at)} (${r.deadline_basis || ''})` : '';
-        const overdueTag = r.is_overdue ? ' · [ПРОСРОЧЕНО]' : (r.is_due_soon ? ' · [СКОРО СРОК]' : '');
-        meta.textContent = `${fmt(r.created_at)}${dueLabel}${overdueTag}${r.resolution_note ? ' · ' + r.resolution_note : ''}`;
-        body.append(strong, meta); item.append(body); rBox.append(item);
-      });
+      if (!data.requests?.length) {
+        const emptyR = document.createElement('p');
+        emptyR.className = 'lg-muted';
+        emptyR.style.marginTop = '0.75rem';
+        emptyR.textContent = 'Поданных обращений по персональным данным пока нет.';
+        rBox.append(emptyR);
+      } else {
+        (data.requests || []).forEach((r) => {
+          const item = document.createElement('div'); item.className = 'lg-item';
+          const body = document.createElement('div'); body.className = 'lg-item-body';
+          const strong = document.createElement('strong');
+          const typeLabel = REQUEST_TYPE_LABELS[r.request_type] || r.request_type;
+          const stLabel = REQUEST_STATUS_LABELS[r.status] || r.status;
+          strong.textContent = `${typeLabel} (${r.request_type}) · ${stLabel}`;
+          const meta = document.createElement('div'); meta.className = 'lg-muted';
+          const dueLabel = r.due_at ? ` · Срок 152-ФЗ: ${fmt(r.due_at)} (${r.deadline_basis || ''})` : '';
+          const overdueTag = r.is_overdue ? ' · ⏰ [ПРОСРОЧЕНО]' : (r.is_due_soon ? ' · ⚠️ [СКОРО СРОК]' : '');
+          meta.textContent = `${fmt(r.created_at)}${dueLabel}${overdueTag}${r.resolution_note ? ' · ' + r.resolution_note : ''}`;
+          body.append(strong, meta); item.append(body); rBox.append(item);
+        });
+      }
 
       const sBox = $('pr-sessions-list');
       sBox.replaceChildren();
-      (data.sessions || []).forEach((s) => {
-        const item = document.createElement('div'); item.className = 'lg-item';
-        const body = document.createElement('div'); body.className = 'lg-item-body';
-        const strong = document.createElement('strong');
-        strong.textContent = `Сессия ${s.session_id}${s.is_current ? ' (текущая)' : ''} · ${s.auth_method}`;
-        const meta = document.createElement('div'); meta.className = 'lg-muted';
-        meta.textContent = `Создана: ${fmt(s.created_at)} · Истекает: ${fmt(s.expires_at)}`;
-        body.append(strong, meta); item.append(body);
-        if (!s.is_current) {
-          const btn = document.createElement('button');
-          btn.type = 'button'; btn.className = 'ga-btn'; btn.textContent = 'Завершить';
-          btn.onclick = async () => {
-            try { await api(`/api/privacy/sessions/${encodeURIComponent(s.session_id)}`, { method: 'DELETE' }); await refresh(); }
-            catch (e) { setStatus(e.message); }
-          };
-          item.append(btn);
-        }
-        sBox.append(item);
-      });
-    } catch (e) { setStatus(e.message); }
+      if (!data.sessions?.length) {
+        const emptyS = document.createElement('p');
+        emptyS.className = 'lg-muted';
+        emptyS.textContent = 'Активных сессий не найдено.';
+        sBox.append(emptyS);
+      } else {
+        (data.sessions || []).forEach((s) => {
+          const item = document.createElement('div'); item.className = 'lg-item';
+          const body = document.createElement('div'); body.className = 'lg-item-body';
+          const strong = document.createElement('strong');
+          strong.textContent = `Сессия ${s.session_id}${s.is_current ? ' (текущая)' : ''} · ${s.auth_method}`;
+          const meta = document.createElement('div'); meta.className = 'lg-muted';
+          meta.textContent = `Создана: ${fmt(s.created_at)} · Истекает: ${fmt(s.expires_at)}`;
+          body.append(strong, meta); item.append(body);
+          if (!s.is_current) {
+            const btn = document.createElement('button');
+            btn.type = 'button'; btn.className = 'ga-btn'; btn.textContent = 'Завершить';
+            btn.onclick = async () => {
+              try { await api(`/api/privacy/sessions/${encodeURIComponent(s.session_id)}`, { method: 'DELETE' }); await refresh(); }
+              catch (e) { setStatus(e.message, true); }
+            };
+            item.append(btn);
+          }
+          sBox.append(item);
+        });
+      }
+    } catch (e) { setStatus(e.message, true); }
   }
 
   document.addEventListener('DOMContentLoaded', () => {
@@ -122,7 +166,7 @@
         }
         setStatus('Профиль и настройки уведомлений обновлены.');
         await refresh();
-      } catch (err) { setStatus(err.message); }
+      } catch (err) { setStatus(err.message, true); }
     };
     $('pr-grant-consent').onclick = async () => {
       try {
@@ -137,7 +181,7 @@
         });
         setStatus('Отдельное согласие ПДн зафиксировано.');
         await refresh();
-      } catch (err) { setStatus(err.message); }
+      } catch (err) { setStatus(err.message, true); }
     };
     $('pr-export-btn').onclick = async () => {
       try {
@@ -146,7 +190,7 @@
         const a = document.createElement('a');
         a.href = URL.createObjectURL(blob); a.download = 'geoatlas-personal-data.json'; a.click();
         URL.revokeObjectURL(a.href);
-      } catch (err) { setStatus(err.message); }
+      } catch (err) { setStatus(err.message, true); }
     };
     $('pr-request-form').onsubmit = async (e) => {
       e.preventDefault();
@@ -155,14 +199,14 @@
         $('pr-req-note').value = '';
         setStatus('Обращение зарегистрировано для рассмотрения оператором.');
         await refresh();
-      } catch (err) { setStatus(err.message); }
+      } catch (err) { setStatus(err.message, true); }
     };
     $('pr-revoke-others').onclick = async () => {
       try {
         const res = await api('/api/privacy/sessions/revoke-others', { method: 'POST', body: '{}' });
         setStatus(`Завершено других сессий: ${res.revoked_count}`);
         await refresh();
-      } catch (err) { setStatus(err.message); }
+      } catch (err) { setStatus(err.message, true); }
     };
     refresh();
   });

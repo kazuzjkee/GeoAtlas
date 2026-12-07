@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="/public/map-controls.css">
     <link rel="stylesheet" href="/public/map-workspace.css">
     <script src="/public/theme.js"></script>
+    <link rel="stylesheet" href="/public/design-system.css">
     <link rel="stylesheet" href="/public/nav.css">
     <script src="/public/nav.js" defer></script>
     <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -26,11 +27,12 @@
             --bg-sunken: #F1F5F9;
             --text-main: #0F172A;
             --text-muted: #475569;
-            --text-light: #64748B;
-            --primary: #2563EB;
-            --primary-hover: #1D4ED8;
-            --primary-soft: rgba(37, 99, 235, 0.10);
-            --border: #E2E8F0;
+            --text-light: #4E5D73;
+            --primary: #1D4ED8;
+            --primary-hover: #1E40AF;
+            --primary-soft: rgba(29, 78, 216, 0.10);
+            --border: #CBD5E1;
+            --border-control: #7E8EA3;
             --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.05);
             --shadow-md: 0 10px 28px rgba(15, 23, 42, 0.08);
             --radius-md: 14px;
@@ -47,10 +49,11 @@
             --text-main: #F8FAFC;
             --text-muted: #CBD5E1;
             --text-light: #94A3B8;
-            --primary: #3B82F6;
-            --primary-hover: #2563EB;
-            --primary-soft: rgba(59, 130, 246, 0.16);
-            --border: #1E293B;
+            --primary: #60A5FA;
+            --primary-hover: #3B82F6;
+            --primary-soft: rgba(96, 165, 250, 0.16);
+            --border: #26354D;
+            --border-control: #586A84;
             --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.25);
             --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.4);
         }
@@ -74,13 +77,13 @@
         /* Shared button tokens */
         .btn {
             display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 14px;
-            border-radius: 10px; font-size: 13.5px; font-weight: 600; cursor: pointer;
-            border: 1px solid var(--border); background: var(--bg-card); color: var(--text-main);
+            min-height: 40px; border-radius: 10px; font-size: 13.5px; font-weight: 600; cursor: pointer;
+            border: 1px solid var(--border-control); background: var(--bg-card); color: var(--text-main);
         }
         .btn:hover { border-color: var(--primary); }
-        .btn-primary { background: var(--primary); color: #FFF; border-color: var(--primary); }
-        .btn-primary:hover { background: var(--primary-hover); }
-        .btn-sm { padding: 6px 10px; font-size: 12.5px; border-radius: 8px; }
+        .btn-primary { background: var(--ga-primary-solid, #1D4ED8); color: #FFF; border-color: var(--ga-primary-solid, #1D4ED8); }
+        .btn-primary:hover { background: var(--ga-primary-solid-hover, #1E40AF); }
+        .btn-sm { min-height: 36px; padding: 6px 10px; font-size: 12.5px; border-radius: 8px; }
 
         /* Page Shell */
         .container { max-width: 1360px; width: 100%; margin: 0 auto; padding: 20px 20px 52px; flex: 1; }
@@ -99,10 +102,10 @@
         /* Tabs */
         .tabs-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
         .tab-btn {
-            padding: 9px 15px; border-radius: 12px; border: 1px solid var(--border);
+            min-height: 42px; padding: 9px 15px; border-radius: 12px; border: 1px solid var(--border-control);
             background: var(--bg-card); color: var(--text-muted); font-weight: 700; font-size: 13.5px; cursor: pointer;
         }
-        .tab-btn.active { background: var(--primary); color: #FFF; border-color: var(--primary); }
+        .tab-btn.active { background: var(--ga-primary-solid, #1D4ED8); color: #FFF; border-color: var(--ga-primary-solid, #1D4ED8); }
 
         .card {
             background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg);
@@ -127,16 +130,16 @@
         .ctrl-group { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
         .ctrl-group label { font-size: 11px; font-weight: 700; color: var(--text-light); text-transform: uppercase; letter-spacing: 0.03em; }
         .ctrl-input {
-            width: 100%; padding: 8px 11px; border-radius: 10px; border: 1px solid var(--border);
+            width: 100%; min-height: 40px; padding: 8px 11px; border-radius: 10px; border: 1px solid var(--border-control);
             background: var(--bg-card); color: var(--text-main); font-size: 13.5px; font-family: inherit;
         }
 
         .year-pills { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 4px; }
         .year-pill {
-            padding: 4px 8px; border-radius: 7px; border: 1px solid var(--border);
+            min-height: 30px; padding: 4px 8px; border-radius: 7px; border: 1px solid var(--border-control);
             background: var(--bg-card); color: var(--text-muted); font-size: 11.5px; font-weight: 600; cursor: pointer;
         }
-        .year-pill.active { background: var(--primary); color: #FFF; border-color: var(--primary); }
+        .year-pill.active { background: var(--ga-primary-solid, #1D4ED8); color: #FFF; border-color: var(--ga-primary-solid, #1D4ED8); }
 
         .worldcover-tile-layer img { image-rendering: pixelated; }
         .map-stage { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
@@ -151,8 +154,8 @@
             border-radius: 8px; background: var(--bg-sunken); border: 1px solid var(--border); color: var(--text-muted); font-weight: 600;
         }
         .badge-chip.primary { background: var(--primary-soft); color: var(--primary); border-color: transparent; }
-        .badge-chip.warn { background: var(--warn-bg); border-color: var(--warn-border); }
-        .badge-chip.err { background: var(--err-bg); border-color: var(--err-border); color: #DC2626; }
+        .badge-chip.warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--ga-warning-text, var(--text-main)); }
+        .badge-chip.err { background: var(--err-bg); border-color: var(--err-border); color: var(--ga-danger-text, #B91C1C); }
 
 
         .territory-detail-grid {
@@ -160,7 +163,7 @@
             background: var(--bg-sunken); border: 1px solid var(--border); border-radius: var(--radius-md);
             padding: 14px; margin-top: 14px;
         }
-        .territory-detail-grid > * { min-width: 0; max-width: 100%; overflow: hidden; }
+        .territory-detail-grid > * { min-width: 0; max-width: 100%; }
         .territory-detail-grid canvas { max-width: 100% !important; }
 
         .mode-switch { display: inline-flex; gap: 6px; background: var(--bg-sunken); padding: 4px; border-radius: 11px; border: 1px solid var(--border); margin-bottom: 12px; flex-wrap: wrap; }
@@ -179,12 +182,13 @@
             background: var(--err-bg); color: var(--text-main); font-size: 12.5px; margin-bottom: 12px;
         }
         .controls-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-bottom: 14px; }
-        .table-wrap { overflow-x: auto; max-width: 100%; }
-        #tab-compare { min-width: 0; overflow: hidden; }
+        .table-wrap { overflow-x: auto; max-width: 100%; -webkit-overflow-scrolling: touch; }
+        #tab-compare { min-width: 0; overflow-x: clip; }
         #tab-compare .controls-row > .ctrl-group { min-width: 0 !important; width: min(100%, 220px); }
         #tab-compare .ctrl-input { min-width: 0; }
         .compare-chart-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 16px; min-width: 0; }
-        .compare-chart-card { min-width: 0; overflow: hidden; }
+        .compare-chart-card { min-width: 0; }
+        .compare-chart-canvas-wrap { position: relative; height: 240px; width: 100%; }
         table.data-table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
         table.data-table th, table.data-table td { padding: 9px 11px; border-bottom: 1px solid var(--border); text-align: left; }
         table.data-table th { font-size: 11.5px; text-transform: uppercase; color: var(--text-light); }
@@ -215,7 +219,7 @@
 <body>
     <header class="top-navbar" data-geoatlas-nav></header>
 
-    <main class="container">
+    <main class="container" id="ga-main" tabindex="-1">
         <div class="section-header">
             <div>
                 <span class="eyebrow">Научно-учебный модуль</span>
@@ -225,10 +229,10 @@
             </div>
         </div>
 
-        <div class="tabs-bar" role="tablist">
-            <button type="button" class="tab-btn active" id="tab-btn-historical" data-an-tab="tab-historical" onclick="switchAnalyticsTab('tab-historical')">🕰️ Исторические карты</button>
-            <button type="button" class="tab-btn" id="tab-btn-landcover" data-an-tab="tab-land-cover" onclick="switchAnalyticsTab('tab-land-cover')">🛰️ Земной покров</button>
-            <button type="button" class="tab-btn" id="tab-btn-compare" data-an-tab="tab-compare" onclick="switchAnalyticsTab('tab-compare')">⚖️ Сравнение территорий</button>
+        <div class="tabs-bar" role="tablist" aria-label="Разделы аналитики">
+            <button type="button" class="tab-btn active" role="tab" aria-selected="true" id="tab-btn-historical" data-an-tab="tab-historical" onclick="switchAnalyticsTab('tab-historical')">🕰️ Исторические карты</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" id="tab-btn-landcover" data-an-tab="tab-land-cover" onclick="switchAnalyticsTab('tab-land-cover')">🛰️ Земной покров</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" id="tab-btn-compare" data-an-tab="tab-compare" onclick="switchAnalyticsTab('tab-compare')">⚖️ Сравнение территорий</button>
         </div>
 
         <!-- 1. ИСТОРИЧЕСКИЕ КАРТЫ -->
@@ -295,7 +299,7 @@
                             <div id="hist-sel-val" style="font-size:22px;font-weight:800;color:var(--primary);margin:6px 0;">—</div>
                             <div id="hist-sel-meta" style="font-size:12.5px;color:var(--text-muted);">Нажмите на территорию на карте для просмотра временного ряда без интерполяции пропусков.</div>
                         </div>
-                        <div style="position:relative;height:210px;"><canvas id="hist-chart"></canvas></div>
+                        <div><div style="position:relative;height:210px;"><canvas id="hist-chart"></canvas></div></div>
                     </div>
                 </div>
             </div>
@@ -383,7 +387,7 @@
                             <div id="lc-sel-meta" style="font-size:12.5px;color:var(--text-muted);margin-bottom:8px;">Нажмите на район для просмотра структуры классов, валидного покрытия и NoData.</div>
                             <div id="lc-sel-classes" style="font-size:12px;"></div>
                         </div>
-                        <div style="position:relative;height:230px;"><canvas id="lc-chart"></canvas></div>
+                        <div><div style="position:relative;height:230px;"><canvas id="lc-chart"></canvas></div></div>
                     </div>
                 </div>
             </div>
@@ -411,8 +415,8 @@
                 </table>
             </div>
             <div class="compare-chart-grid">
-                <div class="compare-chart-card" style="padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--bg-sunken);height:270px;"><canvas id="cmp-bar-chart"></canvas></div>
-                <div class="compare-chart-card" style="padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--bg-sunken);height:270px;"><canvas id="cmp-line-chart"></canvas></div>
+                <div class="compare-chart-card" style="padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--bg-sunken);"><div class="compare-chart-canvas-wrap"><canvas id="cmp-bar-chart"></canvas></div></div>
+                <div class="compare-chart-card" style="padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--bg-sunken);"><div class="compare-chart-canvas-wrap"><canvas id="cmp-line-chart"></canvas></div></div>
             </div>
             <div style="margin-top:12px;font-size:12px;color:var(--text-light);">
                 <strong>Источник:</strong> «Муниципальная статистика России с 2005 года» (Росстат; обработка: «Если быть точным», лицензия CC BY 4.0) · <strong>Примечание:</strong> абсолютная и относительная разницы рассчитываются относительно базовой (первой) территории; для разномасштабных территорий и денежных показателей в номинальных ценах учитывайте методологические предупреждения выше.

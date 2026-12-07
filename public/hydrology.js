@@ -3,11 +3,16 @@
   const $ = id => document.getElementById(id);
   const url = (path, fields = {}) => `${path}?${new URLSearchParams(fields)}`;
   const state = { map: null, catalog: null, region: 'rostov', sequence: 0, chart: null, basin: null, river: null,
-    waterIndex: null, projectId: null, assignment: null, pendingBasin: null, loadedInitial: false };
+    waterIndex: null, projectId: null, assignment: null, returnUrl: new URLSearchParams(location.search).get('return') || null,
+    pendingBasin: null, loadedInitial: false,
+    regionAbort: null, basinAbort: null, riverAbort: null, indexAbort: null, waterAbort: null,
+    basinSeq: 0, riverSeq: 0, indexSeq: 0 };
+  const pageAbort = new AbortController();
+  let themeObserver = null;
   const empty = () => ({ type: 'FeatureCollection', features: [] });
   const number = (value, digits = 1) => value == null ? 'Нет данных' : new Intl.NumberFormat('ru-RU', { maximumFractionDigits: digits }).format(value);
-  async function get(path) {
-    const response = await fetch(path, { credentials: 'same-origin' });
+  async function get(path, signal) {
+    const response = await fetch(path, { credentials: 'same-origin', signal });
     if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.detail || `HTTP ${response.status}`); }
     return response.json();
   }
@@ -50,6 +55,12 @@
   }
   async function loadRegion() {
     state.loadedInitial = true;
+    state.regionAbort?.abort();
+    state.basinAbort?.abort();
+    state.riverAbort?.abort();
+    state.indexAbort?.abort();
+    state.waterAbort?.abort();
+    const controller = state.regionAbort = new AbortController();
     const sequence = ++state.sequence, region = $('hy-region').value;
     state.region = region; state.basin = null; state.river = null; state.waterIndex = null;
     for (const source of ['municipal', 'water', 'basins', 'selected', 'rivers', 'downstream-river', 'selected-river']) setData(source, empty());
@@ -59,11 +70,12 @@
     $('hy-basin-csv').hidden = $('hy-profile-csv').hidden = true;
     $('hy-index-card').textContent = 'Выберите бассейн. Индекс рассчитывается только внутри пилота.';
     if (state.chart) { state.chart.destroy(); state.chart = null; }
+    window.GeoAtlasWorkspace?.detachChartDataTable('hy-profile');
     if (state.map?.getSource('dem')) state.map.getSource('dem').setTiles([`/api/terrain/${region}/hypsometric/{z}/{x}/{y}.png`]);
     if (state.map?.getSource('worldcover')) state.map.getSource('worldcover').setTiles([`/api/analytics/land-cover/tiles/${region}/2021/{z}/{x}/{y}.png`]);
     status('Загрузка картографических слоёв…');
     try {
-      const geometry = await get(url('/api/analytics/geometry', { region }));
+      const geometry = await get(url('/api/analytics/geometry', { region }), controller.signal);
       if (sequence !== state.sequence) return;
         const features = geometry.features.filter(item => item.oktmo && item.geojson && !item.geometry_error)
         .map(item => ({ type: 'Feature', id: item.oktmo, properties: { oktmo: item.oktmo }, geometry: item.geojson }));
@@ -73,7 +85,8 @@
       if (!bounds.isEmpty()) state.map.fitBounds(bounds, { padding: 25, duration: 0 });
       if (state.catalog?.regions?.[region]?.available) {
         const [basins, rivers] = await Promise.all([
-          get(`/api/hydrology/${region}/layers/basins`), get(`/api/hydrology/${region}/layers/rivers`)]);
+          get(`/api/hydrology/${region}/layers/basins`, controller.signal),
+          get(`/api/hydrology/${region}/layers/rivers`, controller.signal)]);
         if (sequence !== state.sequence) return;
         setData('basins', basins); setData('rivers', rivers);
         for (const item of basins.features) $('hy-basin').add(new Option(`HYBAS ${item.properties.id} · Pfaf ${item.properties.pfaf_id}`, item.properties.id));
@@ -83,25 +96,31 @@
         }
       } else status(state.catalog?.reason || 'Гидрологический ресурс недоступен. Остальные карты работают.');
       if ($('hy-water').checked) loadWater(region, sequence);
-    } catch (error) { if (sequence === state.sequence) status(`Слой недоступен: ${error.message}`); }
+    } catch (error) { if (error.name !== 'AbortError' && sequence === state.sequence) status(`Слой недоступен: ${error.message}`); }
   }
   function visitCoordinates(value, callback) {
     if (typeof value?.[0] === 'number') callback(value);
     else if (Array.isArray(value)) value.forEach(item => visitCoordinates(item, callback));
   }
   async function loadWater(region, sequence) {
+    state.waterAbort?.abort();
+    const controller = state.waterAbort = new AbortController();
     try {
-      const overlays = await get(url('/api/studio/overlays', { region }));
-      const water = await get(overlays.hydro_urls.water_bodies);
+      const overlays = await get(url('/api/studio/overlays', { region }), controller.signal);
+      if (sequence !== state.sequence) return;
+      const water = await get(overlays.hydro_urls.water_bodies, controller.signal);
       if (sequence === state.sequence) setData('water', water);
-    } catch (error) { if (sequence === state.sequence) status(`Водоёмы OSM недоступны: ${error.message}`); }
+    } catch (error) { if (error.name !== 'AbortError' && sequence === state.sequence) status(`Водоёмы OSM недоступны: ${error.message}`); }
   }
   async function selectBasin(id) {
     const sequence = state.sequence;
+    state.basinAbort?.abort();
+    const controller = state.basinAbort = new AbortController();
+    const bSeq = ++state.basinSeq;
     try {
       status('Расчёт полного вышележащего бассейна…');
-      const item = await get(url(`/api/hydrology/${state.region}/basins/${id}`, { geometry: true }));
-      if (sequence !== state.sequence) return;
+      const item = await get(url(`/api/hydrology/${state.region}/basins/${id}`, { geometry: true }), controller.signal);
+      if (sequence !== state.sequence || bSeq !== state.basinSeq) return;
       state.basin = item; $('hy-basin').value = String(id);
       setData('selected', { type: 'FeatureCollection', features: [feature(item)] });
       const bounds = new maplibregl.LngLatBounds(); visitCoordinates(item.geometry.coordinates, point => bounds.extend(point));
@@ -116,8 +135,8 @@
       const csv = $('hy-basin-csv'); csv.href = `/api/hydrology/${state.region}/basins/${id}.csv`; csv.hidden = false;
       status(`Выбран полный вышележащий бассейн HYBAS ${id}.`);
       try {
-        const context = await get(`/api/hydrology/${state.region}/basins/${id}/context`);
-        if (sequence !== state.sequence || state.basin?.id !== id) return;
+        const context = await get(`/api/hydrology/${state.region}/basins/${id}/context`, controller.signal);
+        if (sequence !== state.sequence || bSeq !== state.basinSeq || state.basin?.id !== id) return;
         const section = document.createElement('div');
         section.className = 'hy-context';
         const parts = [`В пределах региона и муниципальных границ: ${number(context.region_intersection_km2)} км² (${number(context.region_intersection_share_pct)} % полного бассейна).`];
@@ -128,16 +147,19 @@
         parts.push(context.local_raster_limitation);
         for (const text of parts) { const p = document.createElement('p'); p.textContent = text; section.append(p); }
         $('hy-basin-card').append(section);
-      } catch (error) { if (sequence === state.sequence) status(`Часть региональной аналитики недоступна: ${error.message}`); }
-    } catch (error) { if (sequence === state.sequence) status(`Бассейн недоступен: ${error.message}`); }
+      } catch (error) { if (error.name !== 'AbortError' && sequence === state.sequence && bSeq === state.basinSeq) status(`Часть региональной аналитики недоступна: ${error.message}`); }
+    } catch (error) { if (error.name !== 'AbortError' && sequence === state.sequence && bSeq === state.basinSeq) status(`Бассейн недоступен: ${error.message}`); }
   }
   async function selectRiver(id) {
     const sequence = state.sequence;
+    state.riverAbort?.abort();
+    const controller = state.riverAbort = new AbortController();
+    const rSeq = ++state.riverSeq;
     try {
       const [river, profile] = await Promise.all([
-        get(url(`/api/hydrology/${state.region}/rivers/${id}`, { geometry: true })),
-        get(`/api/hydrology/${state.region}/rivers/${id}/profile`)]);
-      if (sequence !== state.sequence) return;
+        get(url(`/api/hydrology/${state.region}/rivers/${id}`, { geometry: true }), controller.signal),
+        get(`/api/hydrology/${state.region}/rivers/${id}/profile`, controller.signal)]);
+      if (sequence !== state.sequence || rSeq !== state.riverSeq) return;
       state.river = river; setData('selected-river', { type: 'FeatureCollection', features: [feature(river)] });
       setData('downstream-river', river.downstream_geometry ? { type: 'FeatureCollection', features: [{ type: 'Feature', id: id, properties: {}, geometry: river.downstream_geometry }] } : empty());
       $('hy-river-card').innerHTML = `<p><strong>HYRIV ${id}</strong>; порядок Стралера ${river.strahler_order_source} (источник HydroRIVERS).</p>
@@ -145,28 +167,38 @@
         <p>Профиль поверхности DSM: ${number(profile.length_m / 1000, 2)} км, пропусков ${profile.nodata_count}/${profile.samples.length}. Перепад по валидным концам: ${number(profile.surface_fall_m)} м.</p>
         <p class="hy-muted">${profile.limitation}</p>`;
       if (state.chart) state.chart.destroy();
-      state.chart = new Chart($('hy-profile'), { type: 'line', data: { datasets: [{ label: 'Высота поверхности DSM, м',
+      const canvas = $('hy-profile');
+      state.chart = new Chart(canvas, { type: 'line', data: { datasets: [{ label: 'Высота поверхности DSM, м',
         data: profile.samples.map(sample => ({ x: sample.distance_m / 1000, y: sample.elevation_m })),
         borderColor: '#0284c7', backgroundColor: '#0284c733', pointRadius: 0, spanGaps: false }] },
         options: { responsive: true, maintainAspectRatio: false, parsing: false,
           scales: { x: { type: 'linear', title: { display: true, text: 'Км вдоль реки' } },
             y: { title: { display: true, text: 'Высота DSM, м' } } } } });
+      window.GeoAtlasWorkspace?.attachChartDataTable(
+        canvas,
+        `Продольный профиль поверхности DSM: HYRIV ${id}`,
+        profile.samples.map(s => `${number(s.distance_m / 1000, 2)} км`),
+        [{ label: 'Высота поверхности DSM, м', data: profile.samples.map(s => s.elevation_m) }],
+        { labelHeader: 'Расстояние по профилю' }
+      );
       const csv = $('hy-profile-csv'); csv.href = `/api/hydrology/${state.region}/rivers/${id}/profile.csv`; csv.hidden = false;
       status(`Выбран участок HYRIV ${id}; направление профиля — вниз по связной сети.`);
-    } catch (error) { if (sequence === state.sequence) status(`Профиль недоступен: ${error.message}`); }
+    } catch (error) { if (error.name !== 'AbortError' && sequence === state.sequence && rSeq === state.riverSeq) status(`Профиль недоступен: ${error.message}`); }
   }
   async function runWaterIndex() {
     if (!state.basin) { $('hy-index-card').textContent = 'Сначала выберите водосбор.'; return; }
-    const sequence = state.sequence, basinId = state.basin.id;
+    state.indexAbort?.abort();
+    const controller = state.indexAbort = new AbortController();
+    const sequence = state.sequence, basinId = state.basin.id, iSeq = ++state.indexSeq;
     const fields = { period: $('hy-period').value, index: $('hy-index').value, threshold: $('hy-threshold').value };
     try {
-      const result = await get(url(`/api/hydrology/${state.region}/basins/${basinId}/water-index`, fields));
-      if (sequence !== state.sequence || state.basin?.id !== basinId) return;
+      const result = await get(url(`/api/hydrology/${state.region}/basins/${basinId}/water-index`, fields), controller.signal);
+      if (sequence !== state.sequence || iSeq !== state.indexSeq || state.basin?.id !== basinId) return;
       state.waterIndex = fields;
       $('hy-index-card').textContent = result.pilot_area_km2 ?
         `${result.index.toUpperCase()}, ${result.date}: пересечение с пилотом ${number(result.pilot_area_km2, 2)} км² (${number(result.pilot_share_of_basin_pct, 2)} % бассейна); валидно ${number(result.valid_area_km2, 2)} км². Индекс > ${number(result.threshold, 2)}: ${number(result.above_threshold_area_km2, 2)} км² (${number(result.above_threshold_pct_of_valid)} % валидной площади). Пороговая оценка, не площадь воды всего водосбора. Шаг 20 м.` :
         'Выбранный бассейн не пересекает пилотный спутниковый участок.';
-    } catch (error) { if (sequence === state.sequence) $('hy-index-card').textContent = `Спутниковая оценка недоступна: ${error.message}`; }
+    } catch (error) { if (error.name !== 'AbortError' && sequence === state.sequence && iSeq === state.indexSeq) $('hy-index-card').textContent = `Спутниковая оценка недоступна: ${error.message}`; }
   }
   async function exportPng() {
     const mapCanvas = state.map.getCanvas();
@@ -223,7 +255,10 @@
           headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project_id: state.projectId }) });
         if (!linked.ok) throw new Error('Проект сохранён, но связь с заданием не установлена');
       }
-      history.replaceState(null, '', `/hydrology?${new URLSearchParams({ project: state.projectId })}`);
+      const nextParams = new URLSearchParams({ project: state.projectId });
+      if (state.assignment) nextParams.set('assignment', state.assignment.id);
+      if (state.returnUrl) nextParams.set('return', state.returnUrl);
+      history.replaceState(null, '', `/hydrology?${nextParams}`);
       status(`Исследование №${state.projectId} сохранено в личных проектах лаборатории.`);
     } catch (error) { status(`Не удалось сохранить: ${error.message}`); }
   }
@@ -295,6 +330,7 @@
       $(input).addEventListener('input', () => { applyVisibility(); if (input === 'hy-water' && $('hy-water').checked) loadWater(state.region, state.sequence); });
     $('hy-index-run').addEventListener('click', runWaterIndex);
     if (ws) {
+      ws.mountAssignmentBackLink($('hy-status'), { id: 'hy-assignment-back', className: 'ga-ws-btn ga-assignment-back', position: 'before' });
       ws.bindFullscreen($('hy-fullscreen'), $('hy-ws-stage'), {
         getMap: () => map,
         labelIdle: 'Полный экран',
@@ -334,13 +370,22 @@
       });
     } else {
       $('hy-fullscreen').addEventListener('click', () => { if (!document.fullscreenElement) $('hy-map-wrap').requestFullscreen(); else document.exitFullscreen(); });
-      document.addEventListener('fullscreenchange', () => setTimeout(() => map.resize(), 100));
+      document.addEventListener('fullscreenchange', () => setTimeout(() => map.resize(), 100), { signal: pageAbort.signal });
     }
-    new MutationObserver(applyVisibility).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    themeObserver = new MutationObserver(applyVisibility);
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     $('hy-png').addEventListener('click', exportPng); $('hy-pdf').addEventListener('click', exportPdf);
     $('hy-save').addEventListener('click', saveProject); $('hy-submit').addEventListener('click', submitProject);
     window.addEventListener('pagehide', () => {
+      pageAbort.abort();
+      state.regionAbort?.abort();
+      state.basinAbort?.abort();
+      state.riverAbort?.abort();
+      state.indexAbort?.abort();
+      state.waterAbort?.abort();
+      themeObserver?.disconnect();
       if (state.chart) { try { state.chart.destroy(); } catch (_) {} state.chart = null; }
+      ws?.detachChartDataTable('hy-profile');
       try { state.map?.remove(); } catch (_) {}
       state.map = null;
     }, { once: true });

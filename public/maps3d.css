@@ -5,11 +5,13 @@
     --m3d-sunken: #F1F5F9;
     --m3d-text: #0F172A;
     --m3d-muted: #475569;
-    --m3d-light: #64748B;
-    --m3d-border: #DCE5F1;
-    --m3d-primary: #2563EB;
-    --m3d-primary-strong: #1D4ED8;
-    --m3d-primary-soft: rgba(37, 99, 235, 0.10);
+    --m3d-light: #4E5D73;
+    --m3d-border: #7E8EA3;
+    --m3d-border-soft: #DCE5F1;
+    --m3d-primary: #1D4ED8;
+    --m3d-primary-solid: #1D4ED8;
+    --m3d-primary-strong: #1E40AF;
+    --m3d-primary-soft: rgba(29, 78, 216, 0.10);
     --m3d-shadow: 0 18px 46px rgba(15, 23, 42, 0.16);
     --m3d-nav-height: 65px;
 }
@@ -22,10 +24,12 @@
     --m3d-text: #F8FAFC;
     --m3d-muted: #CBD5E1;
     --m3d-light: #94A3B8;
-    --m3d-border: #24344D;
-    --m3d-primary: #3B82F6;
-    --m3d-primary-strong: #2563EB;
-    --m3d-primary-soft: rgba(59, 130, 246, 0.18);
+    --m3d-border: #586A84;
+    --m3d-border-soft: #24344D;
+    --m3d-primary: #60A5FA;
+    --m3d-primary-solid: #2563EB;
+    --m3d-primary-strong: #1D4ED8;
+    --m3d-primary-soft: rgba(96, 165, 250, 0.18);
     --m3d-shadow: 0 18px 46px rgba(0, 0, 0, 0.45);
 }
 
@@ -98,9 +102,10 @@ body.m3d-body {
     letter-spacing: -0.01em;
 }
 
+.m3d-toolbar .ga-assignment-back { pointer-events: auto; margin-bottom: 6px; }
 .m3d-view-switch { display: flex; gap: 3px; margin: 7px 0; padding: 3px; width: max-content; border: 1px solid var(--m3d-border); border-radius: 9px; background: var(--m3d-sunken); pointer-events: auto; }
-.m3d-view-btn { padding: 5px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--m3d-muted); font-family: inherit; font-weight: 600; font-size: 11px; cursor: pointer; }
-.m3d-view-btn.active { color: #fff; background: var(--m3d-primary); }
+.m3d-view-btn { padding: 5px 10px; min-height: 30px; border: 0; border-radius: 6px; background: transparent; color: var(--m3d-muted); font-family: inherit; font-weight: 600; font-size: 11px; cursor: pointer; }
+.m3d-view-btn.active { color: #fff; background: var(--m3d-primary-solid); }
 .m3d-terrain-options[hidden], .m3d-stat-only[hidden], .m3d-point[hidden], .m3d-profile[hidden] { display: none; }
 .m3d-terrain-options { display: grid; gap: 7px; }
 .m3d-terrain-options label { display: flex; align-items: center; gap: 7px; }
@@ -272,19 +277,19 @@ body.m3d-body {
 .m3d-btn:active { transform: translateY(1px); }
 
 .m3d-btn[aria-pressed="true"] {
-    border-color: var(--m3d-primary);
-    background: var(--m3d-primary);
+    border-color: var(--m3d-primary-solid);
+    background: var(--m3d-primary-solid);
     color: #FFFFFF;
 }
 
 .m3d-btn-wide { font-size: 11.5px; padding: 6px 5px; }
-.m3d-btn-primary { background: var(--m3d-primary); border-color: var(--m3d-primary); color: #FFFFFF; }
+.m3d-btn-primary { background: var(--m3d-primary-solid); border-color: var(--m3d-primary-solid); color: #FFFFFF; }
 .m3d-btn-primary:hover { background: var(--m3d-primary-strong); color: #FFFFFF; }
 
 .m3d-icon-btn {
-    width: 30px;
-    height: 30px;
-    flex: 0 0 30px;
+    width: 34px;
+    height: 34px;
+    flex: 0 0 34px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -674,9 +679,9 @@ body.m3d-body {
 }
 
 .m3d-measure-btn.active {
-    background: var(--m3d-primary);
+    background: var(--m3d-primary-solid);
     color: #fff;
-    border-color: var(--m3d-primary);
+    border-color: var(--m3d-primary-solid);
 }
 
 .m3d-measure-result {

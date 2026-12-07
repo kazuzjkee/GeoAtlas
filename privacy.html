@@ -14,20 +14,27 @@
 </head>
 <body>
   <header class="top-navbar" data-geoatlas-nav></header>
-  <main class="lg-shell">
+  <main class="lg-shell" id="ga-main" tabindex="-1">
     <div class="lg-hero">
       <p class="lg-eyebrow">GEOATLAS · ПЕРСОНАЛЬНЫЕ ДАННЫЕ (152-ФЗ)</p>
-      <h1>Кабинет конфиденциальности</h1>
-      <p id="pr-status" class="lg-banner" role="status">Загрузка сведений профиля…</p>
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:.75rem;flex-wrap:wrap">
+        <h1 style="margin-bottom:.35rem">Кабинет конфиденциальности</h1>
+        <div class="lg-actions" style="margin-top:0">
+          <a href="/education" class="ga-btn">🎓 Учебная деятельность</a>
+          <a href="/?open_profile=1" class="ga-btn">👤 Профиль</a>
+        </div>
+      </div>
+      <p id="pr-status" class="lg-banner" role="status" aria-live="polite">Загрузка сведений профиля…</p>
     </div>
 
     <div id="pr-auth-prompt" class="lg-card" hidden>
+      <h2>Требуется вход в аккаунт</h2>
       <p>Для просмотра истории согласий, управления сессиями и подачи обращений по персональным данным выполните вход.</p>
       <a href="/login?next=/account/privacy" class="ga-btn ga-btn-primary">Войти в аккаунт</a>
     </div>
 
     <div id="pr-content" hidden>
-      <div id="pr-restricted-banner" class="lg-banner" hidden style="border-color: rgba(220, 38, 38, 0.45);">
+      <div id="pr-restricted-banner" class="lg-banner" hidden role="alert" style="border-color: rgba(220, 38, 38, 0.45);">
         <strong>Обработка ПДн для новых операций приостановлена после отзыва согласия (ст. 9, 21 152-ФЗ).</strong>
         Создание и изменение проектов лаборатории, авторских атласов и необязательная рассылка заблокированы. Доступ к кабинету конфиденциальности и просмотру обязательных учебных материалов сохранён.
       </div>
@@ -35,7 +42,7 @@
       <div id="pr-consent-transition" class="lg-banner" hidden>
         Для вашего ранее созданного аккаунта не зафиксировано отдельное согласие версии <strong id="pr-cur-ver"></strong> (ст. 9 152-ФЗ). Доступ к обязательным учебным материалам не блокируется; вы можете оформить актуальное согласие добровольно ниже.
         <div class="lg-actions">
-          <a href="/consent" target="_blank" class="ga-btn">Открыть текст согласия</a>
+          <a href="/consent" target="_blank" rel="noopener noreferrer" class="ga-btn">Открыть текст согласия</a>
           <button id="pr-grant-consent" type="button" class="ga-btn ga-btn-primary">Подтвердить отдельное согласие ПДн</button>
         </div>
       </div>
@@ -44,10 +51,10 @@
         <section class="lg-card">
           <h2>1. Мои данные и исправление</h2>
           <form id="pr-profile-form" class="lg-form">
-            <label>Электронная почта (идентификатор) <input id="pr-email" disabled></label>
-            <label>Имя / ФИО <input id="pr-name" maxlength="120" required></label>
-            <label>Учебная группа <input id="pr-grp" maxlength="60"></label>
-            <label class="lg-check-inline">
+            <label for="pr-email">Электронная почта (идентификатор) <input id="pr-email" disabled></label>
+            <label for="pr-name">Имя / ФИО <input id="pr-name" maxlength="120" required></label>
+            <label for="pr-grp">Учебная группа <input id="pr-grp" maxlength="60"></label>
+            <label class="lg-check-inline" for="pr-notify">
               <input id="pr-notify" type="checkbox">
               <span>Необязательные информационные e-mail уведомления</span>
             </label>
@@ -62,23 +69,23 @@
             <button id="pr-export-btn" type="button" class="ga-btn">⬇ Получить справку (JSON)</button>
           </div>
           <form id="pr-request-form" class="lg-form" style="margin-top:.75rem">
-            <label>Тип обращения
+            <label for="pr-req-type">Тип обращения
               <select id="pr-req-type">
                 <option value="access_info">Запрос сведений об обработке ПДн</option>
                 <option value="delete_account">Запрос на удаление / обезличивание аккаунта</option>
                 <option value="rectify">Обращение об уточнении данных</option>
               </select>
             </label>
-            <label>Комментарий <textarea id="pr-req-note" rows="2" maxlength="1000"></textarea></label>
+            <label for="pr-req-note">Комментарий <textarea id="pr-req-note" rows="2" maxlength="1000"></textarea></label>
             <button type="submit" class="ga-btn ga-btn-primary">Отправить обращение</button>
           </form>
-          <div id="pr-requests-list"></div>
+          <div id="pr-requests-list" aria-live="polite"></div>
         </section>
       </div>
 
       <section class="lg-card">
         <h2>3. История согласий и отзыв</h2>
-        <div id="pr-consents-list"></div>
+        <div id="pr-consents-list" aria-live="polite"></div>
       </section>
 
       <section class="lg-card">
@@ -86,7 +93,7 @@
           <h2 style="margin:0">4. Активные сессии</h2>
           <button id="pr-revoke-others" type="button" class="ga-btn">Завершить все другие сессии</button>
         </div>
-        <div id="pr-sessions-list"></div>
+        <div id="pr-sessions-list" aria-live="polite"></div>
       </section>
     </div>
   </main>

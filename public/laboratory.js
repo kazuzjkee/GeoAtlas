@@ -67,7 +67,9 @@
         layers: LAYER_DEFS.map((d) => ({ ...d, visible: _savedWs.layers && _savedWs.layers[d.id] !== undefined ? !!_savedWs.layers[d.id] : d.defaultOn })),
         availability: { hydro: false, sentinel: false, terrain: {} },
         bundles: {},
+        bundlePending: {},
         terrainMeta: {},
+        terrainMetaPending: {},
         spotMarkers: [],
         drawTool: null,
         drawCoords: [],
@@ -87,7 +89,13 @@
         assignmentApplied: false,
         requestedProjectId: null,
         abortCtrl: null,
+        regionSeq: 0,
+        regionAbort: null,
+        cmpAbort: null,
+        cmpSeq: 0,
+        bufferBusy: false,
     };
+    const pageAbort = new AbortController();
 
     const $ = (id) => document.getElementById(id);
 
@@ -137,6 +145,9 @@
     function destroyCharts() {
         state.charts.forEach((c) => { try { c.destroy(); } catch (_) {} });
         state.charts = [];
+        if (ws) {
+            ['lab-chart-elev', 'lab-chart-slope', 'lab-chart-wc', 'lab-chart-cmp'].forEach((id) => ws.detachChartDataTable(id));
+        }
     }
 
     function setNotice(msg) {
@@ -226,20 +237,32 @@
 
     async function ensureBundle(region) {
         if (state.bundles[region]) return state.bundles[region];
-        const res = await fetch(`/api/analytics/historical?region=${encodeURIComponent(region)}`);
-        if (!res.ok) throw new Error(`HTTP ${res.status}`);
-        const data = await res.json();
-        state.bundles[region] = data;
-        return data;
+        if (!state.bundlePending[region]) {
+            state.bundlePending[region] = fetch(`/api/analytics/historical?region=${encodeURIComponent(region)}`)
+                .then((res) => {
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                    return res.json();
+                })
+                .then((data) => {
+                    state.bundles[region] = data;
+                    return data;
+                })
+                .finally(() => { delete state.bundlePending[region]; });
+        }
+        return state.bundlePending[region];
     }
 
     async function loadRegion(region) {
+        const seq = ++state.regionSeq;
+        state.regionAbort?.abort();
+        const controller = state.regionAbort = new AbortController();
         state.region = region;
         state.hydroBasinId = null;
         if ($('lab-region')) $('lab-region').value = region;
         setNotice('');
         clearTerrainSources();
         const bundle = await ensureBundle(region);
+        if (seq !== state.regionSeq) return;
         const fc = {
             type: 'FeatureCollection',
             features: (bundle.features || []).map((f) => {
@@ -267,8 +290,10 @@
         if (bundle.bounds) {
             state.map.fitBounds([[bundle.bounds[0][1], bundle.bounds[0][0]], [bundle.bounds[1][1], bundle.bounds[1][0]]], { padding: 40, duration: 400 });
         }
-        await syncActiveLayers();
-        await refreshLayerAvailability(region);
+        await syncActiveLayers(seq, controller.signal);
+        if (seq !== state.regionSeq) return;
+        await refreshLayerAvailability(region, seq);
+        if (seq !== state.regionSeq) return;
         populateCompareSelect();
         saveWsState();
     }
@@ -287,18 +312,19 @@
         });
     }
 
-    async function refreshLayerAvailability(region) {
+    async function refreshLayerAvailability(region, seq = state.regionSeq) {
         try {
             const [hydroRes, sentRes, tMeta] = await Promise.all([
                 fetch('/api/hydrology/catalog').then((r) => r.ok ? r.json() : null).catch(() => null),
                 fetch('/api/remote-sensing/catalog').then((r) => r.ok ? r.json() : null).catch(() => null),
                 ensureTerrainMeta(region),
             ]);
+            if (seq !== state.regionSeq) return;
             state.availability.hydro = !!(hydroRes?.regions?.[region]?.available);
             state.availability.sentinel = !!(sentRes?.regions?.[region]?.spring?.available);
             state.availability.terrain = tMeta || null;
         } catch (_) {}
-        renderLayerManager();
+        if (seq === state.regionSeq) renderLayerManager();
     }
 
     async function focusOktmo(oktmo) {
@@ -334,22 +360,27 @@
 
     async function ensureTerrainMeta(region) {
         if (state.terrainMeta[region] !== undefined) return state.terrainMeta[region];
-        try {
-            const r = await fetch(`/api/terrain/${region}/metadata`, { cache: 'no-store' });
-            state.terrainMeta[region] = r.ok ? await r.json() : null;
-        } catch (_) {
-            state.terrainMeta[region] = null;
+        if (!state.terrainMetaPending[region]) {
+            state.terrainMetaPending[region] = fetch(`/api/terrain/${region}/metadata`, { cache: 'no-store' })
+                .then((r) => (r.ok ? r.json() : null))
+                .catch(() => null)
+                .then((meta) => {
+                    state.terrainMeta[region] = meta;
+                    return meta;
+                })
+                .finally(() => { delete state.terrainMetaPending[region]; });
         }
-        return state.terrainMeta[region];
+        return state.terrainMetaPending[region];
     }
 
-    async function syncActiveLayers() {
+    async function syncActiveLayers(seq = state.regionSeq, signal = state.regionAbort?.signal) {
         if (!state.map) return;
         const reg = state.region;
         const bundle = state.bundles[reg];
         setNotice('');
 
         for (const lyr of state.layers) {
+            if (seq !== state.regionSeq) return;
             if (lyr.id === 'boundaries' && state.map.getLayer('lab-boundaries')) {
                 state.map.setLayoutProperty('lab-boundaries', 'visibility', lyr.visible ? 'visible' : 'none');
                 state.map.setPaintProperty('lab-boundaries', 'line-opacity', lyr.opacity);
@@ -361,9 +392,12 @@
                 state.map.setPaintProperty('lab-stats', 'fill-opacity', lyr.opacity);
             } else if (lyr.id === 'basins') {
                 if (lyr.visible && !state.map.getSource('lab-basins-data')) {
-                    const response = await fetch(`/api/hydrology/${reg}/layers/basins`);
-                    if (!response.ok) { setNotice('Слой водосборов не установлен или ожидает проверки лицензии.'); continue; }
-                    state.map.addSource('lab-basins-data', { type: 'geojson', data: await response.json(), attribution: 'HydroSHEDS v1 © WWF' });
+                    const response = await fetch(`/api/hydrology/${reg}/layers/basins`, { signal }).catch(() => null);
+                    if (seq !== state.regionSeq) return;
+                    if (!response || !response.ok) { setNotice('Слой водосборов не установлен или ожидает проверки лицензии.'); continue; }
+                    const basinsGj = await response.json();
+                    if (seq !== state.regionSeq) return;
+                    state.map.addSource('lab-basins-data', { type: 'geojson', data: basinsGj, attribution: 'HydroSHEDS v1 © WWF' });
                     state.map.addLayer({ id: 'lab-basins-fill', type: 'fill', source: 'lab-basins-data',
                         paint: { 'fill-color': '#0D9488', 'fill-opacity': lyr.opacity } }, 'lab-boundaries');
                     state.map.addLayer({ id: 'lab-basins-line', type: 'line', source: 'lab-basins-data',
@@ -379,7 +413,10 @@
                 if (!state.map.getSource(srcId) && bundle?.hydro_urls) {
                     const url = lyr.id === 'rivers' ? bundle.hydro_urls.rivers : bundle.hydro_urls.water_bodies;
                     if (url) {
-                        const gj = await (await fetch(url)).json();
+                        const res = await fetch(url, { signal }).catch(() => null);
+                        if (seq !== state.regionSeq || !res || !res.ok) continue;
+                        const gj = await res.json();
+                        if (seq !== state.regionSeq) return;
                         state.map.addSource(srcId, { type: 'geojson', data: gj });
                         if (lyr.id === 'water') {
                             state.map.addLayer({ id: lid, type: 'fill', source: srcId, paint: { 'fill-color': '#3B82F6', 'fill-opacity': lyr.opacity } }, 'lab-boundaries');
@@ -395,7 +432,10 @@
                 state.map.setLayoutProperty(`lab-${lyr.id}`, 'visibility', 'none');
             } else if (lyr.id === 'settlements') {
                 if (lyr.visible && !state.map.getSource('lab-settlements-data')) {
-                    const d = await (await fetch(`/api/laboratory/settlements?region=${reg}`)).json();
+                    const res = await fetch(`/api/laboratory/settlements?region=${reg}`, { signal }).catch(() => null);
+                    if (seq !== state.regionSeq || !res || !res.ok) continue;
+                    const d = await res.json();
+                    if (seq !== state.regionSeq) return;
                     const sfc = {
                         type: 'FeatureCollection',
                         features: (d.settlements || []).map((s) => ({
@@ -421,8 +461,10 @@
                 }
             } else if (lyr.id === 'sentinel') {
                 if (lyr.visible && !state.map.getSource('lab-sentinel-data')) {
-                    const response = await fetch('/api/remote-sensing/catalog');
-                    const catalog = response.ok ? await response.json() : null;
+                    const response = await fetch('/api/remote-sensing/catalog', { signal }).catch(() => null);
+                    if (seq !== state.regionSeq) return;
+                    const catalog = response && response.ok ? await response.json() : null;
+                    if (seq !== state.regionSeq) return;
                     const info = catalog?.regions?.[reg]?.spring;
                     if (!info?.available) { setNotice('Пилотный ресурс Sentinel-2 не установлен на сервере.'); continue; }
                     state.map.addSource('lab-sentinel-data', { type: 'image',
@@ -440,6 +482,7 @@
             } else if (['hypsometric', 'slope', 'aspect', 'tri', 'relief'].includes(lyr.id)) {
                 if (lyr.visible) {
                     const meta = await ensureTerrainMeta(reg);
+                    if (seq !== state.regionSeq) return;
                     const okDerived = lyr.id === 'hypsometric' ? !!meta : !!(meta && meta.derived_layers && meta.derived_layers[lyr.id]);
                     if (!okDerived) {
                         setNotice(`Слой «${lyr.title}» недоступен на сервере (отсутствуют тайлы).`);
@@ -464,6 +507,7 @@
             } else if (lyr.id === 'contours') {
                 if (lyr.visible) {
                     const meta = await ensureTerrainMeta(reg);
+                    if (seq !== state.regionSeq) return;
                     const cmeta = meta && meta.derived_layers && meta.derived_layers.contours;
                     if (!cmeta) {
                         setNotice('Векторные горизонтали не установлены на сервере.');
@@ -492,9 +536,11 @@
                 state.spotMarkers.forEach((m) => m.remove());
                 state.spotMarkers = [];
                 if (lyr.visible) {
-                    const res = await fetch(`/api/terrain/${reg}/spot-heights`);
-                    if (res.ok) {
+                    const res = await fetch(`/api/terrain/${reg}/spot-heights`, { signal }).catch(() => null);
+                    if (seq !== state.regionSeq) return;
+                    if (res && res.ok) {
                         const sd = await res.json();
+                        if (seq !== state.regionSeq) return;
                         (sd.local_maxima || []).slice(0, 20).forEach((pt) => {
                             const node = document.createElement('span');
                             node.style.cssText = 'font-size:10px;font-weight:700;background:rgba(255,255,255,0.9);color:#0F172A;border:1px solid #B45309;border-radius:4px;padding:1px 4px;';
@@ -751,50 +797,63 @@
 
     // --- Spatial Operations & Analysis ---
     async function runBuffer() {
+        if (state.bufferBusy) return;
         const sel = state.objects.find((o) => o.id === state.selectedObjId);
         if (!sel) { alert('Сначала выберите или нарисуйте объект.'); return; }
         const radius = Number($('lab-buffer-radius')?.value || 3000);
-        const res = await fetch('/api/laboratory/spatial/buffer', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ geometry: sel.geometry, radius_m: radius }),
-        });
-        const data = await res.json();
-        if (!res.ok) { alert(data.detail || 'Ошибка построения буфера'); return; }
-        addObject(data.geometry, `Буфер ${Math.round(radius)} м (${sel.properties.name})`, '#0EA5E9', data.crs_note);
+        state.bufferBusy = true;
+        try {
+            const res = await fetch('/api/laboratory/spatial/buffer', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ geometry: sel.geometry, radius_m: radius }),
+            });
+            const data = await res.json();
+            if (!res.ok) { alert(data.detail || 'Ошибка построения буфера'); return; }
+            addObject(data.geometry, `Буфер ${Math.round(radius)} м (${sel.properties.name})`, '#0EA5E9', data.crs_note);
+        } finally {
+            state.bufferBusy = false;
+        }
     }
 
     async function runTerritoryAnalysis() {
         const sel = state.objects.find((o) => o.id === state.selectedObjId);
         if (!sel) { alert('Сначала выберите или нарисуйте объект для анализа.'); return; }
         if (state.abortCtrl) state.abortCtrl.abort();
-        state.abortCtrl = new AbortController();
+        const controller = state.abortCtrl = new AbortController();
         switchTab('analysis');
         $('lab-analysis-output').innerHTML = '<p class="lab-muted">Выполняется пространственный и зональный анализ…</p>';
-        const res = await fetch('/api/laboratory/spatial/analyze', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: state.abortCtrl.signal,
-            body: JSON.stringify({ region: state.region, geometry: sel.geometry }),
-        });
-        const data = await res.json();
-        if (!res.ok) { $('lab-analysis-output').innerHTML = `<p class="lab-notice">${escapeHtml(data.detail || 'Ошибка анализа')}</p>`; return; }
-        state.lastAnalysis = data;
-        if (state.hydroBasinId && ['Polygon', 'MultiPolygon'].includes(sel.geometry.type)) {
-            try {
-                const hydro = await fetch(`/api/hydrology/${state.region}/basins/${state.hydroBasinId}/intersection`, {
-                    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: state.abortCtrl.signal,
-                    body: JSON.stringify({ geometry: sel.geometry }),
-                });
-                if (hydro.ok) state.lastAnalysis.hydrology = await hydro.json();
-            } catch (_) { /* Existing laboratory analysis remains available. */ }
+        try {
+            const res = await fetch('/api/laboratory/spatial/analyze', {
+                method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+                body: JSON.stringify({ region: state.region, geometry: sel.geometry }),
+            });
+            const data = await res.json();
+            if (controller.signal.aborted) return;
+            if (!res.ok) { $('lab-analysis-output').innerHTML = `<p class="lab-notice">${escapeHtml(data.detail || 'Ошибка анализа')}</p>`; return; }
+            state.lastAnalysis = data;
+            if (state.hydroBasinId && ['Polygon', 'MultiPolygon'].includes(sel.geometry.type)) {
+                try {
+                    const hydro = await fetch(`/api/hydrology/${state.region}/basins/${state.hydroBasinId}/intersection`, {
+                        method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+                        body: JSON.stringify({ geometry: sel.geometry }),
+                    });
+                    if (hydro.ok) state.lastAnalysis.hydrology = await hydro.json();
+                } catch (_) { /* Existing laboratory analysis remains available. */ }
+            }
+            if (['Polygon', 'MultiPolygon'].includes(sel.geometry.type) && data.area_km2 <= 25) {
+                try {
+                    const satellite = await fetch('/api/remote-sensing/polygon', { method: 'POST',
+                        headers: { 'Content-Type': 'application/json' }, signal: controller.signal,
+                        body: JSON.stringify({ region: state.region, period: 'spring', index: 'ndvi', geometry: sel.geometry }) });
+                    if (satellite.ok) state.lastAnalysis.sentinel = await satellite.json();
+                } catch (_) { /* The other laboratory results remain available. */ }
+            }
+            if (controller.signal.aborted) return;
+            await renderAnalysisOutput(data);
+        } catch (err) {
+            if (err && err.name === 'AbortError') return;
+            $('lab-analysis-output').innerHTML = `<p class="lab-notice">${escapeHtml(err?.message || 'Ошибка анализа')}</p>`;
         }
-        if (['Polygon', 'MultiPolygon'].includes(sel.geometry.type) && data.area_km2 <= 25) {
-            try {
-                const satellite = await fetch('/api/remote-sensing/polygon', { method: 'POST',
-                    headers: { 'Content-Type': 'application/json' }, signal: state.abortCtrl.signal,
-                    body: JSON.stringify({ region: state.region, period: 'spring', index: 'ndvi', geometry: sel.geometry }) });
-                if (satellite.ok) state.lastAnalysis.sentinel = await satellite.json();
-            } catch (_) { /* The other laboratory results remain available. */ }
-        }
-        await renderAnalysisOutput(data);
     }
 
     async function renderAnalysisOutput(d) {
@@ -832,24 +891,33 @@
         if (t && t.elevation_bins_pct && $('lab-chart-elev')) {
             const eb = t.elevation_bins_pct;
             const keys = [['below_0', '<0'], ['0_100', '0–100'], ['100_200', '100–200'], ['200_500', '200–500'], ['500_1000', '500–1k'], ['1000_2000', '1k–2k'], ['2000_plus', '≥2k']];
+            const labels = keys.map((k) => k[1]);
+            const vals = keys.map((k) => eb[k[0]] || 0);
             state.charts.push(new window.Chart($('lab-chart-elev'), {
-                type: 'bar', data: { labels: keys.map((k) => k[1]), datasets: [{ label: 'Высоты, %', data: keys.map((k) => eb[k[0]] || 0), backgroundColor: '#2563EB' }] },
+                type: 'bar', data: { labels, datasets: [{ label: 'Высоты, %', data: vals, backgroundColor: '#2563EB' }] },
                 options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } },
             }));
+            ws?.attachChartDataTable($('lab-chart-elev'), 'Распределение высот DSM', labels, [{ label: 'Доля, %', data: vals }], { labelHeader: 'Диапазон высот, м' });
         }
         if (t && t.slope_bins_pct && $('lab-chart-slope')) {
             const sb = t.slope_bins_pct;
             const keys = [['0_5', '0–5°'], ['5_15', '5–15°'], ['15_25', '15–25°'], ['25_35', '25–35°'], ['35_plus', '≥35°']];
+            const labels = keys.map((k) => k[1]);
+            const vals = keys.map((k) => sb[k[0]] || 0);
             state.charts.push(new window.Chart($('lab-chart-slope'), {
-                type: 'bar', data: { labels: keys.map((k) => k[1]), datasets: [{ label: 'Уклоны, %', data: keys.map((k) => sb[k[0]] || 0), backgroundColor: ['#10B981', '#FACC15', '#FB923C', '#EF4444', '#7F1D1D'] }] },
+                type: 'bar', data: { labels, datasets: [{ label: 'Уклоны, %', data: vals, backgroundColor: ['#10B981', '#FACC15', '#FB923C', '#EF4444', '#7F1D1D'] }] },
                 options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } },
             }));
+            ws?.attachChartDataTable($('lab-chart-slope'), 'Крутизна склонов', labels, [{ label: 'Доля, %', data: vals }], { labelHeader: 'Диапазон уклона' });
         }
         if (wc && wc.classes && wc.classes.length && $('lab-chart-wc')) {
+            const labels = wc.classes.map((c) => c.name);
+            const vals = wc.classes.map((c) => c.share_pct);
             state.charts.push(new window.Chart($('lab-chart-wc'), {
-                type: 'doughnut', data: { labels: wc.classes.map((c) => c.name), datasets: [{ data: wc.classes.map((c) => c.share_pct), backgroundColor: ['#006400', '#f096ff', '#ffff4c', '#fa0000', '#0064c8', '#b4b4b4', '#ffbb22', '#0096a0'] }] },
+                type: 'doughnut', data: { labels, datasets: [{ data: vals, backgroundColor: ['#006400', '#f096ff', '#ffff4c', '#fa0000', '#0064c8', '#b4b4b4', '#ffbb22', '#0096a0'] }] },
                 options: { responsive: true, maintainAspectRatio: false },
             }));
+            ws?.attachChartDataTable($('lab-chart-wc'), 'Земной покров ESA WorldCover 2021', labels, [{ label: 'Доля, %', data: vals }], { labelHeader: 'Класс покрова' });
         }
     }
 
@@ -885,9 +953,20 @@
 
     async function runCompare() {
         if (state.compareItems.length < 2) { $('lab-cmp-output').innerHTML = '<p class="lab-notice">Выберите от 2 до 5 муниципальных образований.</p>'; return; }
+        state.cmpAbort?.abort();
+        const controller = state.cmpAbort = new AbortController();
+        const seq = ++state.cmpSeq;
         const q = state.compareItems.map((x) => x.val).join(',');
-        const res = await fetch(`/api/laboratory/compare?items=${encodeURIComponent(q)}`);
-        const data = await res.json();
+        let res, data;
+        try {
+            res = await fetch(`/api/laboratory/compare?items=${encodeURIComponent(q)}`, { signal: controller.signal });
+            data = await res.json();
+        } catch (err) {
+            if (err && err.name === 'AbortError') return;
+            $('lab-cmp-output').innerHTML = `<p class="lab-notice">${escapeHtml(err?.message || 'Ошибка сравнения')}</p>`;
+            return;
+        }
+        if (seq !== state.cmpSeq) return;
         if (!res.ok) { $('lab-cmp-output').innerHTML = `<p class="lab-notice">${escapeHtml(data.detail || 'Ошибка сравнения')}</p>`; return; }
         state.lastCompare = data;
         destroyCharts();
@@ -915,18 +994,32 @@
             <div class="lab-chart-wrap"><canvas id="lab-chart-cmp"></canvas></div>
         `;
         await loadChartJs();
+        if (seq !== state.cmpSeq) return;
         if ($('lab-chart-cmp')) {
+            const labels = ms.map((m) => m.name);
+            const elevVals = ms.map((m) => m.terrain_morphometry?.elev_mean_m || 0);
+            const slopeVals = ms.map((m) => (m.terrain_morphometry?.slope_mean_deg || 0) * 10);
             state.charts.push(new window.Chart($('lab-chart-cmp'), {
                 type: 'bar',
                 data: {
-                    labels: ms.map((m) => m.name),
+                    labels,
                     datasets: [
-                        { label: 'Средняя высота, м', data: ms.map((m) => m.terrain_morphometry?.elev_mean_m || 0), backgroundColor: '#2563EB' },
-                        { label: 'Средний уклон × 10°', data: ms.map((m) => (m.terrain_morphometry?.slope_mean_deg || 0) * 10), backgroundColor: '#F59E0B' },
+                        { label: 'Средняя высота, м', data: elevVals, backgroundColor: '#2563EB' },
+                        { label: 'Средний уклон × 10°', data: slopeVals, backgroundColor: '#F59E0B' },
                     ],
                 },
                 options: { responsive: true, maintainAspectRatio: false },
             }));
+            ws?.attachChartDataTable(
+                $('lab-chart-cmp'),
+                'Сравнение морфометрии МО',
+                labels,
+                [
+                    { label: 'Средняя высота, м', data: elevVals },
+                    { label: 'Средний уклон × 10°', data: slopeVals },
+                ],
+                { labelHeader: 'Муниципалитет' }
+            );
         }
     }
 
@@ -987,6 +1080,7 @@
             setNotice(`Часть слоёв задания недоступна: ${error.message}`);
         } finally {
             $('lab-assignment-banner').hidden = false;
+            ws?.mountAssignmentBackLink($('lab-assignment-submit'), { id: 'lab-assignment-back', className: 'lab-btn ga-assignment-back', position: 'before' });
             switchTab('projects');
         }
     }
@@ -1164,7 +1258,9 @@
             }
             if (!rows.length) { alert('Сначала выполните анализ или сравнение.'); return; }
             const blob = new Blob(['\ufeff', rows.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-            const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `geoatlas-lab-${state.region}.csv`; a.click();
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a'); a.href = url; a.download = `geoatlas-lab-${state.region}.csv`; a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 2000);
             return;
         }
         const gl = state.map && state.map.getCanvas();
@@ -1192,7 +1288,9 @@
         if (fmt === 'png') {
             out.toBlob((blob) => {
                 if (!blob) return;
-                const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `geoatlas-lab-${state.region}.png`; a.click();
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a'); a.href = url; a.download = `geoatlas-lab-${state.region}.png`; a.click();
+                setTimeout(() => URL.revokeObjectURL(url), 2000);
             }, 'image/png');
         } else {
             const b64 = out.toDataURL('image/jpeg', 0.92).split(',')[1];
@@ -1217,7 +1315,9 @@
             for (let i = 1; i <= 5; i++) push(`${String(offs[i]).padStart(10, '0')} 00000 n \n`);
             push(`trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${xp}\n%%EOF`);
             const blob = new Blob(chunks, { type: 'application/pdf' });
-            const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `geoatlas-lab-report-${state.region}.pdf`; a.click();
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a'); a.href = url; a.download = `geoatlas-lab-report-${state.region}.pdf`; a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 2000);
         }
     }
 
@@ -1232,12 +1332,18 @@
 
     function bindEvents() {
         $('lab-toggle-layers')?.addEventListener('click', () => {
-            $('lab-layers-panel').classList.toggle('collapsed');
+            const collapsed = $('lab-layers-panel').classList.toggle('collapsed');
+            $('lab-toggle-layers').setAttribute('aria-expanded', String(!collapsed));
             window.setTimeout(() => state.map && state.map.resize(), 120);
         });
-        $('lab-layers-close')?.addEventListener('click', () => $('lab-layers-panel').classList.add('collapsed'));
+        $('lab-layers-close')?.addEventListener('click', () => {
+            $('lab-layers-panel').classList.add('collapsed');
+            $('lab-toggle-layers')?.setAttribute('aria-expanded', 'false');
+            $('lab-toggle-layers')?.focus();
+        });
         $('lab-toggle-results')?.addEventListener('click', () => {
-            $('lab-results-panel').classList.toggle('collapsed');
+            const collapsed = $('lab-results-panel').classList.toggle('collapsed');
+            $('lab-toggle-results').setAttribute('aria-expanded', String(!collapsed));
             window.setTimeout(() => state.map && state.map.resize(), 120);
         });
         $('lab-region')?.addEventListener('change', (e) => loadRegion(e.target.value));
@@ -1269,7 +1375,9 @@
         $('lab-clear-objects')?.addEventListener('click', () => { pushHistory(); state.objects = []; state.selectedObjId = null; renderUserObjects(); });
         $('lab-export-geojson')?.addEventListener('click', () => {
             const blob = new Blob([JSON.stringify({ type: 'FeatureCollection', features: state.objects }, null, 2)], { type: 'application/geo+json;charset=utf-8' });
-            const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `geoatlas-objects-${state.region}.geojson`; a.click();
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a'); a.href = url; a.download = `geoatlas-objects-${state.region}.geojson`; a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 2000);
         });
         $('lab-import-geojson')?.addEventListener('change', async (e) => {
             const file = e.target.files && e.target.files[0];
@@ -1362,15 +1470,30 @@
         window.addEventListener('geoatlas:theme-change', (e) => {
             const theme = e?.detail?.theme || currentTheme();
             state.map?.getSource('basemap')?.setTiles?.([theme === 'dark' ? BASEMAP_DARK : BASEMAP_LIGHT]);
-        });
-        window.addEventListener('pagehide', () => { destroyCharts(); try { state.map?.remove(); } catch (_) {} }, { once: true });
+        }, { signal: pageAbort.signal });
+        window.addEventListener('pagehide', () => {
+            pageAbort.abort();
+            state.abortCtrl?.abort();
+            state.regionAbort?.abort();
+            state.cmpAbort?.abort();
+            state.spotMarkers.forEach((m) => m.remove());
+            state.vertexMarkers.forEach((m) => m.remove());
+            state.spotMarkers = [];
+            state.vertexMarkers = [];
+            destroyCharts();
+            try { state.map?.remove(); } catch (_) {}
+            state.map = null;
+        }, { once: true });
     }
 
     function init() {
         if (window.innerWidth <= 960) {
             $('lab-layers-panel')?.classList.add('collapsed');
             $('lab-results-panel')?.classList.add('collapsed');
+            $('lab-toggle-layers')?.setAttribute('aria-expanded', 'false');
+            $('lab-toggle-results')?.setAttribute('aria-expanded', 'false');
         }
+        ws?.mountAssignmentBackLink(document.querySelector('.lab-toolbar .lab-tb-group'), { id: 'lab-assignment-back', className: 'lab-btn ga-assignment-back', position: 'prepend' });
         renderLayerManager();
         renderUserObjects();
         renderScenarios();

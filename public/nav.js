@@ -1,6 +1,17 @@
 (function () {
     'use strict';
 
+    function ensureA11yScript() {
+        if (window.GeoAtlasA11y) return;
+        if (document.querySelector('script[src*="/public/a11y.js"]')) return;
+        const script = document.createElement('script');
+        script.src = '/public/a11y.js';
+        script.defer = true;
+        (document.head || document.documentElement).appendChild(script);
+    }
+
+    ensureA11yScript();
+
     function renderSharedHeader() {
         const header = document.querySelector('header.top-navbar[data-geoatlas-nav]');
         if (!header) return;
@@ -11,7 +22,10 @@
             : path.startsWith('/methodology') ? 'methodology' : path.startsWith('/legal') ? 'legal'
             : path.startsWith('/account/privacy') ? 'privacy-cabinet'
             : path.startsWith('/practicum') ? 'practicum' : path.startsWith('/admin') ? 'admin' : '';
-        const link = (href, key, label, cls = 'nav-flat-link') => `<a href="${href}" class="${cls}${active === key ? ' active' : ''}"${active === key ? ' aria-current="page"' : ''}>${label}</a>`;
+        const link = (href, key, label, cls = 'nav-flat-link', extra = '') => {
+            const roleAttr = cls.includes('nav-more-item') && !extra.includes('role=') ? ' role="menuitem"' : '';
+            return `<a href="${href}" class="${cls}${active === key ? ' active' : ''}"${active === key ? ' aria-current="page"' : ''}${roleAttr}${extra}>${label}</a>`;
+        };
         header.innerHTML = `
             <div class="nav-inner">
                 <div class="brand-block">
@@ -25,31 +39,31 @@
                     ${link('/', 'home', 'Главная')}${link('/#regions-section', 'maps', 'Карты')}
                     ${link('/analytics', 'analytics', 'Аналитика')}${link('/laboratory', 'laboratory', 'Лаборатория')}
                     <div class="nav-more-wrap"><button type="button" id="ga-more-btn" class="nav-flat-link${['dictionary', 'maps3d', 'practicum', 'methodology', 'education', 'atlases', 'timeline', 'studio', 'remote-sensing', 'hydrology', 'privacy-cabinet'].includes(active) ? ' active' : ''}" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Все разделы ▾</button>
-                        <div id="ga-more-menu" class="nav-more-menu" role="menu">
-                            <div class="nav-more-group-title">Карты</div>
+                        <div id="ga-more-menu" class="nav-more-menu" role="menu" aria-label="Все разделы">
+                            <div class="nav-more-group-title" role="presentation">Карты</div>
                             ${link('/#regions-section', 'maps', 'Региональные карты', 'nav-more-item')}
                             ${link('/maps3d', 'maps3d', '3D-карты и рельеф', 'nav-more-item')}
-                            <div class="nav-more-group-title">Исследования</div>
+                            <div class="nav-more-group-title" role="presentation">Исследования</div>
                             ${link('/analytics', 'analytics', 'Муниципальная аналитика', 'nav-more-item')}
                             ${link('/timeline', 'timeline', 'Атлас во времени · Time Atlas', 'nav-more-item')}
                             ${link('/remote-sensing', 'remote-sensing', 'Спутниковый анализ', 'nav-more-item')}
                             ${link('/hydrology', 'hydrology', 'Гидрология', 'nav-more-item')}
-                            <div class="nav-more-group-title">Конструкторы</div>
+                            <div class="nav-more-group-title" role="presentation">Конструкторы</div>
                             ${link('/laboratory', 'laboratory', 'Пространственная лаборатория', 'nav-more-item')}
                             ${link('/studio', 'studio', 'Конструктор карт · Map Studio', 'nav-more-item')}
-                            <div class="nav-more-group-title">Обучение</div>
+                            <div class="nav-more-group-title" role="presentation">Обучение</div>
                             ${link('/education', 'education', 'Учебная деятельность', 'nav-more-item')}
                             ${link('/practicum', 'practicum', 'Практикум на карте', 'nav-more-item')}
                             ${link('/dictionary', 'dictionary', 'Словарь', 'nav-more-item')}
                             ${link('/methodology', 'methodology', 'Источники и методология', 'nav-more-item')}
-                            <div class="nav-more-group-title">Мои материалы</div>
+                            <div class="nav-more-group-title" role="presentation">Мои материалы</div>
                             ${link('/atlases', 'atlases', 'Учебные атласы', 'nav-more-item')}
                             ${link('/education', 'education', 'Мои исследования и задания', 'nav-more-item')}
                             ${link('/account/privacy', 'privacy-cabinet', 'Конфиденциальность', 'nav-more-item')}
                         </div></div>
                 </nav>
                 <div class="nav-actions">
-                    <button type="button" id="theme-toggle" class="nav-btn" title="Переключить тему" onclick="toggleTheme()"><span id="theme-toggle-icon">🌙</span></button>
+                    <button type="button" id="theme-toggle" class="nav-btn" title="Переключить тему" aria-label="Переключить тему" onclick="toggleTheme()"><span id="theme-toggle-icon" aria-hidden="true">🌙</span></button>
                     <a href="/education#notifications" id="ga-notification-link" class="nav-btn" hidden title="Уведомления" aria-label="Уведомления">🔔 <span id="ga-notification-count" hidden></span></a>
                     <a href="/admin" class="nav-btn nav-desktop-secondary ga-role-admin" hidden>👨‍🏫 Кабинет</a>
                     <button type="button" id="auth-top-btn" class="nav-btn" title="Вход">🎓 Вход</button>
@@ -283,6 +297,7 @@
         drawer.classList.remove('open');
         if (toggle) {
             toggle.setAttribute('aria-expanded', 'false');
+            toggle.setAttribute('aria-label', 'Открыть меню навигации');
             toggle.textContent = '☰';
             if (restoreFocus) toggle.focus();
         }
@@ -297,6 +312,10 @@
         closeMobileDrawer(false);
         menu.classList.toggle('open', willOpen);
         btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        if (willOpen && event && event.detail === 0) {
+            const firstItem = menu.querySelector('.nav-more-item');
+            if (firstItem) firstItem.focus();
+        }
     };
 
     window.toggleMobileNav = function (event) {
@@ -308,7 +327,12 @@
         closeMoreMenu(false);
         drawer.classList.toggle('open', willOpen);
         toggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+        toggle.setAttribute('aria-label', willOpen ? 'Закрыть меню навигации' : 'Открыть меню навигации');
         toggle.textContent = willOpen ? '✕' : '☰';
+        if (willOpen && event && event.detail === 0) {
+            const firstLink = drawer.querySelector('.nav-drawer-link');
+            if (firstLink) firstLink.focus();
+        }
     };
 
     window.closeGeoAtlasNavMenus = function () {
@@ -337,10 +361,44 @@
     });
 
     document.addEventListener('keydown', (e) => {
+        const moreBtn = document.getElementById('ga-more-btn');
+        const moreMenu = document.getElementById('ga-more-menu');
         if (e.key === 'Escape') {
             closeMoreMenu(true);
             closeMobileDrawer(true);
-            document.querySelectorAll('.ga-footer-drawer[open]').forEach((d) => { d.open = false; });
+            document.querySelectorAll('.ga-footer-drawer[open]').forEach((d) => {
+                const hadFocus = d.contains(document.activeElement);
+                d.open = false;
+                if (hadFocus) d.querySelector('summary')?.focus();
+            });
+            return;
+        }
+        if (moreBtn && document.activeElement === moreBtn && e.key === 'ArrowDown') {
+            e.preventDefault();
+            if (moreMenu && !moreMenu.classList.contains('open')) {
+                window.toggleNavMore({ stopPropagation() {}, detail: 0 });
+            } else if (moreMenu) {
+                moreMenu.querySelector('.nav-more-item')?.focus();
+            }
+            return;
+        }
+        if (moreMenu && moreMenu.classList.contains('open') && moreMenu.contains(document.activeElement)) {
+            const items = Array.from(moreMenu.querySelectorAll('.nav-more-item'));
+            const idx = items.indexOf(document.activeElement);
+            if (!items.length || idx === -1) return;
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                items[(idx + 1) % items.length].focus();
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                items[(idx - 1 + items.length) % items.length].focus();
+            } else if (e.key === 'Home') {
+                e.preventDefault();
+                items[0].focus();
+            } else if (e.key === 'End') {
+                e.preventDefault();
+                items[items.length - 1].focus();
+            }
         }
     });
 

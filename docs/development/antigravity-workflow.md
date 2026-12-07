@@ -92,3 +92,18 @@
 # Имитация прямого вызова Windows-раннером Antigravity из каталога .agents/
 cmd /c "cd /d .agents && python hooks/session_start.py < NUL"
 ```
+
+## 8. Отслеживание GitHub Actions (`scripts/watch_ci.ps1`) и опыт GeoAtlas 3.1.5
+
+После `git push origin main` контроль удалённого CI и Docker-публикации выполняется через скрипт [`scripts/watch_ci.ps1`](../../scripts/watch_ci.ps1) (покрыт модульными тестами [`tests/test_watch_ci.py`](../../tests/test_watch_ci.py)):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/watch_ci.ps1 -Sha <full-commit-sha>
+```
+
+Скрипт фильтрует запуски строго по `head_sha` (исключая ложное чтение чужих или предыдущих прогонов) и отслеживает оба обязательных workflow (`CI` и `Build and Publish Docker Image`) до статуса `completed` и вывода итоговых ссылок.
+
+**Практические выводы по инструментам Antigravity на релизе 3.1.5:**
+- `/swarm` с явным `workspace: "inherit"` и непересекающимися зонами (`frontend`, `education`, `accessibility`, затем `verifier`) ускорил параллельную доработку HTML/CSS/JS без конфликтов слияния, однако требует обязательной финальной интеграции и регрессионной проверки через единый `Orchestrator` (на стыке `education` + `accessibility` и в CSS workspace были выявлены точечные интеграционные дефекты).
+- `/browser` эффективен для быстрой живой проверки клавиатурного фокуса, тем и скрытых визуальных дефектов (обнаружены дубликат счётчика на `/atlases` и обрыв стиля `.ga-ws-search-input` в тёмной теме `/analytics`), но требует явного запуска изолированного локального стенда с временным `GEOATLAS_DATA_DIR` и не заменяет Playwright-наборы `tests/test_*_browser.py`.
+- Проектные хуки `.agents/hooks.json` (`SessionStart` и `PreInvocation`) отработали предсказуемо без раздувания контекста, возвращая напоминания только при срабатывании защитных триггеров.

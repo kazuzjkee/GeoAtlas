@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Учебная деятельность — GeoAtlas</title>
     <link rel="icon" href="/public/images/logo-sfedu-on-dark.png">
+    <link rel="stylesheet" href="/public/design-system.css">
     <link rel="stylesheet" href="/public/nav.css">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
     <link rel="stylesheet" href="/public/education.css">
@@ -15,121 +16,287 @@
 </head>
 <body>
     <header class="top-navbar" data-geoatlas-nav></header>
-    <main class="edu-shell">
+    <main class="edu-shell" id="ga-main" tabindex="-1">
         <div class="edu-title-row">
-            <div><p class="edu-kicker">GeoAtlas · Обучение</p><h1>Учебная деятельность</h1>
-                <p class="edu-muted">Группы, исследования, задания, учебные атласы и обратная связь в одном месте.</p></div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;"><a class="ga-btn" href="/atlases">📚 Учебные атласы</a><a class="ga-btn" href="/laboratory">Открыть лабораторию</a><a class="ga-btn" href="/account/privacy">🔒 Конфиденциальность</a></div>
+            <div>
+                <p class="edu-kicker">GeoAtlas · Обучение</p>
+                <h1>Учебная деятельность</h1>
+                <p class="edu-muted">Приоритетная лента сроков, группы, задания, исследования, учебные атласы и результаты в одном окне.</p>
+            </div>
+            <div class="edu-hero-links">
+                <a class="ga-btn" href="/atlases">📚 Учебные атласы</a>
+                <a class="ga-btn" href="/laboratory">🧪 Лаборатория</a>
+                <a class="ga-btn" href="/?open_profile=1">👤 Профиль</a>
+                <a class="ga-btn" href="/account/privacy">🔒 Конфиденциальность</a>
+            </div>
         </div>
-        <div id="edu-status" class="edu-status" role="status">Загрузка…</div>
+        <div id="edu-status" class="edu-status" role="status" aria-live="polite">Загрузка…</div>
         <div id="edu-signin" class="edu-card edu-signin" hidden>
             <h2>Войдите, чтобы продолжить обучение</h2>
-            <p class="edu-muted">После входа здесь появятся ваши группы, задания и исследования.</p>
+            <p class="edu-muted">После входа здесь появятся ваши группы, задания, исследования и результаты.</p>
             <a class="ga-btn ga-btn-primary" href="/login">Войти в аккаунт</a>
         </div>
-        <div id="edu-overview" class="edu-overview" hidden></div>
+        <div id="edu-overview" class="edu-overview" hidden aria-label="Сводка активности"></div>
         <nav id="edu-shortcuts" class="edu-shortcuts" aria-label="Быстрые действия" hidden></nav>
 
-        <section id="edu-teacher" hidden>
+        <section id="edu-teacher" hidden aria-label="Кабинет преподавателя">
+            <div id="edu-teacher-scope-bar" class="edu-scope-bar" hidden>
+                <span id="edu-teacher-scope-label" class="edu-muted"></span>
+                <button type="button" id="edu-teacher-scope-clear" class="ga-btn">Показать все группы</button>
+            </div>
             <div class="edu-grid">
-                <section class="edu-card"><h2>Учебные группы</h2>
+                <section class="edu-card">
+                    <h2>Учебные группы</h2>
                     <form id="edu-group-form" class="edu-form">
-                        <label>Название <input name="name" maxlength="120" required></label>
-                        <label>Дисциплина <input name="discipline" maxlength="120" required></label>
-                        <label>Описание <textarea name="description" maxlength="500" rows="2"></textarea></label>
+                        <label for="edu-group-name">Название группы
+                            <input id="edu-group-name" name="name" maxlength="120" placeholder="Например: ГЕО-31" required>
+                        </label>
+                        <label for="edu-group-discipline">Дисциплина
+                            <input id="edu-group-discipline" name="discipline" maxlength="120" placeholder="Например: Геоинформатика" required>
+                        </label>
+                        <label for="edu-group-desc">Описание
+                            <textarea id="edu-group-desc" name="description" maxlength="500" rows="2" placeholder="Краткое описание курса или семестра"></textarea>
+                        </label>
                         <button class="ga-btn ga-btn-primary">Создать группу</button>
                     </form>
                     <div id="edu-teacher-groups" class="edu-list"></div>
                 </section>
-                <section class="edu-card"><h2>Участники и приглашения</h2>
-                    <p id="edu-selected-group" class="edu-muted">Выберите группу.</p>
+                <section class="edu-card">
+                    <h2>Участники и приглашения</h2>
+                    <p id="edu-selected-group" class="edu-muted">Выберите группу слева для управления составом, приглашениями и журналом.</p>
                     <div id="edu-group-management" hidden>
-                        <div class="edu-actions"><button id="edu-invite-create" class="ga-btn">Создать приглашение на 72 часа</button>
-                            <button id="edu-group-archive" class="ga-btn">Архивировать группу</button></div>
+                        <div class="edu-actions">
+                            <button id="edu-invite-create" type="button" class="ga-btn ga-btn-primary">Создать приглашение на 72 часа</button>
+                            <button id="edu-group-archive" type="button" class="ga-btn">Архивировать группу</button>
+                        </div>
                         <p id="edu-invite-token" class="edu-token" hidden></p>
-                        <h3>Участники</h3><div id="edu-members" class="edu-list"></div>
-                        <h3>Приглашения</h3><div id="edu-invites" class="edu-list"></div>
+                        <div id="edu-invite-copy-row" class="edu-actions" hidden>
+                            <button id="edu-invite-copy" type="button" class="ga-btn">📋 Копировать код приглашения</button>
+                            <span id="edu-invite-copy-status" class="edu-meta" aria-live="polite"></span>
+                        </div>
+                        <h3>Участники</h3>
+                        <div id="edu-members" class="edu-list"></div>
+                        <h3>Приглашения</h3>
+                        <div id="edu-invites" class="edu-list"></div>
                     </div>
                 </section>
             </div>
             <div class="edu-grid">
-                <section class="edu-card"><h2>Конструктор заданий</h2>
-                    <p class="edu-muted">Оценивание вручную. Содержимое исследования не считается автоматически проверенным ответом.</p>
-                    <label>Шаблон практической работы <select id="edu-template"><option value="">Новый черновик</option></select></label>
+                <section class="edu-card">
+                    <h2>Конструктор заданий</h2>
+                    <p class="edu-muted">Оценивание выполняется преподавателем вручную. Содержимое исследования не считается автоматически проверенным ответом.</p>
+                    <label for="edu-template">Шаблон практической работы
+                        <select id="edu-template"><option value="">Новый черновик</option></select>
+                    </label>
                     <form id="edu-assignment-form" class="edu-form">
-                        <label>Название <input name="title" maxlength="160" required></label>
-                        <label>Учебная цель <textarea name="goal" maxlength="1000" required rows="2"></textarea></label>
-                        <label>Описание <textarea name="description" maxlength="2000" rows="2"></textarea></label>
-                        <label>Инструкция <textarea name="instruction" maxlength="5000" required rows="4"></textarea></label>
-                        <div class="edu-form-row"><label>Регион <select name="region"><option value="rostov">Ростовская область</option><option value="krasnodar">Краснодарский край</option></select></label>
-                            <label>Тип <select name="kind"><option value="laboratory">Пространственное исследование</option><option value="municipality_comparison">Сравнение муниципалитетов</option><option value="terrain_profile">Рельеф и профиль</option><option value="worldcover">Земной покров</option><option value="thematic_map">Тематическая карта</option><option value="quiz_practicum">Картографический практикум</option></select></label></div>
-                        <div class="edu-form-row"><label>Открытие <input name="opens_at" type="datetime-local"></label>
-                            <label>Срок <input name="due_at" type="datetime-local"></label></div>
-                        <label>Максимальный балл <input name="max_score" type="number" min="1" max="1000" step="0.5" value="10" required></label>
-                        <label>Критерии оценивания <textarea name="rubric" maxlength="3000" required rows="3"></textarea></label>
-                        <label class="edu-check"><input name="allow_resubmit" type="checkbox"> Разрешить повторную отправку</label>
-                        <div class="edu-actions"><button class="ga-btn ga-btn-primary">Сохранить задание</button><button type="button" id="edu-assignment-reset" class="ga-btn">Новый черновик</button></div>
+                        <label for="edu-asg-title">Название
+                            <input id="edu-asg-title" name="title" maxlength="160" required>
+                        </label>
+                        <label for="edu-asg-goal">Учебная цель
+                            <textarea id="edu-asg-goal" name="goal" maxlength="1000" required rows="2"></textarea>
+                        </label>
+                        <label for="edu-asg-desc">Описание
+                            <textarea id="edu-asg-desc" name="description" maxlength="2000" rows="2"></textarea>
+                        </label>
+                        <label for="edu-asg-instr">Инструкция
+                            <textarea id="edu-asg-instr" name="instruction" maxlength="5000" required rows="4"></textarea>
+                        </label>
+                        <div class="edu-form-row">
+                            <label for="edu-asg-region">Регион
+                                <select id="edu-asg-region" name="region">
+                                    <option value="rostov">Ростовская область</option>
+                                    <option value="krasnodar">Краснодарский край</option>
+                                </select>
+                            </label>
+                            <label for="edu-asg-kind">Тип задания
+                                <select id="edu-asg-kind" name="kind">
+                                    <option value="laboratory">Пространственное исследование</option>
+                                    <option value="municipality_comparison">Сравнение муниципалитетов</option>
+                                    <option value="terrain_profile">Рельеф и профиль</option>
+                                    <option value="worldcover">Земной покров</option>
+                                    <option value="thematic_map">Тематическая карта</option>
+                                    <option value="quiz_practicum">Картографический практикум</option>
+                                </select>
+                            </label>
+                        </div>
+                        <div class="edu-form-row">
+                            <label for="edu-assignment-tool">Инструмент карты
+                                <select id="edu-assignment-tool" name="tool">
+                                    <option value="laboratory">Пространственная лаборатория</option>
+                                    <option value="studio">Конструктор карт (Map Studio)</option>
+                                    <option value="timeline">Атлас во времени (Time Atlas)</option>
+                                    <option value="hydrology">Гидрология</option>
+                                </select>
+                            </label>
+                            <label for="edu-assignment-atlas">Связанный учебный атлас
+                                <select id="edu-assignment-atlas" name="atlas_id">
+                                    <option value="">Без привязки к атласу</option>
+                                </select>
+                            </label>
+                        </div>
+                        <div class="edu-form-row">
+                            <label for="edu-asg-opens">Открытие
+                                <input id="edu-asg-opens" name="opens_at" type="datetime-local">
+                            </label>
+                            <label for="edu-asg-due">Срок сдачи
+                                <input id="edu-asg-due" name="due_at" type="datetime-local">
+                            </label>
+                        </div>
+                        <label for="edu-asg-score">Максимальный балл
+                            <input id="edu-asg-score" name="max_score" type="number" min="1" max="1000" step="0.5" value="10" required>
+                        </label>
+                        <label for="edu-asg-rubric">Критерии оценивания
+                            <textarea id="edu-asg-rubric" name="rubric" maxlength="3000" required rows="3"></textarea>
+                        </label>
+                        <label class="edu-check" for="edu-asg-resubmit">
+                            <input id="edu-asg-resubmit" name="allow_resubmit" type="checkbox"> Разрешить повторную отправку
+                        </label>
+                        <div class="edu-actions">
+                            <button class="ga-btn ga-btn-primary">Сохранить задание</button>
+                            <button type="button" id="edu-assignment-reset" class="ga-btn">Новый черновик</button>
+                        </div>
                     </form>
                 </section>
-                <section class="edu-card"><h2>Банк заданий</h2><div id="edu-teacher-assignments" class="edu-list"></div>
+                <section class="edu-card">
+                    <h2>Банк заданий</h2>
+                    <div id="edu-teacher-assignments" class="edu-list"></div>
                     <h2>Работы на проверку</h2>
-                    <div class="edu-form-row"><select id="edu-filter-assignment" aria-label="Фильтр по заданию"><option value="">Все задания</option></select>
-                        <select id="edu-filter-status" aria-label="Фильтр по статусу"><option value="">Все статусы</option><option value="submitted">Отправлено</option><option value="revision">На доработке</option><option value="reviewed">Проверено</option></select></div>
                     <div class="edu-form-row">
-                        <input id="edu-filter-student" placeholder="Поиск студента" aria-label="Поиск студента"></div>
-                    <div id="edu-teacher-submissions" class="edu-list"></div>
-                    <a id="edu-gradebook" class="ga-btn" hidden>Скачать журнал CSV</a>
-                </section>
-            </div>
-        </section>
-
-        <section id="edu-student" hidden>
-            <div class="edu-grid">
-                <section class="edu-card"><h2>Мои группы</h2>
-                    <form id="edu-join-form" class="edu-form"><label>Код приглашения <input name="token" autocomplete="off" required></label>
-                        <button class="ga-btn ga-btn-primary">Присоединиться</button></form>
-                    <div id="edu-student-groups" class="edu-list"></div></section>
-                <section class="edu-card"><h2>Мои исследования</h2>
-                    <p class="edu-muted">Единое хранилище исследований лаборатории, Map Studio, Time Atlas, ДЗЗ и гидрологии. Отправленная копия остаётся неизменной.</p>
-                    <div class="edu-form-row" style="margin-bottom:8px;">
-                        <input id="edu-proj-q" type="search" placeholder="Поиск по названию…" aria-label="Поиск исследований">
-                        <select id="edu-proj-mod" aria-label="Фильтр по модулю">
-                            <option value="all">Все модули</option>
-                            <option value="laboratory">Пространственная лаборатория</option>
-                            <option value="studio">Map Studio</option>
-                            <option value="timeline">Атлас во времени</option>
-                            <option value="sentinel">Спутниковый анализ</option>
-                            <option value="hydrology">Гидрология</option>
-                        </select>
-                        <select id="edu-proj-sort" aria-label="Сортировка">
-                            <option value="date">По дате</option>
-                            <option value="title">По названию</option>
-                            <option value="region">По региону</option>
-                        </select>
+                        <label for="edu-filter-assignment">Задание
+                            <select id="edu-filter-assignment"><option value="">Все задания</option></select>
+                        </label>
+                        <label for="edu-filter-status">Статус
+                            <select id="edu-filter-status">
+                                <option value="">Все статусы</option>
+                                <option value="submitted">Отправлено</option>
+                                <option value="revision">Требует доработки</option>
+                                <option value="reviewed">Проверено</option>
+                            </select>
+                        </label>
                     </div>
-                    <div id="edu-projects" class="edu-list"></div>
-                    <a class="ga-btn" href="/laboratory">Создать исследование</a>
-                </section>
-            </div>
-            <div class="edu-grid">
-                <section class="edu-card"><h2>Активные задания</h2><div id="edu-student-assignments" class="edu-list"></div></section>
-                <section class="edu-card"><h2>Мои работы и оценки</h2><div id="edu-student-submissions" class="edu-list"></div>
-                    <h2 style="margin-top:16px;">Назначенные учебные атласы</h2><div id="edu-assigned-atlases" class="edu-list"></div>
+                    <div class="edu-form-row edu-form-row-single">
+                        <label for="edu-filter-student">Поиск студента
+                            <input id="edu-filter-student" type="search" placeholder="ФИО студента…">
+                        </label>
+                    </div>
+                    <div id="edu-teacher-submissions" class="edu-list edu-table-wrap"></div>
+                    <div class="edu-actions">
+                        <a id="edu-gradebook" class="ga-btn" hidden>⬇ Скачать журнал CSV</a>
+                    </div>
                 </section>
             </div>
         </section>
 
-        <section id="notifications" class="edu-card edu-notifications" hidden><h2>Уведомления <span id="edu-unread-count"></span></h2>
-            <div id="edu-notifications-list" class="edu-list"></div></section>
+        <section id="edu-student" hidden aria-label="Кабинет студента">
+            <section class="edu-card edu-priority-card" aria-labelledby="edu-priority-heading">
+                <div class="edu-section-hdr">
+                    <div>
+                        <h2 id="edu-priority-heading">Приоритетная лента: ближайшие сроки и действия</h2>
+                        <p class="edu-muted">Просроченные, возвращённые на доработку и текущие задания отсортированы по срочности и дате сдачи.</p>
+                    </div>
+                </div>
+                <div id="edu-priority-feed" class="edu-priority-list" aria-live="polite"></div>
+            </section>
+
+            <div class="edu-grid">
+                <section class="edu-card">
+                    <h2>Мои группы</h2>
+                    <form id="edu-join-form" class="edu-form">
+                        <label for="edu-join-token">Код приглашения
+                            <input id="edu-join-token" name="token" autocomplete="off" placeholder="Вставьте код преподавателя" required>
+                        </label>
+                        <button class="ga-btn ga-btn-primary">Присоединиться</button>
+                    </form>
+                    <div id="edu-student-groups" class="edu-list"></div>
+                </section>
+                <section class="edu-card">
+                    <h2>Активные задания</h2>
+                    <div id="edu-student-assignments" class="edu-list"></div>
+                </section>
+            </div>
+
+            <section id="edu-materials" class="edu-materials-hub" aria-labelledby="edu-materials-heading">
+                <div class="edu-materials-hdr">
+                    <div>
+                        <h2 id="edu-materials-heading">Мои материалы</h2>
+                        <p class="edu-muted">Исследования, сданные работы, назначенные атласы, результаты тестов и быстрые переходы в профиль.</p>
+                    </div>
+                    <div class="edu-actions">
+                        <a class="ga-btn" href="/?open_profile=1">👤 Профиль и достижения</a>
+                        <a class="ga-btn" href="/account/privacy">🔒 Кабинет конфиденциальности</a>
+                    </div>
+                </div>
+
+                <div class="edu-grid">
+                    <section class="edu-card">
+                        <h3>Мои исследования и проекты</h3>
+                        <p class="edu-muted">Единый список проектов лаборатории, Map Studio, Time Atlas, ДЗЗ и гидрологии. Отправленная копия остаётся неизменной.</p>
+                        <div class="edu-filter-grid">
+                            <label for="edu-proj-q">Поиск по названию
+                                <input id="edu-proj-q" type="search" placeholder="Название проекта…">
+                            </label>
+                            <label for="edu-proj-mod">Модуль
+                                <select id="edu-proj-mod">
+                                    <option value="all">Все модули</option>
+                                    <option value="laboratory">Пространственная лаборатория</option>
+                                    <option value="studio">Map Studio</option>
+                                    <option value="timeline">Атлас во времени</option>
+                                    <option value="sentinel">Спутниковый анализ</option>
+                                    <option value="hydrology">Гидрология</option>
+                                </select>
+                            </label>
+                            <label for="edu-proj-sort">Сортировка
+                                <select id="edu-proj-sort">
+                                    <option value="date">По дате</option>
+                                    <option value="title">По названию</option>
+                                    <option value="region">По региону</option>
+                                </select>
+                            </label>
+                        </div>
+                        <p id="edu-projects-count" class="edu-meta" aria-live="polite"></p>
+                        <div id="edu-projects" class="edu-list"></div>
+                        <a class="ga-btn" href="/laboratory">Создать исследование</a>
+                    </section>
+                    <section class="edu-card">
+                        <h3>Мои работы и оценки</h3>
+                        <div id="edu-student-submissions" class="edu-list"></div>
+                        <h3>Назначенные учебные атласы</h3>
+                        <div id="edu-assigned-atlases" class="edu-list"></div>
+                    </section>
+                </div>
+
+                <section class="edu-card">
+                    <h3>История доступных результатов</h3>
+                    <p class="edu-muted">Результаты интерактивных тестов и заданий «Практикума на карте».</p>
+                    <div id="edu-results-summary" class="edu-actions"></div>
+                    <div id="edu-results-history" class="edu-table-wrap"></div>
+                </section>
+            </section>
+        </section>
+
+        <section id="notifications" class="edu-card edu-notifications" hidden aria-labelledby="edu-notif-heading">
+            <h2 id="edu-notif-heading">Уведомления <span id="edu-unread-count"></span></h2>
+            <div id="edu-notifications">
+                <div id="edu-notifications-list" class="edu-list"></div>
+            </div>
+        </section>
     </main>
-    <dialog id="edu-detail" class="edu-dialog"><button id="edu-detail-close" type="button" class="ga-btn edu-close">Закрыть</button>
-        <h2 id="edu-detail-title">Работа</h2><div id="edu-detail-body"></div>
+    <dialog id="edu-detail" class="edu-dialog" aria-labelledby="edu-detail-title">
+        <button id="edu-detail-close" type="button" class="ga-btn edu-close">Закрыть</button>
+        <h2 id="edu-detail-title">Работа</h2>
+        <div id="edu-detail-body"></div>
         <div id="edu-review-map" class="edu-map" hidden></div>
         <form id="edu-review-form" class="edu-form" hidden>
-            <label>Балл <input name="score" type="number" min="0" step="0.5" required></label>
-            <label>Комментарий <textarea name="comment" maxlength="3000" rows="3"></textarea></label>
-            <div class="edu-actions"><button type="button" id="edu-return" class="ga-btn">На доработку</button>
-                <button class="ga-btn ga-btn-primary">Проверить и выставить балл</button></div>
+            <label for="edu-review-score">Балл
+                <input id="edu-review-score" name="score" type="number" min="0" step="0.5" required>
+            </label>
+            <label for="edu-review-comment">Комментарий
+                <textarea id="edu-review-comment" name="comment" maxlength="3000" rows="3"></textarea>
+            </label>
+            <div class="edu-actions">
+                <button type="button" id="edu-return" class="ga-btn">На доработку</button>
+                <button class="ga-btn ga-btn-primary">Проверить и выставить балл</button>
+            </div>
         </form>
     </dialog>
 </body>

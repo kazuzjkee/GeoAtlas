@@ -3,26 +3,28 @@
 :root {
     --ga-nav-bg: rgba(255, 255, 255, 0.90);
     --ga-nav-border: rgba(226, 232, 240, 0.90);
+    --ga-nav-control-border: #7E8EA3;
     --ga-nav-surface: #FFFFFF;
     --ga-nav-sunken: #F1F5F9;
     --ga-nav-text: #0F172A;
     --ga-nav-muted: #475569;
-    --ga-nav-light: #64748B;
-    --ga-nav-primary: #2563EB;
-    --ga-nav-primary-soft: rgba(37, 99, 235, 0.10);
+    --ga-nav-light: #4E5D73;
+    --ga-nav-primary: #1D4ED8;
+    --ga-nav-primary-soft: rgba(29, 78, 216, 0.10);
     --ga-nav-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
 }
 
 [data-theme="dark"] {
     --ga-nav-bg: rgba(11, 17, 32, 0.92);
     --ga-nav-border: #1E293B;
+    --ga-nav-control-border: #586A84;
     --ga-nav-surface: #111C33;
     --ga-nav-sunken: #0F172A;
     --ga-nav-text: #F8FAFC;
     --ga-nav-muted: #CBD5E1;
     --ga-nav-light: #94A3B8;
-    --ga-nav-primary: #3B82F6;
-    --ga-nav-primary-soft: rgba(59, 130, 246, 0.18);
+    --ga-nav-primary: #60A5FA;
+    --ga-nav-primary-soft: rgba(96, 165, 250, 0.18);
     --ga-nav-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
 }
 
@@ -58,7 +60,7 @@
     align-items: center;
     justify-content: center;
     gap: 5px;
-    border: 1px solid var(--ga-nav-border);
+    border: 1px solid var(--ga-nav-control-border);
     background: var(--ga-nav-surface);
     color: var(--ga-nav-text);
     text-decoration: none;
@@ -242,7 +244,8 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    padding: 9px 12px;
+    min-height: 40px;
+    padding: 8px 12px;
     border-radius: 9px;
     font-size: 13px;
     font-weight: 600;
@@ -291,8 +294,8 @@
 }
 
 .nav-duel-btn {
-    border-color: #F59E0B !important;
-    color: #D97706 !important;
+    border-color: #B45309 !important;
+    color: #92400E !important;
 }
 
 [data-theme="dark"] .nav-duel-btn {
@@ -316,10 +319,10 @@
     display: none;
     align-items: center;
     justify-content: center;
-    width: 38px;
-    height: 38px;
+    width: 40px;
+    height: 40px;
     border-radius: 10px;
-    border: 1px solid var(--ga-nav-border);
+    border: 1px solid var(--ga-nav-control-border);
     background: var(--ga-nav-surface);
     color: var(--ga-nav-text);
     font-size: 18px;
@@ -365,9 +368,10 @@
     display: flex;
     align-items: center;
     gap: 7px;
+    min-height: 44px;
     padding: 9px 11px;
     border-radius: 10px;
-    border: 1px solid var(--ga-nav-border);
+    border: 1px solid var(--ga-nav-control-border);
     background: var(--ga-nav-sunken);
     color: var(--ga-nav-text);
     font-size: 13px;

@@ -9,6 +9,7 @@
     
     <!-- Переключатель темы (без мигания) -->
     <script src="/public/theme.js"></script>
+    <link rel="stylesheet" href="/public/design-system.css">
     <link rel="stylesheet" href="/public/nav.css">
     <script src="/public/nav.js" defer></script>
 
@@ -35,7 +36,7 @@
             --border-strong: #CBD5E1;
             --text-main: #0F172A;
             --text-muted: #475569;
-            --text-light: #64748B;
+            --text-light: #4E5D73;
             --text-inverse: #F8FAFC;
             --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
             --shadow-md: 0 8px 24px -4px rgba(15, 23, 42, 0.08);
@@ -2463,10 +2464,10 @@
 
         .search-box input {
             width: 100%;
-            height: 42px;
+            height: 44px;
             padding: 0 16px 0 42px;
             border-radius: 12px;
-            border: 1px solid var(--border);
+            border: 1px solid var(--ga-border, #7E8EA3);
             font-size: 13.5px;
             box-sizing: border-box;
             outline: none;
@@ -2952,6 +2953,38 @@
             }
         }
 
+        @media (prefers-reduced-motion: reduce) {
+            html {
+                scroll-behavior: auto !important;
+            }
+            .reveal-item {
+                opacity: 1 !important;
+                transform: none !important;
+                transition: none !important;
+                will-change: auto !important;
+            }
+            .bento-card:hover,
+            .region-card:hover,
+            .hero-card:hover,
+            .btn:hover,
+            .sandbox-piece-card:hover {
+                transform: none !important;
+            }
+            .badge-dot,
+            .inspector-pulse,
+            .banner-pulse-dot,
+            .health-pulse-dot,
+            .sandbox-slot.slot-ready-highlight,
+            .sandbox-slot.placed {
+                animation: none !important;
+            }
+        }
+
+        main#ga-main {
+            width: 100%;
+            flex: 1 0 auto;
+        }
+
         /* ========================================================
            БОКОВОЙ GIS HUD-ИНДИКАТОР СЛАЙДОВ (DOT NAVIGATION)
            ======================================================== */
@@ -2992,7 +3025,11 @@
             display: flex;
             align-items: center;
             justify-content: center;
-            outline: none;
+        }
+        .hud-dot:focus-visible {
+            outline: 2px solid #60A5FA;
+            outline-offset: 2px;
+            border-radius: 999px;
         }
 
         .hud-pip {
@@ -4275,6 +4312,9 @@
         </div>
     </div>
 
+    <!-- ОСНОВНОЕ СОДЕРЖИМОЕ -->
+    <main id="ga-main" tabindex="-1">
+
     <!-- HERO-СЕКЦИЯ С ЖИВЫМ КАРТОГРАФИЧЕСКИМ ФОНОМ -->
     <section class="hero-section snap-slide" id="hero-section">
         <div id="hero-map" class="hero-bg-map"><div class="hero-scrim" aria-hidden="true"></div></div>
@@ -4349,7 +4389,7 @@
     </section>
 
     <!-- ОСНОВНОЙ КОНТЕНТ ЛЕНДИНГА -->
-    <main class="container">
+    <div class="container">
 
         <!-- 4. КАРТОГРАФИЧЕСКИЙ КАТАЛОГ РЕГИОНОВ -->
         <section class="regions-catalog-section snap-slide" id="regions-section">
@@ -4392,8 +4432,8 @@
                 <span>Региональная детализация:</span>
             </h3>
             <div class="search-box">
-                <span class="search-icon">🔍</span>
-                <input type="text" id="searchInput" placeholder="Поиск региона или района..." autocomplete="off">
+                <span class="search-icon" aria-hidden="true">🔍</span>
+                <input type="text" id="searchInput" aria-label="Поиск региона или района" placeholder="Поиск региона или района..." autocomplete="off">
             </div>
         </div>
 
@@ -4432,7 +4472,7 @@
             </a>
 
             <!-- КАРТОЧКА ПЕРСПЕКТИВНОГО РАСШИРЕНИЯ (СКОРО) -->
-            <div class="region-card region-card-soon" onclick="showFeatureNotice('region')" data-name="мировые регионы страны мира моря океаны масштабирование акватории московская область подмосковье москва ставропольский крым" data-tags="глобальное расширение мировые моря акватории">
+            <div class="region-card region-card-soon" role="button" tabindex="0" onclick="showFeatureNotice('region')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();showFeatureNotice('region');}" data-name="мировые регионы страны мира моря океаны масштабирование акватории московская область подмосковье москва ставропольский крым" data-tags="глобальное расширение мировые моря акватории">
                 <div class="region-icon">🌐</div>
                 <div class="region-info">
                     <h3>Глобальное расширение: поддержка мировых регионов и морских акваторий по кастомным SHP/GeoJSON слоям</h3>
@@ -4508,8 +4548,8 @@
                 <div style="display:flex; flex-direction:column; justify-content:space-between; gap:14px;">
                     <div>
                         <form action="/dictionary" method="get" style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
-                            <input type="search" name="q" id="home-dict-search" placeholder="Найти термин (например: Альберс, плотность, ОКТМО)..."
-                                   style="flex:1; min-width:200px; padding:11px 14px; border-radius:11px; border:1px solid var(--border); background:var(--bg-sunken); color:var(--text-main); font-size:14px;">
+                            <input type="search" name="q" id="home-dict-search" aria-label="Поиск термина в словаре" placeholder="Найти термин (например: Альберс, плотность, ОКТМО)..."
+                                   style="flex:1; min-width:200px; padding:11px 14px; border-radius:11px; border:1px solid var(--ga-border, #7E8EA3); background:var(--bg-sunken); color:var(--text-main); font-size:14px;">
                             <button type="submit" class="btn btn-primary btn-sm">Найти в словаре</button>
                         </form>
                         <div style="font-size:12px; font-weight:700; color:var(--text-light); margin-bottom:8px;">ПОПУЛЯРНЫЕ КАТЕГОРИИ</div>
@@ -4636,9 +4676,13 @@
                     <!-- Карточка 1: Аксайский район -->
                     <div id="tray-dist_3" 
                          class="sandbox-piece-card" 
+                         role="button"
+                         tabindex="0"
+                         aria-label="Выбрать Аксайский район для размещения на карте"
                          draggable="true" 
                          ondragstart="handleSandboxDragStart(event, 'dist_3')"
-                         onclick="selectSandboxPiece('dist_3')">
+                         onclick="selectSandboxPiece('dist_3')"
+                         onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectSandboxPiece('dist_3');}">
                         <div class="piece-svg-box">
                             <svg viewBox="0 0 90 60">
                                 <path d="M36.9 7.0 L38.6 6.8 L38.6 6.0 L41.5 6.6 L47.0 6.5 L47.3 7.0 L47.1 7.3 L47.4 7.5 L47.5 8.1 L48.3 8.8 L48.3 9.5 L48.9 9.9 L48.9 10.2 L49.1 9.7 L49.6 10.3 L49.3 11.0 L48.1 12.2 L48.0 12.6 L48.5 12.8 L49.7 11.8 L50.4 11.9 L50.7 12.5 L50.7 14.4 L49.5 14.5 L49.5 15.9 L48.9 15.9 L48.7 16.7 L48.5 16.6 L48.5 16.2 L45.4 16.2 L45.2 17.2 L45.4 17.2 L45.4 17.5 L48.3 17.8 L48.6 19.1 L48.9 19.7 L49.6 19.8 L50.9 18.4 L52.1 19.4 L51.6 20.7 L51.8 21.4 L52.7 21.4 L52.8 22.0 L53.9 22.0 L54.0 22.8 L54.3 22.7 L54.5 23.1 L54.4 24.3 L55.2 24.3 L55.4 23.8 L54.9 23.7 L54.8 23.4 L55.4 22.5 L55.7 22.5 L56.0 22.8 L55.7 23.2 L55.8 23.4 L56.0 23.1 L56.0 23.4 L56.0 24.4 L56.3 24.8 L58.9 25.5 L59.2 24.6 L60.7 25.0 L60.8 25.9 L61.7 26.0 L60.4 27.5 L58.2 28.5 L56.8 28.2 L56.7 28.8 L56.1 28.7 L55.8 30.8 L56.2 31.3 L54.7 32.1 L54.7 32.9 L55.0 33.4 L55.6 33.4 L55.6 34.1 L52.6 34.1 L52.4 34.7 L52.4 35.6 L53.8 36.7 L54.5 37.1 L56.0 37.1 L56.1 42.3 L53.8 42.3 L53.8 43.9 L46.8 43.9 L46.8 42.8 L45.6 42.8 L45.6 42.6 L44.5 43.2 L44.6 54.0 L38.8 52.4 L38.1 50.7 L36.5 49.6 L33.4 49.0 L32.5 45.6 L35.1 45.6 L35.2 45.2 L35.5 45.2 L35.5 43.3 L35.9 42.8 L35.4 42.6 L35.5 40.8 L34.2 39.5 L34.0 39.0 L33.5 39.3 L33.1 39.0 L32.8 39.4 L32.4 39.2 L32.7 38.4 L33.2 38.4 L33.2 37.7 L34.4 37.6 L36.0 36.1 L34.8 34.9 L35.3 34.1 L36.7 33.4 L37.9 32.1 L37.9 31.7 L37.2 31.1 L36.1 30.8 L37.3 29.4 L36.4 29.7 L36.3 29.4 L35.2 29.1 L35.6 27.9 L34.9 27.5 L34.9 23.3 L34.4 23.2 L33.6 23.5 L33.0 22.7 L32.0 22.6 L31.7 22.3 L32.1 21.8 L31.0 21.8 L31.0 20.5 L29.9 20.5 L30.8 23.4 L31.0 24.3 L30.8 24.5 L31.6 25.4 L30.7 26.5 L29.6 26.7 L29.5 26.5 L28.7 26.8 L30.0 25.4 L29.5 25.0 L29.3 25.3 L28.3 25.1 L28.8 24.5 L28.6 24.4 L28.9 23.6 L28.4 23.3 L28.9 22.8 L28.4 22.2 L28.7 22.0 L28.5 21.8 L28.7 21.0 L28.9 20.9 L28.8 19.9 L29.2 19.3 L30.6 18.4 L30.6 18.0 L30.6 15.2 L29.2 15.2 L29.4 12.9 L29.4 6.0 L32.2 6.0 L32.2 9.3 L31.1 9.3 L31.1 13.5 L33.3 13.9 L34.2 13.3 L36.6 13.5 L36.8 13.6 L36.5 13.8 L36.8 14.1 L36.5 14.1 L36.5 14.4 L36.1 14.4 L36.1 15.9 L39.4 15.9 L39.4 14.4 L39.0 14.4 L39.1 11.9 L38.7 11.5 L39.6 11.1 L39.3 10.3 L38.8 10.0 L38.9 9.8 L38.6 9.5 L38.5 9.1 L37.9 9.2 L37.8 8.8 L37.5 8.5 L37.6 7.9 L37.3 7.8 L37.4 7.3 L36.9 7.0 Z" 
@@ -4655,9 +4699,13 @@
                     <!-- Карточка 2: городской округ Батайск -->
                     <div id="tray-dist_2" 
                          class="sandbox-piece-card" 
+                         role="button"
+                         tabindex="0"
+                         aria-label="Выбрать городской округ Батайск для размещения на карте"
                          draggable="true" 
                          ondragstart="handleSandboxDragStart(event, 'dist_2')"
-                         onclick="selectSandboxPiece('dist_2')">
+                         onclick="selectSandboxPiece('dist_2')"
+                         onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();selectSandboxPiece('dist_2');}">
                         <div class="piece-svg-box">
                             <svg viewBox="0 0 90 60">
                                 <path d="M37.0 7.9 L37.7 6.0 L38.5 6.8 L45.0 6.0 L49.4 10.1 L49.9 9.2 L51.9 10.0 L52.9 8.2 L54.3 9.5 L56.1 8.3 L57.0 10.5 L61.8 15.6 L61.7 22.5 L63.4 23.3 L61.8 25.1 L61.8 32.5 L60.7 32.5 L60.3 33.9 L50.3 34.1 L53.7 47.0 L58.8 47.8 L58.8 51.0 L56.4 50.9 L56.4 53.9 L45.9 54.0 L46.0 51.6 L44.9 51.6 L45.9 43.6 L45.4 36.1 L43.7 36.3 L45.2 33.2 L42.0 31.0 L40.7 31.3 L40.1 25.1 L37.8 25.0 L37.5 26.8 L34.9 26.8 L34.8 28.7 L33.5 27.8 L31.4 30.0 L26.6 25.0 L31.9 20.3 L32.0 16.9 L42.5 11.7 L42.1 10.1 L39.0 8.0 L37.7 8.8 L37.0 7.9 Z" 
@@ -4761,7 +4809,7 @@
                     <div class="grp-sliders-grid">
                         <div class="grp-slider-item">
                             <div class="grp-slider-label">
-                                <span>Площадь территории:</span>
+                                <label for="grpAreaSlider">Площадь территории:</label>
                                 <strong id="grpAreaValText">1 170 км²</strong>
                             </div>
                             <input type="range" id="grpAreaSlider" min="100" max="4500" step="25" value="1170" class="grp-range-input" oninput="calcDynamicGrp()">
@@ -4769,7 +4817,7 @@
 
                         <div class="grp-slider-item">
                             <div class="grp-slider-label">
-                                <span>Урбанизация (доля городов):</span>
+                                <label for="grpUrbanSlider">Урбанизация (доля городов):</label>
                                 <strong id="grpUrbanValText">68%</strong>
                             </div>
                             <input type="range" id="grpUrbanSlider" min="15" max="98" step="1" value="68" class="grp-range-input" oninput="calcDynamicGrp()">
@@ -4880,7 +4928,7 @@
             <div class="architecture-wrapper">
 
                 <!-- СТАТУС-БАР СИСТЕМНОГО МОНИТОРА БЭКЕНДА -->
-                <div class="gis-health-bar" id="gisHealthBar" onclick="openGisConsole()" title="Нажмите, чтобы открыть консоль живой диагностики GIS">
+                <div class="gis-health-bar" id="gisHealthBar" role="button" tabindex="0" onclick="openGisConsole()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openGisConsole();}" title="Нажмите, чтобы открыть консоль живой диагностики GIS">
                     <div class="health-bar-main">
                         <div class="health-title-badge">
                             <span class="health-pulse-dot"></span>
@@ -4922,7 +4970,7 @@
                     <div class="arch-card-header">
                         <div class="arch-icon-box bg-blue">🗺️</div>
                         <div>
-                            <h4 class="arch-title">Согласованная база геоданных</h4>
+                            <h3 class="arch-title">Согласованная база геоданных</h3>
                             <span class="arch-subtitle text-blue">OSM (ODbL 1.0) • Copernicus • Росстат</span>
                         </div>
                     </div>
@@ -4946,7 +4994,7 @@
                     <div class="arch-card-header">
                         <div class="arch-icon-box bg-purple">📐</div>
                         <div>
-                            <h4 class="arch-title">Геодезические проекции и CRS</h4>
+                            <h3 class="arch-title">Геодезические проекции и CRS</h3>
                             <span class="arch-subtitle text-purple">PyProj + Shapely</span>
                         </div>
                     </div>
@@ -4970,7 +5018,7 @@
                     <div class="arch-card-header">
                         <div class="arch-icon-box bg-emerald">⚡</div>
                         <div>
-                            <h4 class="arch-title">Высокопроизводительный движок</h4>
+                            <h3 class="arch-title">Высокопроизводительный движок</h3>
                             <span class="arch-subtitle text-emerald">FastAPI + WebGL</span>
                         </div>
                     </div>
@@ -5037,6 +5085,7 @@
         </div>
         </section>
 
+    </div>
     </main>
 
     <!-- АКАДЕМИЧЕСКИЙ ПОДВАЛ (FOOTER) -->
@@ -5130,15 +5179,15 @@
 
             <div id="auth-step-1">
                 <div class="form-group">
-                    <label>Корпоративная почта ЮФУ:</label>
+                    <label for="auth-email">Корпоративная почта ЮФУ:</label>
                     <input type="email" id="auth-email" placeholder="ivanov@sfedu.ru" class="auth-input" autocomplete="email">
                 </div>
                 <div class="form-group">
-                    <label>ФИО студента:</label>
+                    <label for="auth-name">ФИО студента:</label>
                     <input type="text" id="auth-name" placeholder="Иванов Иван Иванович" class="auth-input" autocomplete="name">
                 </div>
                 <div class="form-group">
-                    <label>Академическая группа / Направление:</label>
+                    <label for="auth-group">Академическая группа / Направление:</label>
                     <input type="text" id="auth-group" placeholder="ИНоЗ ЮФУ, 4 курс" class="auth-input">
                 </div>
                 <div class="btn-group-vertical" style="margin-top: 14px;">
@@ -5153,7 +5202,7 @@
                     Код верификации отправлен на адрес: <br><strong id="auth-target-email" style="color: var(--text-main);"></strong>
                 </p>
                 <div class="form-group">
-                    <label>6-значный проверочный код:</label>
+                    <label for="auth-code-input">6-значный проверочный код:</label>
                     <input type="text" id="auth-code-input" maxlength="6" placeholder="000000" class="auth-input code-input" autocomplete="one-time-code">
                 </div>
                 <div class="btn-group-vertical" style="margin-top: 14px;">
@@ -6866,7 +6915,7 @@
         // 7.1 ДЕЛИКАТНЫЙ 3D-TILT ЭФФЕКТ КАРТОЧЕК
         // ========================================================
         function setupCardTilt() {
-            if (window.innerWidth < 1024) return;
+            if (window.innerWidth < 1024 || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
             const tiltCards = document.querySelectorAll('.region-card, .hero-card');
             tiltCards.forEach(card => {
                 card.addEventListener('mousemove', (e) => {
@@ -6898,10 +6947,15 @@
         function revealSectionElements(section) {
             if (!section) return;
             const items = section.querySelectorAll('.reveal-item:not(.is-revealed)');
+            const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
             items.forEach((item, idx) => {
-                setTimeout(() => {
+                if (reducedMotion) {
                     item.classList.add('is-revealed');
-                }, idx * 90); // каскадная задержка 90ms
+                } else {
+                    setTimeout(() => {
+                        item.classList.add('is-revealed');
+                    }, idx * 90); // каскадная задержка 90ms
+                }
             });
         }
 
@@ -6923,10 +6977,13 @@
                 });
             });
 
-            // Мгновенное проявление hero-секции при загрузке
+            // Мгновенное проявление hero-секции при загрузке (и всех элементов при reduced motion)
             const hero = document.getElementById('hero-section');
             if (hero) {
                 revealSectionElements(hero);
+            }
+            if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                document.querySelectorAll('.reveal-item').forEach(el => el.classList.add('is-revealed'));
             }
 
             if ('IntersectionObserver' in window) {
@@ -7078,7 +7135,12 @@
                 return;
             }
 
-            const duration = 240;
+            const duration = window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 240;
+            if (!duration) {
+                window.scrollTo(0, targetY);
+                isSlideAnimating = false;
+                return;
+            }
             const startTime = performance.now();
 
             function step(now) {
@@ -7611,7 +7673,7 @@
                         </div>
 
                         <div style="margin-bottom: 20px;">
-                            <label style="display: block; font-size: 12.5px; font-weight: 700; color: #CBD5E1; margin-bottom: 8px;">Регион карты:</label>
+                            <label for="idx-duel-region-select" style="display: block; font-size: 12.5px; font-weight: 700; color: #CBD5E1; margin-bottom: 8px;">Регион карты:</label>
                             <select id="idx-duel-region-select" style="width: 100%; background: #0F172A; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 10px; padding: 11px 14px; color: #FFFFFF; font-size: 13.5px; outline: none;">
                                 <option value="rostov" selected>🌾 Ростовская область</option>
                                 <option value="krasnodar">🌻 Краснодарский край (Кубань)</option>
@@ -7628,7 +7690,7 @@
 
                     <div id="idx-duel-content-join" style="display: none;">
                         <div style="margin-bottom: 20px;">
-                            <label style="display: block; font-size: 12.5px; font-weight: 700; color: #CBD5E1; margin-bottom: 8px;">Код комнаты (от соперника):</label>
+                            <label for="idx-duel-code-input" style="display: block; font-size: 12.5px; font-weight: 700; color: #CBD5E1; margin-bottom: 8px;">Код комнаты (от соперника):</label>
                             <input type="text" id="idx-duel-code-input" value="${escapeHtml(prefillCode)}" placeholder="Например: DUEL-4821" style="width: 100%; background: #0F172A; border: 1.5px solid rgba(255, 255, 255, 0.2); border-radius: 12px; padding: 13px 16px; color: #FFFFFF; font-size: 16px; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; outline: none; box-sizing: border-box;">
                         </div>
                         <button id="idx-btn-join-duel" style="width: 100%; padding: 13px; background: linear-gradient(135deg, #10B981, #059669); border: none; border-radius: 12px; color: #FFFFFF; font-size: 14.5px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 16px rgba(16, 185, 129, 0.35);">

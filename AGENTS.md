@@ -55,3 +55,4 @@
   - Изолированный `python -c "import server; print('server imports OK')"` (с временными `GEOATLAS_DATA_DIR`/`DUEL_DATA_DIR`).
   - `git diff --check`, `git diff --cached --check`, `docker compose config -q`.
   - Один финальный полный `python -m pytest -v --tb=short`.
+  - После `git push origin main` — запустить `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/watch_ci.ps1 -Sha <commit-sha>` и дождаться успешного завершения обоих workflow (`CI` и `Build and Publish Docker Image`, включая удалённую Docker-сборку, `docker_smoke` и публикацию в GHCR).

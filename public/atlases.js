@@ -23,11 +23,11 @@
   };
 
   const state = {
-    user: null, isTeacher: false, library: [],
+    user: null, isTeacher: false, library: [], assignedMap: {},
     currentDetail: null, currentVersionData: null, activeChapterIdx: 0,
     charts: [], hydroCatalog: null, sentinelCatalog: null,
-    draft: null, draftId: null, draftRev: 1, builderChapterIdx: 0,
-    groups: [], labProjects: [], groupTasksCache: {},
+    draft: null, draftId: null, draftRev: 1, draftPublishedVersion: 0, builderChapterIdx: 0,
+    groups: [], labProjects: [], groupTasksCache: {}, returnUrl: null,
   };
 
   const status = (msg) => { $('at-status').textContent = msg; };
@@ -56,8 +56,22 @@
     state.charts = [];
   }
 
+  function hasActiveFilters() {
+    return Boolean($('at-q').value.trim() || $('at-region').value || $('at-category').value || $('at-discipline').value.trim() || $('at-scope').value !== 'all');
+  }
+
+  function resetFilters() {
+    $('at-q').value = '';
+    $('at-region').value = '';
+    $('at-category').value = '';
+    $('at-discipline').value = '';
+    $('at-scope').value = 'all';
+    loadLibrary();
+  }
+
   function moduleDeepLink(blk) {
     const reg = encodeURIComponent(blk.region || 'rostov');
+    const ret = encodeURIComponent(location.pathname + location.search);
     switch (blk.type) {
       case 'interactive_map':
         return { href: `/public/maps/${blk.region === 'krasnodar' ? 'krasnodar' : 'rostov'}_quiz_map.html`, label: '🗺️ Открыть интерактивную карту' };
@@ -77,9 +91,21 @@
       case 'hydrology':
         return { href: `/hydrology?region=${reg}`, label: '💧 Открыть модуль Гидрология' };
       case 'assignment':
-        return { href: blk.assignment_id ? `/laboratory?assignment=${encodeURIComponent(blk.assignment_id)}` : '/education', label: '🎓 Перейти к практической работе' };
+        return { href: blk.assignment_id ? `/laboratory?assignment=${encodeURIComponent(blk.assignment_id)}&return=${ret}` : '/education', label: '🎓 Перейти к практической работе' };
       default:
         return null;
+    }
+  }
+
+  async function refreshAssignedProgress() {
+    if (!state.user) { state.assignedMap = {}; return; }
+    try {
+      const data = await api('/api/atlases/assigned/me');
+      const map = {};
+      for (const a of data.assigned || []) map[a.atlas_id] = a;
+      state.assignedMap = map;
+    } catch (_) {
+      state.assignedMap = {};
     }
   }
 
@@ -92,10 +118,13 @@
       scope: $('at-scope').value,
     });
     try {
-      const data = await api(`/api/atlases?${params}`);
+      const [data] = await Promise.all([api(`/api/atlases?${params}`), refreshAssignedProgress()]);
       state.library = data.atlases || [];
       renderLibrary();
-      status(`Найдено атласов: ${state.library.length}`);
+      const countText = `Найдено атласов: ${state.library.length}`;
+      if ($('at-library-count')) $('at-library-count').textContent = countText;
+      if ($('at-reset-filters')) $('at-reset-filters').hidden = !hasActiveFilters();
+      status('');
     } catch (e) { status(`Ошибка загрузки библиотеки: ${e.message}`); }
   }
 
@@ -103,23 +132,56 @@
     const grid = $('at-library-grid');
     grid.replaceChildren();
     if (!state.library.length) {
-      grid.append(el('p', 'at-muted', 'Подходящих атласов не найдено. Попробуйте изменить фильтры.'));
+      const emptyBox = el('div', 'at-empty');
+      emptyBox.append(
+        el('strong', '', 'Подходящих атласов не найдено'),
+        el('p', 'at-muted', 'Попробуйте изменить поисковый запрос, регион, категорию или фильтр доступности.'),
+      );
+      if (hasActiveFilters()) {
+        const rst = el('button', 'ga-btn', 'Сбросить все фильтры');
+        rst.type = 'button';
+        rst.onclick = resetFilters;
+        emptyBox.append(rst);
+      }
+      grid.append(emptyBox);
       return;
     }
     for (const a of state.library) {
       const card = el('article', 'at-atlas-card');
       const top = el('div');
       const badges = el('div', 'at-badges');
-      badges.append(el('span', `at-badge ${a.status === 'published' ? 'pub' : ''}`, a.status === 'published' ? `Опубликован v${a.current_version}` : a.status === 'archived' ? 'В архиве' : 'Черновик'));
-      if (a.assigned_to_me) badges.append(el('span', 'at-badge grp', 'Назначен группе'));
+      const statusLabel = a.status === 'published'
+        ? `✓ Опубликован v${a.current_version}`
+        : a.status === 'archived'
+          ? '📦 В архиве'
+          : '📝 Черновик';
+      badges.append(el('span', `at-badge ${a.status === 'published' ? 'pub' : ''}`, statusLabel));
+      if (a.assigned_to_me) badges.append(el('span', 'at-badge grp', '👥 Назначен группе'));
       badges.append(el('span', 'at-badge', REGION_NAMES[a.region] || a.region));
       badges.append(el('span', 'at-badge', CATEGORY_NAMES[a.category] || a.category));
+
       const h3 = el('h3', '', a.title);
       h3.style.margin = '0.25rem 0 0.35rem';
       const meta = el('p', 'at-muted', `${a.discipline} · Глав: ${a.chapter_count} · Автор: ${a.author_name} · Обновлён: ${fmtDate(a.updated_at)}`);
       const desc = el('p', 'at-muted', a.description || a.goals || '');
       desc.style.marginTop = '0.45rem';
       top.append(badges, h3, meta, desc);
+
+      const assigned = state.assignedMap[a.id];
+      if (assigned && assigned.total_chapters > 0) {
+        const pct = Math.round((assigned.self_completed_chapters / assigned.total_chapters) * 100);
+        const progWrap = el('div', 'at-progress-wrap');
+        const bar = el('div', 'at-progress-bar');
+        const fill = document.createElement('span');
+        fill.style.width = `${pct}%`;
+        bar.append(fill);
+        const duePart = assigned.due_at ? ` · срок: ${fmtDate(assigned.due_at)}` : '';
+        progWrap.append(
+          bar,
+          el('p', 'at-muted', `Прогресс (${assigned.group_name}): ${assigned.self_completed_chapters}/${assigned.total_chapters} гл. отмечено · ${assigned.viewed_chapters}/${assigned.total_chapters} просм.${duePart}`),
+        );
+        top.append(progWrap);
+      }
 
       const acts = el('div', 'at-card-actions');
       if (a.current_version > 0 || a.can_edit) {
@@ -165,19 +227,23 @@
       const ver = version != null ? Number(version) : (detail.current_version || 0);
       const verSel = $('at-ver-select');
       verSel.replaceChildren();
-      if (detail.can_edit) verSel.add(new Option('Черновик', '0'));
+      if (detail.can_edit) verSel.add(new Option('Черновик (предпросмотр)', '0'));
       for (const v of detail.versions || []) verSel.add(new Option(`Версия v${v.version} (${fmtDate(v.published_at)})`, String(v.version)));
       verSel.value = String(ver);
       const vdata = await api(`/api/atlases/${encodeURIComponent(atlasId)}/versions/${ver}`);
       state.currentVersionData = vdata;
       const c = vdata.content;
       $('at-reader-title').textContent = c.title;
-      $('at-reader-sub').textContent = `${c.discipline} · ${REGION_NAMES[c.region] || c.region} · Версия v${vdata.version} · Автор: ${vdata.author_name}`;
+      $('at-reader-sub').textContent = `${c.discipline} · ${REGION_NAMES[c.region] || c.region} · ${vdata.version === 0 ? 'Черновик (v0)' : `Версия v${vdata.version}`} · Автор: ${vdata.author_name}`;
       $('at-edit-atlas-btn').hidden = !detail.can_edit;
+      if ($('at-preview-banner')) $('at-preview-banner').hidden = !(detail.can_edit && vdata.version === 0);
       if ($('at-report-btn')) $('at-report-btn').hidden = !(state.user && !detail.is_system);
       $('at-open-assign-btn').hidden = !(state.isTeacher && detail.current_version > 0);
       $('at-assign-panel').hidden = true;
-      history.replaceState(null, '', `/atlases?atlas=${encodeURIComponent(atlasId)}&version=${ver}`);
+
+      const nextUrl = new URLSearchParams({ atlas: atlasId, version: String(ver) });
+      if (state.returnUrl) nextUrl.set('return', state.returnUrl);
+      history.replaceState(null, '', `/atlases?${nextUrl.toString()}`);
 
       const chs = c.chapters || [];
       let idx = 0;
@@ -190,8 +256,11 @@
       renderChapterList();
       renderLinkedAssignments();
       if (chs.length) await selectChapter(idx);
-      else $('at-chapter-body').textContent = 'В этом атласе пока нет глав.';
-      status(`Открыт атлас «${c.title}» (v${vdata.version})`);
+      else {
+        $('at-chapter-body').textContent = 'В этом атласе пока нет глав.';
+        $('at-chapter-footer').hidden = true;
+      }
+      status(`Открыт атлас «${c.title}» (${vdata.version === 0 ? 'черновик' : `v${vdata.version}`})`);
     } catch (e) { status(`Ошибка открытия атласа: ${e.message}`); }
   }
 
@@ -207,14 +276,18 @@
       if (pr?.self_completed_at) done++;
       const btn = el('button', `at-ch-btn${idx === state.activeChapterIdx ? ' active' : ''}`);
       btn.type = 'button';
-      btn.append(el('span', '', ch.title));
-      const pillTxt = pr?.self_completed_at ? '✓ Отмечено пройденным' : pr?.viewed_at ? '👁 Просмотрено' : 'Не открыто';
-      const assignMark = (vdata.assigned_chapters || []).includes(ch.id) ? ' · Назначено' : '';
+      if (idx === state.activeChapterIdx) btn.setAttribute('aria-current', 'step');
+      btn.append(el('span', '', `${idx + 1}. ${ch.title}`));
+      const pillTxt = pr?.self_completed_at ? '✓ Пройдено' : pr?.viewed_at ? '👁 Просмотрено' : '○ Не открыто';
+      const assignMark = (vdata.assigned_chapters || []).includes(ch.id) ? ' · 📌 Назначено' : '';
       btn.append(el('span', `at-ch-pill${pr?.self_completed_at ? ' done' : ''}`, `${pillTxt}${assignMark}`));
       btn.onclick = () => selectChapter(idx);
       nav.append(btn);
     });
     $('at-progress-summary').textContent = `${done}/${chs.length} отм., ${viewed}/${chs.length} просм.`;
+    if ($('at-progress-fill')) {
+      $('at-progress-fill').style.width = chs.length ? `${Math.round((done / chs.length) * 100)}%` : '0%';
+    }
   }
 
   function renderLinkedAssignments() {
@@ -228,12 +301,10 @@
       const sub = a.submission;
       const st = sub ? `Статус: ${sub.status}${sub.score != null ? ` · Балл: ${sub.score}` : ''}` : 'Не отправлено';
       const row = el('div', 'at-ch-pill', `${a.title} — ${st}`);
-      row.style.marginTop = '0.35rem';
       box.append(row);
     }
     const link = el('a', 'ga-btn', 'Перейти в Education');
     link.href = '/education';
-    link.style.marginTop = '0.5rem';
     box.append(link);
   }
 
@@ -259,12 +330,14 @@
 
     const body = $('at-chapter-body');
     body.replaceChildren();
-    body.append(el('h2', '', ch.title));
-    if (ch.goal) body.append(el('p', 'at-muted', `Учебная цель: ${ch.goal}`));
-    if (ch.sources?.length) body.append(el('p', 'at-muted', `Источники: ${ch.sources.join('; ')}`));
+    const hdr = el('header', 'at-chapter-header');
+    hdr.append(el('h2', '', `${idx + 1}. ${ch.title}`));
+    if (ch.goal) hdr.append(el('p', 'at-muted', `Учебная цель: ${ch.goal}`));
+    if (ch.sources?.length) hdr.append(el('p', 'at-muted', `Источники: ${ch.sources.join('; ')}`));
+    body.append(hdr);
 
     for (const blk of ch.blocks || []) {
-      const card = el('div', 'at-block-card');
+      const card = el('section', 'at-block-card');
       card.append(el('span', 'at-badge', BLOCK_LABELS[blk.type] || blk.type));
       card.append(el('h3', '', blk.title));
       if (blk.body) card.append(el('p', 'at-block-text', blk.body));
@@ -278,7 +351,11 @@
       if (blk.layers?.length) metaBits.push(`Слои: ${blk.layers.join(', ')}`);
       if (blk.data_version) metaBits.push(`Версия данных: ${blk.data_version}`);
       if (blk.project_id) metaBits.push(`Проект №${blk.project_id}${blk.project_title ? ` (${blk.project_title})` : ''}`);
-      if (metaBits.length) card.append(el('p', 'at-muted', metaBits.join(' · ')));
+      if (metaBits.length) {
+        const metaRow = el('div', 'at-block-meta');
+        metaBits.forEach((m) => metaRow.append(el('span', 'at-badge', m)));
+        card.append(metaRow);
+      }
 
       if (blk.type === 'hydrology') {
         const reg = blk.region || 'rostov';
@@ -296,6 +373,7 @@
       } else if (blk.type === 'chart' && blk.indicator && blk.region) {
         const wrap = el('div', 'at-chart-box');
         const canvas = document.createElement('canvas');
+        canvas.setAttribute('aria-label', blk.title || 'Статистическая диаграмма');
         wrap.append(canvas);
         card.append(wrap);
         lazyRenderChart(canvas, blk);
@@ -306,9 +384,9 @@
         lazyRenderPassport(kpiRow, blk);
       } else if (blk.type === 'quiz_questions' && blk.questions?.length) {
         blk.questions.forEach((q, qi) => {
-          const item = el('div', 'at-quiz-q');
-          item.append(el('strong', '', `Вопрос ${qi + 1}. `), document.createTextNode(q));
-          card.append(item);
+          const qItem = el('div', 'at-quiz-q');
+          qItem.append(el('strong', '', `Вопрос ${qi + 1}. `), document.createTextNode(q));
+          card.append(qItem);
         });
         card.append(el('p', 'at-muted', 'Самопроверка усвоения материала (не является автоматической оценкой).'));
       }
@@ -316,17 +394,26 @@
       if (blk.note) card.append(el('p', 'at-muted', `Примечание: ${blk.note}`));
       const dl = moduleDeepLink(blk);
       if (dl) {
+        const actRow = el('div', 'at-hero-actions');
+        actRow.style.marginTop = '0.55rem';
         const a = el('a', 'ga-btn', dl.label);
         a.href = dl.href;
-        a.style.marginTop = '0.5rem';
-        card.append(a);
+        actRow.append(a);
+        card.append(actRow);
       }
       body.append(card);
     }
 
     $('at-chapter-footer').hidden = false;
-    $('at-prev-ch').disabled = idx === 0;
-    $('at-next-ch').disabled = idx >= chs.length - 1;
+    const prevBtn = $('at-prev-ch');
+    const nextBtn = $('at-next-ch');
+    prevBtn.disabled = idx === 0;
+    nextBtn.disabled = idx >= chs.length - 1;
+    prevBtn.title = idx > 0 ? `Предыдущая глава: ${chs[idx - 1].title}` : '';
+    nextBtn.title = idx < chs.length - 1 ? `Следующая глава: ${chs[idx + 1].title}` : '';
+    if ($('at-chapter-position')) {
+      $('at-chapter-position').textContent = `Глава ${idx + 1} из ${chs.length}`;
+    }
     updateProgressFooter(ch);
   }
 
@@ -348,12 +435,16 @@
       const row = (blk.oktmo && data.series?.[blk.oktmo]) || Object.values(data.series || {})[0];
       if (!row || !years.length || typeof Chart === 'undefined') return;
       const pts = years.map((y) => ({ x: y, y: row[String(y)] ?? null }));
+      const dsLabel = `${blk.title} (${data.meta?.unit || ''})`;
       const chrt = new Chart(canvas, {
         type: 'line',
-        data: { datasets: [{ label: `${blk.title} (${data.meta?.unit || ''})`, data: pts, borderColor: '#2563EB', backgroundColor: '#2563EB22', spanGaps: false }] },
+        data: { datasets: [{ label: dsLabel, data: pts, borderColor: '#2563EB', backgroundColor: '#2563EB22', spanGaps: false }] },
         options: { responsive: true, maintainAspectRatio: false, scales: { x: { type: 'linear', ticks: { precision: 0 } } } },
       });
       state.charts.push(chrt);
+      if (window.GeoAtlasA11y && typeof window.GeoAtlasA11y.attachChartDataTable === 'function') {
+        window.GeoAtlasA11y.attachChartDataTable(canvas, blk.title, years.map(String), [{ label: dsLabel, data: pts.map((p) => p.y) }]);
+      }
     } catch (_) {}
   }
 
@@ -488,6 +579,15 @@
     }
   }
 
+  function updateBuilderVersionInfo() {
+    const elInfo = $('at-b-version-info');
+    if (!elInfo) return;
+    const verTxt = state.draftPublishedVersion > 0
+      ? `Опубликована версия v${state.draftPublishedVersion}`
+      : 'Ещё не опубликован';
+    elInfo.textContent = `${verTxt} · Черновик rev ${state.draftRev}. Публикация создаёт новую версию без изменения существующих версий и прогресса.`;
+  }
+
   // ===== КОНСТРУКТОР АТЛАСОВ =====
   async function openBuilder(atlasId = null) {
     if (!state.isTeacher) return status('Доступно только преподавателю.');
@@ -499,10 +599,12 @@
         const d = (await api(`/api/atlases/${encodeURIComponent(atlasId)}`)).atlas;
         state.draftId = d.id;
         state.draftRev = d.draft_rev;
+        state.draftPublishedVersion = d.current_version || 0;
         state.draft = d.draft || { title: d.title, discipline: d.discipline, region: d.region, category: d.category, description: d.description, goals: d.goals, chapters: [] };
       } else {
         state.draftId = null;
         state.draftRev = 1;
+        state.draftPublishedVersion = 0;
         state.draft = {
           title: 'Новый учебный атлас', discipline: 'География', region: 'rostov', category: 'custom',
           description: '', goals: '',
@@ -516,6 +618,7 @@
       $('at-b-category').value = state.draft.category || 'regional';
       $('at-b-desc').value = state.draft.description || '';
       $('at-b-goals').value = state.draft.goals || '';
+      updateBuilderVersionInfo();
       renderBuilderChapters();
       renderBuilderChapterEditor();
       showView('builder');
@@ -532,24 +635,30 @@
     state.draft.goals = $('at-b-goals').value;
   }
 
+  function labeledField(labelText, control) {
+    const lbl = el('label', '', labelText);
+    lbl.append(control);
+    return lbl;
+  }
+
   function renderBuilderChapters() {
     const list = $('at-b-chapters');
     list.replaceChildren();
     const chs = state.draft?.chapters || [];
     chs.forEach((ch, idx) => {
       const row = el('div', `at-b-row${idx === state.builderChapterIdx ? ' active' : ''}`);
-      const lbl = el('button', 'at-ch-btn', ch.title);
+      const lbl = el('button', 'at-ch-btn', `${idx + 1}. ${ch.title}`);
       lbl.type = 'button';
       lbl.style.flex = '1';
       lbl.style.border = '0';
       lbl.style.background = 'transparent';
       lbl.onclick = () => { state.builderChapterIdx = idx; renderBuilderChapters(); renderBuilderChapterEditor(); };
       const btns = el('div', 'at-b-mini-btns');
-      const up = el('button', '', '↑'); up.type = 'button'; up.disabled = idx === 0;
+      const up = el('button', '', '↑'); up.type = 'button'; up.disabled = idx === 0; up.setAttribute('aria-label', `Переместить главу «${ch.title}» вверх`);
       up.onclick = () => { [chs[idx - 1], chs[idx]] = [chs[idx], chs[idx - 1]]; state.builderChapterIdx = idx - 1; renderBuilderChapters(); };
-      const dn = el('button', '', '↓'); dn.type = 'button'; dn.disabled = idx >= chs.length - 1;
+      const dn = el('button', '', '↓'); dn.type = 'button'; dn.disabled = idx >= chs.length - 1; dn.setAttribute('aria-label', `Переместить главу «${ch.title}» вниз`);
       dn.onclick = () => { [chs[idx + 1], chs[idx]] = [chs[idx], chs[idx + 1]]; state.builderChapterIdx = idx + 1; renderBuilderChapters(); };
-      const del = el('button', '', '✕'); del.type = 'button';
+      const del = el('button', '', '✕'); del.type = 'button'; del.setAttribute('aria-label', `Удалить главу «${ch.title}»`);
       del.onclick = () => { chs.splice(idx, 1); state.builderChapterIdx = Math.max(0, state.builderChapterIdx - 1); renderBuilderChapters(); renderBuilderChapterEditor(); };
       btns.append(up, dn, del);
       row.append(lbl, btns);
@@ -570,11 +679,17 @@
     gIn.oninput = () => { ch.goal = gIn.value; };
     const sIn = el('input'); sIn.value = (ch.sources || []).join('; '); sIn.placeholder = 'Источники через ;';
     sIn.oninput = () => { ch.sources = sIn.value.split(';').map((x) => x.trim()).filter(Boolean); };
-    form.append(el('strong', '', 'Параметры главы'), tIn, gIn, sIn);
+    form.append(
+      el('strong', '', 'Параметры главы'),
+      labeledField('Название главы', tIn),
+      labeledField('Учебная цель', gIn),
+      labeledField('Источники (через ;)', sIn),
+    );
     ed.append(form);
 
     const addBar = el('div', 'at-hero-actions');
     const typeSel = el('select');
+    typeSel.setAttribute('aria-label', 'Тип нового блока');
     Object.entries(BLOCK_LABELS).forEach(([k, v]) => typeSel.add(new Option(v, k)));
     const addBtn = el('button', 'ga-btn', '+ Добавить блок'); addBtn.type = 'button';
     addBtn.onclick = () => {
@@ -590,11 +705,11 @@
       const hdr = el('div', 'at-sidebar-hdr');
       hdr.append(el('strong', '', `${bidx + 1}. ${BLOCK_LABELS[blk.type] || blk.type}`));
       const mb = el('div', 'at-b-mini-btns');
-      const u = el('button', '', '↑'); u.type = 'button'; u.disabled = bidx === 0;
+      const u = el('button', '', '↑'); u.type = 'button'; u.disabled = bidx === 0; u.setAttribute('aria-label', 'Переместить блок вверх');
       u.onclick = () => { [ch.blocks[bidx - 1], ch.blocks[bidx]] = [ch.blocks[bidx], ch.blocks[bidx - 1]]; renderBuilderChapterEditor(); };
-      const d = el('button', '', '↓'); d.type = 'button'; d.disabled = bidx >= ch.blocks.length - 1;
+      const d = el('button', '', '↓'); d.type = 'button'; d.disabled = bidx >= ch.blocks.length - 1; d.setAttribute('aria-label', 'Переместить блок вниз');
       d.onclick = () => { [ch.blocks[bidx + 1], ch.blocks[bidx]] = [ch.blocks[bidx], ch.blocks[bidx + 1]]; renderBuilderChapterEditor(); };
-      const rm = el('button', '', '✕'); rm.type = 'button';
+      const rm = el('button', '', '✕'); rm.type = 'button'; rm.setAttribute('aria-label', 'Удалить блок');
       rm.onclick = () => { ch.blocks.splice(bidx, 1); renderBuilderChapterEditor(); };
       mb.append(u, d, rm);
       hdr.append(mb);
@@ -602,35 +717,35 @@
 
       const bt = el('input'); bt.value = blk.title || ''; bt.placeholder = 'Заголовок блока';
       bt.oninput = () => { blk.title = bt.value; };
-      bf.append(bt);
+      bf.append(labeledField('Заголовок блока', bt));
 
       if (['text', 'geo_description'].includes(blk.type)) {
         const ta = el('textarea'); ta.rows = 3; ta.value = blk.body || ''; ta.placeholder = 'Учебный текст';
         ta.oninput = () => { blk.body = ta.value; };
-        bf.append(ta);
+        bf.append(labeledField('Учебный текст', ta));
       } else if (blk.type === 'quiz_questions') {
         const ta = el('textarea'); ta.rows = 3; ta.value = (blk.questions || []).join('\n'); ta.placeholder = 'Каждый вопрос с новой строки';
         ta.oninput = () => { blk.questions = ta.value.split('\n').map((x) => x.trim()).filter(Boolean); };
-        bf.append(ta);
+        bf.append(labeledField('Вопросы (каждый с новой строки)', ta));
       } else if (blk.type === 'assignment') {
         const ta = el('textarea'); ta.rows = 2; ta.value = blk.instruction || ''; ta.placeholder = 'Инструкция к заданию';
         ta.oninput = () => { blk.instruction = ta.value; };
-        bf.append(ta);
+        bf.append(labeledField('Инструкция к заданию', ta));
       } else {
         const rs = el('select');
         [['rostov', 'Ростовская обл.'], ['krasnodar', 'Краснодарский край']].forEach(([v, l]) => rs.add(new Option(l, v)));
         rs.value = blk.region || 'rostov';
         rs.onchange = () => { blk.region = rs.value; };
-        bf.append(rs);
+        bf.append(labeledField('Регион', rs));
         if (['passport', 'chart'].includes(blk.type)) {
           const ok = el('input'); ok.value = blk.oktmo || ''; ok.placeholder = 'Код ОКТМО (например 60701000)';
           ok.oninput = () => { blk.oktmo = ok.value.trim(); };
-          bf.append(ok);
+          bf.append(labeledField('Код ОКТМО', ok));
         }
         if (['chart', 'time_atlas', 'map_studio'].includes(blk.type)) {
           const ind = el('input'); ind.value = blk.indicator || ''; ind.placeholder = 'Показатель (напр. population_avg)';
           ind.oninput = () => { blk.indicator = ind.value.trim(); };
-          bf.append(ind);
+          bf.append(labeledField('Показатель', ind));
         }
         if (state.labProjects.length) {
           const ps = el('select');
@@ -638,12 +753,12 @@
           state.labProjects.forEach((p) => ps.add(new Option(`#${p.id} ${p.title} (${p.region})`, String(p.id))));
           if (blk.project_id) ps.value = String(blk.project_id);
           ps.onchange = () => { blk.project_id = ps.value ? Number(ps.value) : null; };
-          bf.append(ps);
+          bf.append(labeledField('Проект лаборатории', ps));
         }
       }
       const nt = el('input'); nt.value = blk.note || ''; nt.placeholder = 'Методическое примечание / ограничение';
       nt.oninput = () => { blk.note = nt.value; };
-      bf.append(nt);
+      bf.append(labeledField('Методическое примечание', nt));
       ed.append(bf);
     });
   }
@@ -654,29 +769,60 @@
     if (state.draftId) {
       const res = await api(`/api/atlases/${encodeURIComponent(state.draftId)}`, { method: 'PUT', body: JSON.stringify(body) });
       state.draftRev = res.atlas.draft_rev;
+      updateBuilderVersionInfo();
       status(`Черновик сохранён (rev ${state.draftRev}).`);
     } else {
       const res = await api('/api/atlases', { method: 'POST', body: JSON.stringify(body) });
       state.draftId = res.atlas.id;
       state.draftRev = res.atlas.draft_rev;
+      state.draftPublishedVersion = res.atlas.current_version || 0;
+      updateBuilderVersionInfo();
       status(`Создан новый атлас «${res.atlas.title}».`);
     }
   }
 
+  async function publishFromBuilder() {
+    await saveDraft();
+    const res = await api(`/api/atlases/${encodeURIComponent(state.draftId)}/publish`, {
+      method: 'POST', body: JSON.stringify({ visibility: $('at-b-pub-vis').value }),
+    });
+    state.draftPublishedVersion = res.atlas.version;
+    updateBuilderVersionInfo();
+    status(`Опубликована версия v${res.atlas.version}`);
+    return res.atlas;
+  }
+
   async function init() {
+    const params = new URLSearchParams(location.search);
+    const ret = params.get('return');
+    if (ret && ret.startsWith('/') && !ret.startsWith('//')) {
+      state.returnUrl = ret;
+      if ($('at-return-link')) {
+        $('at-return-link').href = ret;
+        $('at-return-link').hidden = false;
+      }
+    }
+
     try {
       const me = await api('/api/auth/me').catch(() => ({ user: null }));
       state.user = me.user || null;
       state.isTeacher = !!(state.user && ['teacher', 'dean', 'admin'].includes(state.user.role));
       $('at-new-btn').hidden = !state.isTeacher;
       $('at-scope').querySelector('option[value="mine"]').hidden = !state.isTeacher;
+      $('at-scope').querySelector('option[value="assigned"]').hidden = !state.user;
     } catch (_) {}
 
     ['at-q', 'at-region', 'at-category', 'at-discipline', 'at-scope'].forEach((id) => {
       $(id).addEventListener(id === 'at-q' || id === 'at-discipline' ? 'input' : 'change', loadLibrary);
     });
+    $('at-reset-filters')?.addEventListener('click', resetFilters);
     $('at-new-btn').onclick = () => openBuilder(null);
-    $('at-back-lib').onclick = () => { destroyCharts(); showView('library'); history.replaceState(null, '', '/atlases'); loadLibrary(); };
+    $('at-back-lib').onclick = () => {
+      destroyCharts();
+      showView('library');
+      history.replaceState(null, '', state.returnUrl ? `/atlases?return=${encodeURIComponent(state.returnUrl)}` : '/atlases');
+      loadLibrary();
+    };
     $('at-b-back').onclick = () => { showView('library'); loadLibrary(); };
     $('at-ver-select').onchange = () => openReader(state.currentDetail.id, Number($('at-ver-select').value));
     $('at-pdf-btn').onclick = exportAtlasPdf;
@@ -690,6 +836,17 @@
       } catch (err) { status(err.message); }
     };
     $('at-edit-atlas-btn').onclick = () => openBuilder(state.currentDetail.id);
+    $('at-preview-to-builder')?.addEventListener('click', () => openBuilder(state.currentDetail.id));
+    $('at-preview-publish')?.addEventListener('click', async () => {
+      if (!state.currentDetail) return;
+      try {
+        const res = await api(`/api/atlases/${encodeURIComponent(state.currentDetail.id)}/publish`, {
+          method: 'POST', body: JSON.stringify({ visibility: $('at-b-pub-vis')?.value || 'published' }),
+        });
+        status(`Опубликована версия v${res.atlas.version}`);
+        await openReader(state.currentDetail.id, res.atlas.version);
+      } catch (e) { status(e.message); }
+    });
     $('at-open-assign-btn').onclick = openAssignPanel;
     $('at-close-assign-btn').onclick = () => { $('at-assign-panel').hidden = true; };
     $('at-assign-group').onchange = loadGroupTasksForAssign;
@@ -736,15 +893,7 @@
       renderBuilderChapters(); renderBuilderChapterEditor();
     };
     $('at-b-save').onclick = async () => { try { await saveDraft(); } catch (e) { status(e.message); } };
-    $('at-b-publish').onclick = async () => {
-      try {
-        await saveDraft();
-        const res = await api(`/api/atlases/${encodeURIComponent(state.draftId)}/publish`, {
-          method: 'POST', body: JSON.stringify({ visibility: $('at-b-pub-vis').value }),
-        });
-        status(`Опубликована версия v${res.atlas.version}`);
-      } catch (e) { status(e.message); }
-    };
+    $('at-b-publish').onclick = async () => { try { await publishFromBuilder(); } catch (e) { status(e.message); } };
     $('at-b-preview').onclick = async () => {
       try { await saveDraft(); openReader(state.draftId, 0); } catch (e) { status(e.message); }
     };
@@ -757,7 +906,6 @@
       } catch (e) { status(e.message); }
     };
 
-    const params = new URLSearchParams(location.search);
     const aid = params.get('atlas');
     const ver = params.get('version');
     window.addEventListener('pagehide', () => destroyCharts(), { once: true });

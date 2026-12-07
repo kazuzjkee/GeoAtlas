@@ -7,6 +7,7 @@
     <meta name="theme-color" content="#0B1120" media="(prefers-color-scheme: dark)">
     <title>Панель преподавателя | Институт наук о Земле ЮФУ</title>
     <script src="/public/theme.js"></script>
+    <link rel="stylesheet" href="/public/design-system.css">
     <link rel="stylesheet" href="/public/nav.css">
     <script src="/public/nav.js" defer></script>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎓</text></svg>">
@@ -151,7 +152,7 @@
         </div>
     </aside>
 
-    <div class="admin-main-content">
+    <main class="admin-main-content" id="ga-main" tabindex="-1">
 
     <!-- НОВАЯ ГЛАВНАЯ ВКЛАДКА: ОБЗОР ПЛАТФОРМЫ (ADMIN 2.0) -->
     <div class="admin-tab-pane" id="tab-home-overview">
@@ -234,6 +235,7 @@
                 <div style="font-size: 11px; font-weight: 700; color: #94A3B8; text-transform: uppercase; margin-bottom: 6px; letter-spacing: 0.4px;">
                     Монитор сдачи студентами группы в реальном времени:
                 </div>
+                <div class="table-responsive">
                 <table class="live-student-table">
                     <thead>
                         <tr>
@@ -250,6 +252,7 @@
                         <!-- Заполняется динамически -->
                     </tbody>
                 </table>
+                </div>
             </div>
         </div>
 
@@ -366,8 +369,8 @@
             <!-- Filter & Search Toolbar -->
             <div class="toolbar">
                 <div class="search-box">
-                    <span class="search-icon">🔍</span>
-                    <input type="text" id="searchInput" class="search-input" placeholder="Поиск по ФИО, группе, email, токену..." oninput="handleSearchChange()">
+                    <span class="search-icon" aria-hidden="true">🔍</span>
+                    <input type="text" id="searchInput" class="search-input" aria-label="Поиск по ФИО, группе, email, токену" placeholder="Поиск по ФИО, группе, email, токену..." oninput="handleSearchChange()">
                 </div>
 
                 <div class="filter-pills">
@@ -655,13 +658,13 @@
                             <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap;">
                                 <div style="display: flex; align-items: center; gap: 8px; background: var(--bg-sunken); border: 1px solid var(--border); padding: 6px 10px; border-radius: 8px;">
                                     <span style="font-size: 11px; font-weight: 700; color: var(--text-muted);">Основной:</span>
-                                    <input type="color" id="brand-color-primary" value="#2563EB" style="width: 32px; height: 32px; border: none; cursor: pointer; border-radius: 6px;" oninput="syncBrandColor('primary', this.value)">
-                                    <input type="text" id="brand-hex-primary" value="#2563EB" class="form-input" style="width: 85px; font-family: monospace; font-size: 12px; padding: 4px 6px;" oninput="syncBrandColor('primary', this.value)">
+                                    <input type="color" id="brand-color-primary" aria-label="Основной цвет бренда (палитра)" value="#2563EB" style="width: 32px; height: 32px; border: none; cursor: pointer; border-radius: 6px;" oninput="syncBrandColor('primary', this.value)">
+                                    <input type="text" id="brand-hex-primary" aria-label="Основной цвет бренда (HEX)" value="#2563EB" class="form-input" style="width: 85px; font-family: monospace; font-size: 12px; padding: 4px 6px;" oninput="syncBrandColor('primary', this.value)">
                                 </div>
                                 <div style="display: flex; align-items: center; gap: 8px; background: var(--bg-sunken); border: 1px solid var(--border); padding: 6px 10px; border-radius: 8px;">
                                     <span style="font-size: 11px; font-weight: 700; color: var(--text-muted);">Акцент:</span>
-                                    <input type="color" id="brand-color-accent" value="#7C3AED" style="width: 32px; height: 32px; border: none; cursor: pointer; border-radius: 6px;" oninput="syncBrandColor('accent', this.value)">
-                                    <input type="text" id="brand-hex-accent" value="#7C3AED" class="form-input" style="width: 85px; font-family: monospace; font-size: 12px; padding: 4px 6px;" oninput="syncBrandColor('accent', this.value)">
+                                    <input type="color" id="brand-color-accent" aria-label="Акцентный цвет бренда (палитра)" value="#7C3AED" style="width: 32px; height: 32px; border: none; cursor: pointer; border-radius: 6px;" oninput="syncBrandColor('accent', this.value)">
+                                    <input type="text" id="brand-hex-accent" aria-label="Акцентный цвет бренда (HEX)" value="#7C3AED" class="form-input" style="width: 85px; font-family: monospace; font-size: 12px; padding: 4px 6px;" oninput="syncBrandColor('accent', this.value)">
                                 </div>
                             </div>
                         </div>
@@ -735,11 +738,11 @@
     </div>
 
 <!-- МОДАЛЬНОЕ ОКНО СОЗДАНИЯ / РЕДАКТИРОВАНИЯ УЧЕБНОЙ ГРУППЫ -->
-<div id="lms-group-modal" class="lms-modal-overlay">
+<div id="lms-group-modal" class="lms-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="lms-modal-title">
     <div class="lms-modal-window">
         <div class="lms-modal-header">
             <h3 id="lms-modal-title">Создание учебной группы</h3>
-            <button type="button" class="btn btn-glass btn-sm" onclick="closeGroupModal()" style="color:#FFF;">&times;</button>
+            <button type="button" class="btn btn-glass btn-sm" onclick="closeGroupModal()" aria-label="Закрыть окно" style="color:#FFF;">&times;</button>
         </div>
 
         <div class="lms-modal-body">
@@ -770,8 +773,8 @@
             <div style="background: var(--bg-sunken); border: 1px dashed var(--border); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 6px;">
                 <span style="font-size: 11px; font-weight: 700; color: var(--text-muted); text-transform: uppercase;">➕ Быстро добавить студента в список:</span>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap;">
-                    <input type="text" id="quick-new-name" class="form-input" placeholder="ФИО (например: Морозов К. И.)" style="flex: 1; min-width: 160px;">
-                    <input type="email" id="quick-new-email" class="form-input" placeholder="email@sfedu.ru" style="flex: 1; min-width: 140px;">
+                    <input type="text" id="quick-new-name" class="form-input" aria-label="ФИО нового студента" placeholder="ФИО (например: Морозов К. И.)" style="flex: 1; min-width: 160px;">
+                    <input type="email" id="quick-new-email" class="form-input" aria-label="Email нового студента" placeholder="email@sfedu.ru" style="flex: 1; min-width: 140px;">
                     <button type="button" class="btn btn-secondary btn-sm" onclick="addQuickStudentToList()">Добавить</button>
                 </div>
             </div>
@@ -833,7 +836,7 @@
                     </p>
                 </div>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-                    <select id="ua-period-select" class="form-control" style="width: auto; min-width: 140px;" onchange="loadUserAnalytics(Number(this.value))">
+                    <select id="ua-period-select" class="form-control" aria-label="Период статистики пользователей" style="width: auto; min-width: 140px;" onchange="loadUserAnalytics(Number(this.value))">
                         <option value="7">За 7 дней</option>
                         <option value="14">За 14 дней</option>
                         <option value="30" selected>За 30 дней</option>
@@ -886,7 +889,7 @@
                         Дата (МСК):
                         <input type="date" id="la-date-input" class="form-control" style="width: auto;" onchange="loadLoginAnalytics()">
                     </label>
-                    <select id="la-period-select" class="form-control" style="width: auto; min-width: 135px;" onchange="loadLoginAnalytics()">
+                    <select id="la-period-select" class="form-control" aria-label="Период статистики авторизаций" style="width: auto; min-width: 135px;" onchange="loadLoginAnalytics()">
                         <option value="7">За 7 дней</option>
                         <option value="30" selected>За 30 дней</option>
                         <option value="90">За 90 дней</option>
@@ -922,7 +925,7 @@
                     <p style="margin: 4px 0 0; font-size: 13px; color: var(--text-light);">События реального открытия карт, паспортов территорий и слоёв (телеметрия).</p>
                 </div>
                 <div style="display: flex; gap: 8px; align-items: center;">
-                    <select id="um-period-select" class="form-control" style="width: auto;" onchange="loadUsageAnalytics()">
+                    <select id="um-period-select" class="form-control" aria-label="Период статистики карт" style="width: auto;" onchange="loadUsageAnalytics()">
                         <option value="7">За 7 дней</option>
                         <option value="30" selected>За 30 дней</option>
                         <option value="90">За 90 дней</option>
@@ -1011,13 +1014,13 @@
                     <p style="margin: 4px 0 0; font-size: 13px; color: var(--text-light);">Регистрации, авторизации, настройки, тесты, дуэли, геоданные и ошибки приложения (Europe/Moscow, без ПДн).</p>
                 </div>
                 <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
-                    <select id="al-days-select" class="form-control" style="width: auto;" onchange="loadAuditLog()">
+                    <select id="al-days-select" class="form-control" aria-label="Период журнала событий" style="width: auto;" onchange="loadAuditLog()">
                         <option value="7">За 7 дней</option>
                         <option value="30" selected>За 30 дней</option>
                         <option value="90">За 90 дней</option>
                         <option value="all">Всё время</option>
                     </select>
-                    <select id="al-cat-select" class="form-control" style="width: auto;" onchange="loadAuditLog()">
+                    <select id="al-cat-select" class="form-control" aria-label="Категория событий" style="width: auto;" onchange="loadAuditLog()">
                         <option value="all">Все категории</option>
                         <option value="auth">Авторизация</option>
                         <option value="admin">Администрирование</option>
@@ -1025,13 +1028,13 @@
                         <option value="geodata">Геоданные</option>
                         <option value="system">Система</option>
                     </select>
-                    <select id="al-status-select" class="form-control" style="width: auto;" onchange="loadAuditLog()">
+                    <select id="al-status-select" class="form-control" aria-label="Статус событий" style="width: auto;" onchange="loadAuditLog()">
                         <option value="all">Все статусы</option>
                         <option value="success">Успех</option>
                         <option value="warning">Предупреждение</option>
                         <option value="error">Ошибка</option>
                     </select>
-                    <select id="al-type-select" class="form-control" style="width: auto;" onchange="loadAuditLog()">
+                    <select id="al-type-select" class="form-control" aria-label="Тип событий" style="width: auto;" onchange="loadAuditLog()">
                         <option value="all">Все типы</option>
                         <option value="user_register">Регистрация</option>
                         <option value="email_verified">Подтверждение почты</option>
@@ -1044,7 +1047,7 @@
                         <option value="geodata_error">Ошибка геоданных</option>
                         <option value="app_error">Ошибка приложения</option>
                     </select>
-                    <input type="text" id="al-search-input" class="form-control" placeholder="ID события (EVT-...)" style="width: 150px;" oninput="loadAuditLog()">
+                    <input type="text" id="al-search-input" class="form-control" aria-label="Поиск по ID события" placeholder="ID события (EVT-...)" style="width: 150px;" oninput="loadAuditLog()">
                     <button type="button" class="btn btn-secondary" onclick="loadAuditLog()">🔄 Обновить</button>
                 </div>
             </div>
@@ -1122,7 +1125,7 @@
         </section>
     </div>
 
-    </div><!-- /.admin-main-content -->
+    </main><!-- /.admin-main-content -->
     </div><!-- /.admin-layout-shell -->
 
 <!-- Floating Toast Notification -->

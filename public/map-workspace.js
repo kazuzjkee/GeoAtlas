@@ -1,8 +1,94 @@
-/* GeoAtlas 3.1.2 — Shared Unified Map Workspace Controller & Engine Adapters */
+/* GeoAtlas 3.1.5 — Shared Unified Map Workspace Controller & Engine Adapters */
 (function () {
     'use strict';
 
     const STATE_PREFIX = 'geoatlas_ws_v1:';
+    let uidSeq = 0;
+    const pendingChartTables = new Map();
+
+    function ensureA11yScript() {
+        if (window.GeoAtlasA11y) return;
+        if (document.querySelector('script[src*="/public/a11y.js"]')) return;
+        const script = document.createElement('script');
+        script.src = '/public/a11y.js';
+        script.defer = true;
+        (document.head || document.documentElement).appendChild(script);
+    }
+
+    function announce(text, priority) {
+        if (window.GeoAtlasA11y && typeof window.GeoAtlasA11y.announce === 'function') {
+            window.GeoAtlasA11y.announce(text, priority);
+        }
+    }
+
+    function attachChartDataTable(canvasEl, title, labels, datasets, options) {
+        if (!canvasEl) return null;
+        if (window.GeoAtlasA11y && typeof window.GeoAtlasA11y.attachChartDataTable === 'function') {
+            pendingChartTables.delete(canvasEl);
+            return window.GeoAtlasA11y.attachChartDataTable(canvasEl, title, labels, datasets, options);
+        }
+        pendingChartTables.set(canvasEl, { canvasEl, title, labels, datasets, options });
+        return null;
+    }
+
+    function detachChartDataTable(canvasOrId) {
+        if (!canvasOrId) return;
+        pendingChartTables.delete(canvasOrId);
+        if (window.GeoAtlasA11y && typeof window.GeoAtlasA11y.detachChartDataTable === 'function') {
+            window.GeoAtlasA11y.detachChartDataTable(canvasOrId);
+        }
+    }
+
+    window.addEventListener('geoatlas:a11y-ready', () => {
+        if (!window.GeoAtlasA11y) return;
+        pendingChartTables.forEach((entry) => {
+            if (entry.canvasEl && entry.canvasEl.isConnected) {
+                window.GeoAtlasA11y.attachChartDataTable(entry.canvasEl, entry.title, entry.labels, entry.datasets, entry.options);
+            }
+        });
+        pendingChartTables.clear();
+    });
+
+    function safeReturnUrl(raw) {
+        if (!raw || typeof raw !== 'string') return '/education';
+        const trimmed = raw.trim();
+        if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return trimmed;
+        try {
+            const parsed = new URL(trimmed, location.origin);
+            if (parsed.origin === location.origin) return parsed.pathname + parsed.search + parsed.hash;
+        } catch (_) {}
+        return '/education';
+    }
+
+    function mountAssignmentBackLink(container, options = {}) {
+        const params = new URLSearchParams(location.search);
+        const assignmentId = (params.get('assignment') || '').trim();
+        if (!assignmentId || !container) return null;
+
+        const existing = document.querySelector('a[data-ga-assignment-back="1"]');
+        if (existing) existing.remove();
+
+        const link = document.createElement('a');
+        link.className = options.className || 'ga-ws-btn ga-assignment-back';
+        if (options.id) link.id = options.id;
+        link.href = safeReturnUrl(params.get('return'));
+        link.textContent = options.label || '← К заданию';
+        link.setAttribute('aria-label', 'Вернуться к заданию');
+        link.dataset.gaAssignmentBack = '1';
+
+        const pos = options.position || 'append';
+        if (pos === 'prepend') container.prepend(link);
+        else if (pos === 'before') container.before(link);
+        else if (pos === 'after') container.after(link);
+        else container.appendChild(link);
+        return link;
+    }
+
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', ensureA11yScript, { once: true });
+    } else {
+        ensureA11yScript();
+    }
     const ALLOWED_STATE_KEYS = new Set([
         'region', 'center', 'zoom', 'pitch', 'bearing', 'basemap',
         'layers', 'selectedId', 'panels', 'view', 'indicator', 'year', 'tab',
@@ -95,8 +181,14 @@
 
     function mountSearch(container, options = {}) {
         if (!container) return null;
+        if (container._gaSearchAbort) container._gaSearchAbort.abort();
+        const mountAbort = new AbortController();
+        container._gaSearchAbort = mountAbort;
+
         container.replaceChildren();
         container.classList.add('ga-ws-search');
+
+        const listId = container.id ? `${container.id}-listbox` : `ga-ws-listbox-${++uidSeq}`;
 
         const wrap = document.createElement('div');
         wrap.className = 'ga-ws-search-wrap';
@@ -108,6 +200,7 @@
         input.setAttribute('role', 'combobox');
         input.setAttribute('aria-autocomplete', 'list');
         input.setAttribute('aria-expanded', 'false');
+        input.setAttribute('aria-controls', listId);
 
         const clearBtn = document.createElement('button');
         clearBtn.type = 'button';
@@ -117,8 +210,10 @@
         clearBtn.hidden = true;
 
         const list = document.createElement('ul');
+        list.id = listId;
         list.className = 'ga-ws-search-list';
         list.setAttribute('role', 'listbox');
+        list.setAttribute('aria-label', 'Результаты поиска');
         list.hidden = true;
 
         wrap.append(input, clearBtn);
@@ -129,20 +224,41 @@
         let timer = null;
         let abortCtrl = null;
 
+        function syncActiveOption() {
+            const optionRows = list.querySelectorAll('li[role="option"]');
+            optionRows.forEach((li, idx) => {
+                const isSel = idx === activeIdx;
+                li.setAttribute('aria-selected', isSel ? 'true' : 'false');
+                const btn = li.querySelector('.ga-ws-search-item');
+                if (btn) btn.classList.toggle('active', isSel);
+            });
+            const activeLi = activeIdx >= 0 ? optionRows[activeIdx] : null;
+            if (activeLi && activeLi.id) {
+                input.setAttribute('aria-activedescendant', activeLi.id);
+                activeLi.scrollIntoView({ block: 'nearest' });
+            } else {
+                input.removeAttribute('aria-activedescendant');
+            }
+        }
+
         function closeList() {
             list.hidden = true;
             input.setAttribute('aria-expanded', 'false');
+            input.removeAttribute('aria-activedescendant');
             activeIdx = -1;
+            syncActiveOption();
         }
 
         function renderResults(results) {
             items = results || [];
             activeIdx = -1;
+            input.removeAttribute('aria-activedescendant');
             list.replaceChildren();
             if (!items.length) {
                 if (input.value.trim()) {
                     const empty = document.createElement('li');
                     empty.className = 'ga-ws-search-sub';
+                    empty.setAttribute('role', 'status');
                     empty.style.padding = '8px 10px';
                     empty.textContent = 'Ничего не найдено';
                     list.appendChild(empty);
@@ -155,9 +271,12 @@
             }
             items.forEach((it, idx) => {
                 const li = document.createElement('li');
+                li.id = `${listId}-opt-${idx}`;
                 li.setAttribute('role', 'option');
+                li.setAttribute('aria-selected', 'false');
                 const btn = document.createElement('button');
                 btn.type = 'button';
+                btn.tabIndex = -1;
                 btn.className = 'ga-ws-search-item';
                 const title = document.createElement('strong');
                 title.textContent = it.name || 'Объект';
@@ -171,7 +290,10 @@
                     closeList();
                     if (typeof options.onSelect === 'function') options.onSelect(it);
                 });
-                btn.addEventListener('mouseenter', () => { activeIdx = idx; });
+                btn.addEventListener('mouseenter', () => {
+                    activeIdx = idx;
+                    syncActiveOption();
+                });
                 li.appendChild(btn);
                 list.appendChild(li);
             });
@@ -198,6 +320,7 @@
                 const res = await fetch(url, { credentials: 'same-origin', signal: abortCtrl.signal });
                 if (!res.ok) return;
                 const data = await res.json();
+                if (q !== String(input.value || '').trim()) return;
                 renderResults(data.results || []);
             } catch (err) {
                 if (err && err.name !== 'AbortError') closeList();
@@ -207,6 +330,8 @@
         input.addEventListener('input', () => {
             clearBtn.hidden = !input.value;
             clearTimeout(timer);
+            if (abortCtrl) abortCtrl.abort();
+            closeList();
             timer = setTimeout(() => runQuery(input.value), 160);
         });
         input.addEventListener('focus', () => {
@@ -217,17 +342,19 @@
             }
         });
         input.addEventListener('keydown', (e) => {
-            const buttons = list.querySelectorAll('.ga-ws-search-item');
-            if (e.key === 'ArrowDown' && buttons.length) {
+            const optionRows = list.querySelectorAll('li[role="option"]');
+            if (e.key === 'ArrowDown' && optionRows.length) {
                 e.preventDefault();
-                activeIdx = (activeIdx + 1) % buttons.length;
-                buttons.forEach((b, i) => b.classList.toggle('active', i === activeIdx));
-                buttons[activeIdx].scrollIntoView({ block: 'nearest' });
-            } else if (e.key === 'ArrowUp' && buttons.length) {
+                if (list.hidden) {
+                    list.hidden = false;
+                    input.setAttribute('aria-expanded', 'true');
+                }
+                activeIdx = (activeIdx + 1) % optionRows.length;
+                syncActiveOption();
+            } else if (e.key === 'ArrowUp' && optionRows.length) {
                 e.preventDefault();
-                activeIdx = (activeIdx - 1 + buttons.length) % buttons.length;
-                buttons.forEach((b, i) => b.classList.toggle('active', i === activeIdx));
-                buttons[activeIdx].scrollIntoView({ block: 'nearest' });
+                activeIdx = (activeIdx - 1 + optionRows.length) % optionRows.length;
+                syncActiveOption();
             } else if (e.key === 'Enter' && items.length) {
                 e.preventDefault();
                 const chosen = items[activeIdx >= 0 ? activeIdx : 0];
@@ -250,18 +377,40 @@
         });
         document.addEventListener('click', (e) => {
             if (!container.contains(e.target)) closeList();
-        });
+        }, { signal: mountAbort.signal });
         return { input, clear: () => clearBtn.click(), refresh: () => runQuery(input.value) };
     }
 
     function showObjectCard(container, item, options = {}) {
         if (!container) return;
+        if (container._gaCardAbort) {
+            container._gaCardAbort.abort();
+            container._gaCardAbort = null;
+        }
         if (!item) {
+            const focusInside = document.activeElement && container.contains(document.activeElement);
+            const restoreEl = container._gaReturnFocus;
             container.hidden = true;
             container.replaceChildren();
+            if (focusInside && restoreEl && restoreEl.isConnected && typeof restoreEl.focus === 'function') {
+                restoreEl.focus({ preventScroll: true });
+            }
+            container._gaReturnFocus = null;
             return;
         }
+
+        const capturedReturn = options.returnFocusTo
+            || (document.activeElement && document.activeElement !== document.body && !container.contains(document.activeElement)
+                ? document.activeElement
+                : container._gaReturnFocus || null);
+        container._gaReturnFocus = capturedReturn;
+
+        const cardAbort = new AbortController();
+        container._gaCardAbort = cardAbort;
+
         container.classList.add('ga-ws-card');
+        container.setAttribute('role', 'region');
+        container.setAttribute('aria-label', `Карточка объекта: ${item.name || 'Объект'}`);
         container.hidden = false;
         container.replaceChildren();
 
@@ -279,17 +428,37 @@
         sub.textContent = item.region_title || '';
         left.append(badge, title, sub);
 
+        function closeCard() {
+            const restoreEl = container._gaReturnFocus;
+            container.hidden = true;
+            if (container._gaCardAbort) {
+                container._gaCardAbort.abort();
+                container._gaCardAbort = null;
+            }
+            if (typeof options.onClose === 'function') options.onClose();
+            const fallbackInput = container.closest('.an-ws-stage, .tl-workspace, .hy-ws-stage, .st-center, .lab-shell, .um-shell')?.querySelector('.ga-ws-search-input');
+            const target = (restoreEl && restoreEl.isConnected) ? restoreEl : fallbackInput;
+            if (target && typeof target.focus === 'function') {
+                target.focus({ preventScroll: true });
+            }
+            container._gaReturnFocus = null;
+        }
+
         const closeBtn = document.createElement('button');
         closeBtn.type = 'button';
         closeBtn.className = 'ga-ws-card-close';
         closeBtn.textContent = '✕';
         closeBtn.setAttribute('aria-label', 'Закрыть карточку объекта');
-        closeBtn.addEventListener('click', () => {
-            container.hidden = true;
-            if (typeof options.onClose === 'function') options.onClose();
-        });
+        closeBtn.addEventListener('click', closeCard);
         head.append(left, closeBtn);
         container.appendChild(head);
+
+        container.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                closeCard();
+            }
+        }, { signal: cardAbort.signal });
 
         const m = item.metrics || {};
         const metricsBox = document.createElement('div');
@@ -341,13 +510,25 @@
                 container.appendChild(act);
             }
         }
+
+        if (!options.silent) {
+            const parts = [item.name || 'Объект', item.type_label, item.region_title].filter(Boolean);
+            announce(`Выбран объект: ${parts.join(', ')}`);
+        }
     }
 
     function mountExportMenu(container, items, options = {}) {
         if (!container) return null;
+        if (container._gaExportAbort) container._gaExportAbort.abort();
+        const exportAbort = new AbortController();
+        container._gaExportAbort = exportAbort;
+
         container.replaceChildren();
         container.classList.add('ga-ws-export-wrap');
+
+        const seq = ++uidSeq;
         const btn = document.createElement('button');
+        btn.id = container.id ? `${container.id}-btn` : `ga-ws-export-btn-${seq}`;
         btn.type = 'button';
         btn.className = options.buttonClass || 'ga-ws-btn';
         btn.textContent = options.label || '⬇ Экспорт ▾';
@@ -355,9 +536,33 @@
         btn.setAttribute('aria-haspopup', 'menu');
 
         const menu = document.createElement('div');
+        menu.id = container.id ? `${container.id}-menu` : `ga-ws-export-menu-${seq}`;
         menu.className = 'ga-ws-export-menu';
         menu.setAttribute('role', 'menu');
+        menu.setAttribute('aria-labelledby', btn.id);
         menu.hidden = true;
+        btn.setAttribute('aria-controls', menu.id);
+
+        function getMenuItems() {
+            return Array.from(menu.querySelectorAll('[role="menuitem"]:not([disabled])'));
+        }
+
+        function openMenu(focusTarget) {
+            menu.hidden = false;
+            btn.setAttribute('aria-expanded', 'true');
+            const list = getMenuItems();
+            if (list.length) {
+                const target = focusTarget === 'last' ? list[list.length - 1] : list[0];
+                if (focusTarget) target.focus();
+            }
+        }
+
+        function closeMenu(restoreFocus) {
+            if (menu.hidden) return;
+            menu.hidden = true;
+            btn.setAttribute('aria-expanded', 'false');
+            if (restoreFocus && btn.isConnected) btn.focus();
+        }
 
         function populate(currentItems) {
             menu.replaceChildren();
@@ -370,8 +575,7 @@
                 if (it.id) itemBtn.dataset.exportFormat = it.id;
                 itemBtn.disabled = !!it.disabled;
                 itemBtn.addEventListener('click', () => {
-                    menu.hidden = true;
-                    btn.setAttribute('aria-expanded', 'false');
+                    closeMenu(true);
                     if (typeof it.onClick === 'function') it.onClick();
                 });
                 menu.appendChild(itemBtn);
@@ -381,37 +585,76 @@
 
         btn.addEventListener('click', (e) => {
             e.stopPropagation();
-            const open = menu.hidden;
-            menu.hidden = !open;
-            btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+            if (menu.hidden) openMenu(false);
+            else closeMenu(false);
+        });
+        btn.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                openMenu('first');
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                openMenu('last');
+            }
+        });
+        menu.addEventListener('keydown', (e) => {
+            const list = getMenuItems();
+            if (!list.length) return;
+            const cur = list.indexOf(document.activeElement);
+            if (e.key === 'ArrowDown') {
+                e.preventDefault();
+                list[(cur + 1) % list.length].focus();
+            } else if (e.key === 'ArrowUp') {
+                e.preventDefault();
+                list[(cur - 1 + list.length) % list.length].focus();
+            } else if (e.key === 'Home') {
+                e.preventDefault();
+                list[0].focus();
+            } else if (e.key === 'End') {
+                e.preventDefault();
+                list[list.length - 1].focus();
+            } else if (e.key === 'Tab') {
+                closeMenu(false);
+            } else if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                closeMenu(true);
+            }
         });
         document.addEventListener('click', (e) => {
-            if (!container.contains(e.target) && !menu.hidden) {
-                menu.hidden = true;
-                btn.setAttribute('aria-expanded', 'false');
-            }
-        });
+            if (!container.contains(e.target) && !menu.hidden) closeMenu(false);
+        }, { signal: exportAbort.signal });
         document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && !menu.hidden) {
-                menu.hidden = true;
-                btn.setAttribute('aria-expanded', 'false');
-                btn.focus();
-            }
-        });
+            if (e.key === 'Escape' && !menu.hidden) closeMenu(true);
+        }, { signal: exportAbort.signal });
         container.append(btn, menu);
         return { update: populate, button: btn, menu };
     }
 
     function bindFullscreen(button, targetEl, options = {}) {
         if (!button || !targetEl) return null;
+        if (button._gaFsAbort) button._gaFsAbort.abort();
+        const fsAbort = new AbortController();
+        button._gaFsAbort = fsAbort;
+
         const adapter = options.mapAdapter || (options.getMap ? adaptMap(options.getMap()) : null);
+        let wasActive = false;
+
         const setFsState = (active) => {
+            const changed = wasActive !== active;
+            wasActive = active;
             targetEl.classList.toggle('ga-ws-fullscreen-active', active);
             button.setAttribute('aria-pressed', active ? 'true' : 'false');
             if (options.labelActive && options.labelIdle) {
                 button.textContent = active ? options.labelActive : options.labelIdle;
             }
             if (typeof options.onChange === 'function') options.onChange(active);
+            if (changed) {
+                if (!active && button.isConnected) {
+                    button.focus({ preventScroll: true });
+                }
+                announce(active ? 'Полноэкранный режим карты включён' : 'Полноэкранный режим карты выключен');
+            }
             setTimeout(() => {
                 const m = adapter || (options.getMap ? adaptMap(options.getMap()) : null);
                 if (m) m.resize();
@@ -429,16 +672,16 @@
             } else {
                 setFsState(true);
             }
-        });
+        }, { signal: fsAbort.signal });
         document.addEventListener('fullscreenchange', () => {
             setFsState(document.fullscreenElement === targetEl);
-        });
+        }, { signal: fsAbort.signal });
         document.addEventListener('keydown', (e) => {
             if (e.key === 'Escape' && (targetEl.classList.contains('ga-ws-fullscreen-active') || document.fullscreenElement === targetEl)) {
                 if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
                 setFsState(false);
             }
-        });
+        }, { signal: fsAbort.signal });
         return { exit: () => setFsState(false) };
     }
 
@@ -451,5 +694,10 @@
         showObjectCard,
         mountExportMenu,
         bindFullscreen,
+        announce,
+        attachChartDataTable,
+        detachChartDataTable,
+        mountAssignmentBackLink,
+        safeReturnUrl,
     };
 })();

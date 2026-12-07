@@ -10,9 +10,13 @@
   const compatible = (a,b) => a===b || (compatibleFlow.has(a)&&compatibleFlow.has(b));
   const state = { region:'rostov', indicator:'population_avg', indicatorB:'population_avg', year:null, yearB:null,
     catalog:null, data:null, dataB:null, geometry:null, mapA:null, mapB:null, compare:false, playing:null,
-    selected:[], chart:null, abort:null, request:0, geometryCache:new Map(), seriesCache:new Map(),
-    assignment:null, syncLock:false, mobileMap:'a' };
+    selected:[], chart:null, abort:null, request:0, compareAbort:null, compareRequest:0,
+    geometryCache:new Map(), catalogCache:new Map(), seriesCache:new Map(),
+    assignment:null, returnUrl:null, syncLock:false, mobileMap:'a' };
   let params = new URLSearchParams(location.search);
+  state.returnUrl = params.get('return') || null;
+  const pageAbort = new AbortController();
+  let themeObserver = null;
   const validRegion = (v) => ['rostov','krasnodar'].includes(v);
   const finite = (v) => typeof v === 'number' && Number.isFinite(v) ? v : null;
   const fmt = (v) => finite(v) === null ? 'Нет данных' : new Intl.NumberFormat('ru-RU', {maximumFractionDigits:2}).format(v);
@@ -100,13 +104,22 @@
         const cell=document.createElement('td');cell.textContent=value;row.append(cell);}table.append(row);});
     $('tl-metrics').textContent=first?`${first.name} · ОКТМО ${first.oktmo} · ${y}: ${fmt(first.series[String(y)])} ${data.metadata.unit||''}. Минимум: ${fmt(Math.min(...Object.values(first.series).filter(v=>finite(v)!==null)))}; максимум: ${fmt(Math.max(...Object.values(first.series).filter(v=>finite(v)!==null)))}. Изменение ${$('tl-year-a').value}–${$('tl-year-end').value}: ${fmt(change(first.series[$('tl-year-a').value],first.series[$('tl-year-end').value],data.indicator).absolute)}.`:'';
     $('tl-source').textContent=`Источник: ${data.metadata.source_url||data.dataset.catalog_url||'БДМО Росстата'}. Полнота выбранного ряда: ${first?Object.values(first.series).filter(v=>finite(v)!==null).length+'/'+data.years.length:'—'}. ${data.quality_note||''}`;
-    if(state.chart)state.chart.destroy();state.chart=new Chart($('tl-chart'),{type:'line',data:{labels:data.years,
-      datasets:chosen.map((t,i)=>({label:t.name,data:data.years.map(y=>t.series[String(y)]),borderColor:['#2563eb','#dc2626','#16a34a','#9333ea','#d97706'][i],spanGaps:false,tension:0.15}))},
-      options:{responsive:true,maintainAspectRatio:false,animation:false,plugins:{legend:{display:chosen.length>0}},scales:{y:{title:{display:true,text:data.metadata.unit||''}}}}}); }
+    if(state.chart)state.chart.destroy();
+    const chartDatasets = chosen.map((t,i)=>({label:t.name,data:data.years.map(y=>t.series[String(y)]),borderColor:['#2563eb','#dc2626','#16a34a','#9333ea','#d97706'][i],spanGaps:false,tension:0.15}));
+    state.chart=new Chart($('tl-chart'),{type:'line',data:{labels:data.years,
+      datasets:chartDatasets},
+      options:{responsive:true,maintainAspectRatio:false,animation:false,plugins:{legend:{display:chosen.length>0}},scales:{y:{title:{display:true,text:data.metadata.unit||''}}}}});
+    window.GeoAtlasWorkspace?.attachChartDataTable(
+      $('tl-chart'),
+      `Исторический ряд: ${data.metadata.name}${data.metadata.unit ? ` (${data.metadata.unit})` : ''}`,
+      data.years,
+      chosen.map(t=>({label:t.name,data:data.years.map(y=>t.series[String(y)] ?? null)})),
+      {labelHeader:'Год'}
+    ); }
   function updateUrl() { const p=new URLSearchParams({region:state.region,indicator:state.indicator,year:String(state.year),
     year_a:$('tl-year-a').value,year_end:$('tl-year-end').value});
     if(state.selected[0])p.set('oktmo',state.selected[0]);if(state.compare){p.set('compare','1');p.set('indicator_b',state.indicatorB);p.set('year_b',String(state.yearB));}
-    if(state.assignment)p.set('assignment',state.assignment.id);params=p;history.replaceState(null,'',`/timeline?${p}`);
+    if(state.assignment)p.set('assignment',state.assignment.id);if(state.returnUrl)p.set('return',state.returnUrl);params=p;history.replaceState(null,'',`/timeline?${p}`);
     if(window.GeoAtlasWorkspace)window.GeoAtlasWorkspace.state.save('timeline',{region:state.region,indicator:state.indicator}); }
   function updateYear(year) {state.year=validYear(state.data,year);$('tl-year').value=String(state.year);$('tl-year-range').value=String(state.data.years.indexOf(state.year));
     renderMap('a');renderAnalysis();updateUrl();}
@@ -116,7 +129,8 @@
   async function loadSeries(indicator,signal) {const key=`${state.region}:${indicator}`;if(!state.seriesCache.has(key))state.seriesCache.set(key,await fetchJson(url('/api/timeline/series',{region:state.region,indicator}),signal));return state.seriesCache.get(key);}
   async function load(region, indicator) {stop();state.abort?.abort();const controller=new AbortController();state.abort=controller;const token=++state.request;
     state.region=region;state.indicator=indicator;note('Загрузка рядов и геометрии…');try{
-      const catalog=await fetchJson(url('/api/timeline/catalog',{region}),controller.signal);if(token!==state.request)return;state.catalog=catalog;
+      const catalog=state.catalogCache.has(region)?state.catalogCache.get(region):await fetchJson(url('/api/timeline/catalog',{region}),controller.signal);
+      if(token!==state.request)return;state.catalogCache.set(region,catalog);state.catalog=catalog;
       optionList($('tl-indicator'),catalog.indicators.map(i=>i.id),indicator,Object.fromEntries(catalog.indicators.map(i=>[i.id,i.name])));
       const comparable=catalog.indicators.filter(i=>compatible(indicator,i.id));
       if(!comparable.some(i=>i.id===state.indicatorB))state.indicatorB=indicator;
@@ -133,7 +147,9 @@
       updateYear(state.year);if(state.compare)await showComparison();note(`${data.total} ${municipalityWord(data.total)} · ${data.years.length} доступных лет.`);
     }catch(error){if(error.name!=='AbortError')note(`Не удалось загрузить данные: ${error.message}`,true);}}
   async function showComparison() {if(!state.compare)return;const indicator=$('tl-indicator-b').value||state.indicator;state.indicatorB=indicator;
-    try{state.dataB=await loadSeries(indicator,state.abort?.signal);state.yearB=validYear(state.dataB,params.get('year_b')||state.yearB);
+    state.compareAbort?.abort();const controller=new AbortController();state.compareAbort=controller;const token=++state.compareRequest;
+    try{state.dataB=await loadSeries(indicator,controller.signal);if(token!==state.compareRequest)return;
+      state.yearB=validYear(state.dataB,params.get('year_b')||state.yearB);
       optionList($('tl-year-b'),state.dataB.years,state.yearB);$('tl-secondary').hidden=false;$('tl-compare-controls').hidden=false;
       $('tl-maps').classList.add('compare');$('tl-maps').classList.toggle('swipe',$('tl-layout').value==='swipe');
       $('tl-swipe-divider').hidden=$('tl-layout').value!=='swipe';$('tl-map-a').parentElement.classList.toggle('mobile-active',state.mobileMap==='a');
@@ -237,13 +253,18 @@
       };
     }else{
       $('tl-fullscreen').onclick=()=>document.fullscreenElement?document.exitFullscreen():$('tl-workspace').requestFullscreen();
-      document.addEventListener('fullscreenchange',()=>setTimeout(()=>{state.mapA?.resize();state.mapB?.resize();},100));
+      document.addEventListener('fullscreenchange',()=>setTimeout(()=>{state.mapA?.resize();state.mapB?.resize();},100),{signal:pageAbort.signal});
     }
+    ws?.mountAssignmentBackLink(document.querySelector('.tl-links'),{id:'tl-assignment-back',className:'ga-assignment-back',position:'prepend'});
     document.addEventListener('keydown',e=>{if(['INPUT','SELECT','TEXTAREA'].includes(document.activeElement?.tagName))return;
-      if(e.key==='ArrowLeft'){step(-1);e.preventDefault();}if(e.key==='ArrowRight'){step(1);e.preventDefault();}if(e.key===' '){play();e.preventDefault();}});
-    new MutationObserver(()=>{const dark=document.documentElement.dataset.theme==='dark';for(const map of [state.mapA,state.mapB])if(map?.getLayer('base-light')){
-      map.setLayoutProperty('base-light','visibility',dark?'none':'visible');map.setLayoutProperty('base-dark','visibility',dark?'visible':'none');}}
-    ).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+      if(e.key==='ArrowLeft'){step(-1);e.preventDefault();}if(e.key==='ArrowRight'){step(1);e.preventDefault();}if(e.key===' '){play();e.preventDefault();}},{signal:pageAbort.signal});
+    themeObserver=new MutationObserver(()=>{const dark=document.documentElement.dataset.theme==='dark';for(const map of [state.mapA,state.mapB])if(map?.getLayer('base-light')){
+      map.setLayoutProperty('base-light','visibility',dark?'none':'visible');map.setLayoutProperty('base-dark','visibility',dark?'visible':'none');}});
+    themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+    window.addEventListener('pagehide',()=>{stop();state.abort?.abort();state.compareAbort?.abort();pageAbort.abort();themeObserver?.disconnect();
+      if(state.chart){try{state.chart.destroy();}catch(_){}state.chart=null;}
+      ws?.detachChartDataTable('tl-chart');
+      try{state.mapA?.remove();state.mapB?.remove();}catch(_){}state.mapA=state.mapB=null;},{once:true});
   }
   async function init(){bind();await educationContext();
     const ws=window.GeoAtlasWorkspace;

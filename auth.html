@@ -18,21 +18,23 @@
             --border-strong: var(--ga-border-strong, #CBD5E1);
             --text-main: var(--ga-text-main, #0F172A);
             --text-muted: var(--ga-text-muted, #475569);
-            --text-light: var(--ga-text-light, #64748B);
-            --primary: var(--ga-primary, #2563EB);
-            --primary-hover: var(--ga-primary-hover, #1D4ED8);
-            --danger: var(--ga-danger, #DC2626);
-            --success: var(--ga-success, #059669);
+            --text-light: var(--ga-text-light, #526071);
+            --primary: var(--ga-primary, #1D4ED8);
+            --primary-hover: var(--ga-primary-hover, #1E40AF);
+            --danger: var(--ga-danger, #B91C1C);
+            --success: var(--ga-success, #15803D);
         }
         [data-theme="dark"] {
             --bg: var(--ga-bg, #0B1120);
             --surface: var(--ga-surface, #111C33);
             --surface-subtle: var(--ga-bg-sunken, #0F172A);
-            --border: var(--ga-border, #1E293B);
-            --border-strong: var(--ga-border-strong, #334155);
+            --border: var(--ga-border, #586A84);
+            --border-strong: var(--ga-border-strong, #586A84);
             --text-main: var(--ga-text-main, #F8FAFC);
             --text-muted: var(--ga-text-muted, #CBD5E1);
             --text-light: var(--ga-text-light, #94A3B8);
+            --primary: var(--ga-primary, #60A5FA);
+            --primary-hover: var(--ga-primary-hover, #93C5FD);
         }
         * { box-sizing: border-box; }
         body {
@@ -81,8 +83,8 @@
             border: 1px solid var(--border);
             color: var(--text-main);
             border-radius: 10px;
-            width: 38px;
-            height: 38px;
+            width: 44px;
+            height: 44px;
             cursor: pointer;
             font-size: 16px;
         }
@@ -131,7 +133,7 @@
             cursor: pointer;
         }
         .tab-btn.active {
-            background: var(--primary);
+            background: var(--ga-primary-solid, #1D4ED8);
             color: #FFFFFF;
         }
         .alert {
@@ -181,13 +183,16 @@
         .input:focus { border-color: var(--primary); }
         .pw-toggle {
             position: absolute;
-            right: 8px;
+            right: 6px;
             background: transparent;
             border: none;
             color: var(--text-light);
             cursor: pointer;
             font-size: 16px;
+            min-width: 36px;
+            min-height: 36px;
             padding: 4px 6px;
+            border-radius: 8px;
         }
         .code-input {
             font-family: 'JetBrains Mono', monospace;
@@ -224,17 +229,18 @@
         .auth-footer a:hover { text-decoration: underline; color: var(--text-main); }
         .btn-primary {
             width: 100%;
+            min-height: 44px;
             padding: 12px 16px;
             border: none;
             border-radius: 12px;
-            background: var(--primary);
+            background: var(--ga-primary-solid, #1D4ED8);
             color: #FFFFFF;
             font-family: inherit;
             font-size: 14.5px;
             font-weight: 700;
             cursor: pointer;
         }
-        .btn-primary:hover { background: var(--primary-hover); }
+        .btn-primary:hover { background: var(--ga-primary-solid-hover, #1E40AF); }
         .btn-primary:disabled { opacity: 0.65; cursor: not-allowed; }
         .btn-link {
             background: none;
@@ -265,22 +271,22 @@
         @media (max-width: 480px) {
             .auth-shell { padding: 22px 16px; border-radius: 18px; }
         }
-        .btn:focus-visible, .tab:focus-visible, .input:focus-visible, .pw-toggle:focus-visible, a:focus-visible {
-            outline: 2px solid var(--accent);
+        .btn:focus-visible, .btn-primary:focus-visible, .btn-link:focus-visible, .btn-oidc:focus-visible, .theme-btn:focus-visible, .tab-btn:focus-visible, .input:focus-visible, .pw-toggle:focus-visible, a:focus-visible {
+            outline: 2px solid var(--primary);
             outline-offset: 2px;
         }
     </style>
 </head>
 <body>
-    <main class="auth-shell">
+    <main class="auth-shell" id="ga-main" tabindex="-1">
         <div class="auth-top">
             <a href="/" class="brand-link">
                 <img src="/public/images/logo-sfedu-on-dark.png" alt="ЮФУ" class="logo-light-theme">
                 <img src="/public/images/logo-sfedu-on-light.png" alt="ЮФУ" class="logo-dark-theme">
                 <span>GeoAtlas</span>
             </a>
-            <button type="button" class="theme-btn" onclick="toggleTheme()" title="Переключить тему">
-                <span id="theme-toggle-icon">🌙</span>
+            <button type="button" class="theme-btn" onclick="toggleTheme()" title="Переключить тему" aria-label="Переключить тему">
+                <span id="theme-toggle-icon" aria-hidden="true">🌙</span>
             </button>
         </div>
 
@@ -294,9 +300,9 @@
             </a>
         </div>
 
-        <div id="auth-tabs" class="tabs">
-            <button type="button" id="tab-login" class="tab-btn active" onclick="switchMode('login')">Войти</button>
-            <button type="button" id="tab-register" class="tab-btn" onclick="switchMode('register')">Создать аккаунт</button>
+        <div id="auth-tabs" class="tabs" role="tablist" aria-label="Выбор режима авторизации">
+            <button type="button" id="tab-login" class="tab-btn active" role="tab" aria-selected="true" onclick="switchMode('login')">Войти</button>
+            <button type="button" id="tab-register" class="tab-btn" role="tab" aria-selected="false" onclick="switchMode('register')">Создать аккаунт</button>
         </div>
 
         <div id="auth-error" class="alert error" role="alert"></div>

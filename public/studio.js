@@ -24,8 +24,10 @@
     source: 'history', indicator: params.get('indicator') || 'population_density', year: params.get('year'), geometry: null, anchors: null, data: null,
     values: {}, secondaryValues: {}, landcover: null, map: null, mapReady: false, points: null,
     limits: [], colors: [], chart: null, markers: [], selected: params.get('oktmo'), projectId: null,
-    assignment: null, custom: null, customMeta: null, abort: null, sequence: 0, classSequence: 0,
+    assignment: null, returnUrl: params.get('return') || null, custom: null, customMeta: null, abort: null,
+    classifyAbort: null, secondaryAbort: null, secondarySequence: 0, sequence: 0, classSequence: 0,
     pendingSnapshot: null, pendingCamera: null, overlays: null, overlayRegion: null, historyCatalog: null };
+  const pageAbort = new AbortController();
   const request = async (url, options = {}) => {
     const response = await fetch(url, { credentials: 'same-origin', ...options });
     if (!response.ok) { const error = await response.json().catch(() => ({})); throw new Error(error.detail || `HTTP ${response.status}`); }
@@ -218,16 +220,29 @@
   }
   function histogram() {
     if (state.chart) state.chart.destroy(); state.chart = null;
-    if (!state.limits.length || !window.Chart) return;
+    if (!state.limits.length || !window.Chart) {
+      window.GeoAtlasWorkspace?.detachChartDataTable('st-histogram');
+      return;
+    }
     const counts = Array.from({ length: Math.max(1, state.limits.length - 1) }, () => 0);
     Object.values(state.values).forEach(value => { const index = bucket(value); if (index >= 0 && index < counts.length) counts[index]++; });
-    state.chart = new Chart($('st-histogram'), { type: 'bar', data: { labels: counts.map((_, i) => `${format(state.limits[i])}–${format(state.limits[i + 1])}`),
+    const labels = counts.map((_, i) => `${format(state.limits[i])}–${format(state.limits[i + 1])}`);
+    const canvas = $('st-histogram');
+    state.chart = new Chart(canvas, { type: 'bar', data: { labels,
       datasets: [{ label: 'Муниципалитетов', data: counts, backgroundColor: state.colors }] },
     options: { responsive: true, maintainAspectRatio: false, animation: false, plugins: { legend: { display: false } },
       scales: { x: { ticks: { maxRotation: 45, minRotation: 0, font: { size: 9 } } }, y: { beginAtZero: true, ticks: { precision: 0 } } } } });
+    window.GeoAtlasWorkspace?.attachChartDataTable(
+      canvas,
+      `Распределение значений: ${state.data?.name || 'Показатель'}`,
+      labels,
+      [{ label: 'Муниципалитетов', data: counts }],
+      { labelHeader: 'Интервал' }
+    );
   }
   function updateSelection() { const box = $('st-selection');
     if (state.selectionChart) { state.selectionChart.destroy(); state.selectionChart = null; }
+    window.GeoAtlasWorkspace?.detachChartDataTable('st-pie-canvas');
     if (!state.selected || !state.geometry) { box.textContent = 'Выберите территорию на карте.'; $('st-pie').replaceChildren(); return; }
     const feature = validFeatures().find(item => item.oktmo === state.selected), value = state.values[state.selected];
     box.textContent = `${feature?.name || state.selected} · ОКТМО ${state.selected}: ${format(value)} ${state.data?.unit || ''}`;
@@ -236,23 +251,32 @@
     const rows = Object.entries(classes).map(([id, meta]) => ({ name: meta.name, color: meta.color,
       share: state.landcover?.territories?.[state.selected]?.years?.[year]?.classes?.[id]?.share_pct })).filter(row => row.share > 0);
     if (!rows.length) return;
-    const canvas = document.createElement('canvas'); $('st-pie').append(canvas);
+    const canvas = document.createElement('canvas'); canvas.id = 'st-pie-canvas'; $('st-pie').append(canvas);
     state.selectionChart = new Chart(canvas, { type: 'doughnut', data: { labels: rows.map(r => r.name),
       datasets: [{ data: rows.map(r => r.share), backgroundColor: rows.map(r => r.color) }] },
     options: { animation: false, plugins: { legend: { display: false } } } });
+    window.GeoAtlasWorkspace?.attachChartDataTable(
+      canvas,
+      `Земной покров: ${feature?.name || state.selected}`,
+      rows.map(r => r.name),
+      [{ label: 'Доля, %', data: rows.map(r => r.share) }],
+      { labelHeader: 'Класс покрова', anchorEl: $('st-pie') }
+    );
   }
   function selectTerritory(code) { state.selected = code; updateSelection(); }
-  async function classify() { if (!state.data) return; const sequence = ++state.classSequence;
+  async function classify() { if (!state.data) return;
+    state.classifyAbort?.abort(); const controller = state.classifyAbort = new AbortController();
+    const sequence = ++state.classSequence;
     const values = Object.values(state.values), bins = Math.max(2, Math.min(9, Number($('st-bins').value) || 5));
     const method = $('st-class-method').value;
     const manual = method === 'manual' ? $('st-manual').value.split(',').map(item => Number(item.trim())) : null;
     const valid = values.filter(v => finite(v) !== null), centered = valid.some(v => v < 0) && valid.some(v => v > 0) && $('st-palette').value === 'diverging';
-    try { const result = await json('/api/studio/classify', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    try { const result = await json('/api/studio/classify', { method: 'POST', signal: controller.signal, headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ values, method, bins, manual, center: centered && method !== 'manual' ? 0 : null }) });
       if (sequence !== state.classSequence) return; state.limits = result.limits;
       $('st-breaks').textContent = result.limits.length ? `Границы: ${result.limits.map(format).join(' · ')}; наблюдений: ${result.observations}` : 'Нет числовых наблюдений.';
       paint(); histogram(); status(state.mapReady ? 'Карта готова.' : 'Подготовка карты…');
-    } catch (error) { if (sequence === state.classSequence) status(error.message, true); }
+    } catch (error) { if (error.name !== 'AbortError' && sequence === state.classSequence) status(error.message, true); }
   }
   function updateDataMeta() { if (!state.data) return;
     const count = Object.values(state.values).filter(v => finite(v) !== null).length;
@@ -318,10 +342,13 @@
     return { name: state.customMeta?.name || 'Пользовательский показатель', unit: state.customMeta?.unit || '',
       source: state.customMeta?.source || 'Источник не указан', note: 'Пользовательский набор не добавлен в общую базу.', values: state.custom || {} };
   }
-  async function secondaryDataset(signal) { const method = $('st-method').value, source = state.source, selected = $('st-secondary').value;
+  async function secondaryDataset(signal) {
+    const method = $('st-method').value, source = state.source, selected = $('st-secondary').value;
+    const seq = ++state.secondarySequence;
     if (method !== 'bars' || !selected || selected === state.indicator) { state.secondaryValues = {}; return; }
     if (source === 'history') { const second = await memo(cache.series, `${state.region}:${selected}`,
       () => json(api('/api/timeline/series', { region: state.region, indicator: selected }), { signal }));
+      if (seq !== state.secondarySequence) return;
       state.secondaryValues = Object.fromEntries(second.territories.map(t => [t.oktmo, t.series[state.year] ?? null])); }
     else if (source === 'landcover') { const [id, metric] = selected.split(':');
       state.secondaryValues = Object.fromEntries(Object.entries(state.landcover.territories).map(([code, row]) => [code,
@@ -429,7 +456,10 @@
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project_id: state.projectId }) });
         status(`Карта сохранена. Задание «${state.assignment.title}» готово к отправке.`);
       } else status(`Карта сохранена в проектах лаборатории (№${state.projectId}).`);
-      history.replaceState(null, '', `/studio?${new URLSearchParams({ project: state.projectId })}`);
+      const nextParams = new URLSearchParams({ project: state.projectId });
+      if (state.assignment) nextParams.set('assignment', state.assignment.id);
+      if (state.returnUrl) nextParams.set('return', state.returnUrl);
+      history.replaceState(null, '', `/studio?${nextParams}`);
     } catch (error) { status(error.message, true); }
   }
   async function restore(saved, projectId = null) {
@@ -472,7 +502,7 @@
     const box = $('st-project-list'); box.replaceChildren(); if (!projects.length) box.textContent = 'Сохранённых карт пока нет.';
     projects.forEach(project => { const row = document.createElement('div'), title = document.createElement('span'), button = document.createElement('button');
       title.textContent = project.title; button.textContent = 'Открыть'; button.onclick = () => openProject(project.id); row.append(title, button); box.append(row); });
-    $('st-project-dialog').showModal(); } catch (error) { status(error.message, true); } }
+    const dlg = $('st-project-dialog'); dlg.showModal(); window.GeoAtlasA11y?.trapFocus(dlg, $('st-projects')); } catch (error) { status(error.message, true); } }
   async function removeProject() { if (!state.projectId) return status('Сначала откройте сохранённую карту.', true);
     if (!confirm('Удалить эту карту? Отправленные работы Education останутся в журнале.')) return;
     try { await request(`/api/laboratory/projects/${state.projectId}`, { method: 'DELETE' }); state.projectId = null;
@@ -520,7 +550,8 @@
   function paperStyle() { let styleElement = $('st-page-style'); if (!styleElement) { styleElement = document.createElement('style');
     styleElement.id = 'st-page-style'; document.head.append(styleElement); }
     styleElement.textContent = `@media print{@page{size:${$('st-paper').value} ${$('st-orientation').value};margin:10mm}}`; }
-  async function printPreview(print = false) { try { layout(); paperStyle(); $('st-print-dialog').showModal();
+  async function printPreview(print = false) { try { layout(); paperStyle(); const dlg = $('st-print-dialog'); dlg.showModal();
+    window.GeoAtlasA11y?.trapFocus(dlg, print ? $('st-pdf') : $('st-preview'));
     if (print) { await $('st-print-map').decode(); window.print(); }
   } catch (error) { status(`Экспорт карты не удался: ${error.message}`, true); } }
   function pngExport() { try { const map = mapSnapshot(), out = document.createElement('canvas');
@@ -572,9 +603,18 @@
       state.year = null; state.pendingSnapshot = null; await load(); };
     $('st-indicator').onchange = async () => { state.indicator = $('st-indicator').value; state.year = null; state.pendingSnapshot = null; await load(); };
     $('st-year').onchange = async () => { state.year = $('st-year').value; state.pendingSnapshot = null; await load(); };
-    $('st-secondary').onchange = async () => { await secondaryDataset(anySignal()); paint(); };
-    $('st-method').onchange = async () => { secondaryOptions(); await secondaryDataset(anySignal()); paint(); };
-    ['class-method','bins','manual'].forEach(key => $(`st-${key}`).onchange = classify);
+    $('st-secondary').onchange = async () => {
+      state.secondaryAbort?.abort(); state.secondaryAbort = new AbortController();
+      try { await secondaryDataset(state.secondaryAbort.signal); paint(); }
+      catch (err) { if (err.name !== 'AbortError') status(err.message, true); }
+    };
+    $('st-method').onchange = async () => {
+      secondaryOptions();
+      state.secondaryAbort?.abort(); state.secondaryAbort = new AbortController();
+      try { await secondaryDataset(state.secondaryAbort.signal); paint(); }
+      catch (err) { if (err.name !== 'AbortError') status(err.message, true); }
+    };
+    ['bins','manual'].forEach(key => $(`st-${key}`).onchange = classify);
     $('st-palette').onchange = async () => { $('st-colors-wrap').hidden = $('st-palette').value !== 'custom'; await classify(); };
     $('st-colors').onchange = paint; $('st-class-method').onchange = () => { $('st-manual-wrap').hidden = $('st-class-method').value !== 'manual'; classify(); };
     ['border','width','opacity','radius','basemap','names','values','legend-title'].forEach(key => $(`st-${key}`).oninput = paint);
@@ -594,6 +634,7 @@
     $('st-json').onclick = stJsonExport;
     const ws = window.GeoAtlasWorkspace;
     if (ws) {
+      ws.mountAssignmentBackLink(document.querySelector('.st-actions'), { id: 'st-assignment-back', className: 'ga-ws-btn ga-assignment-back', position: 'append' });
       ws.bindFullscreen($('st-fullscreen'), $('st-map-frame'), {
         getMap: () => state.map,
         labelIdle: 'Полный экран',
@@ -639,12 +680,24 @@
     } else {
       $('st-fullscreen').onclick = async () => { if (document.fullscreenElement) await document.exitFullscreen();
         else await $('st-map-frame').requestFullscreen(); state.map?.resize(); };
-      document.addEventListener('fullscreenchange', () => setTimeout(() => state.map?.resize(), 120));
+      document.addEventListener('fullscreenchange', () => setTimeout(() => state.map?.resize(), 120), { signal: pageAbort.signal });
     }
     $('st-json-file').onchange = importProjectJson;
     const observer = new MutationObserver(() => { if (!state.mapReady) return; $('st-basemap').value = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'; paint(); });
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
-    window.addEventListener('pagehide', () => { state.abort?.abort(); clearMarkers(); state.chart?.destroy(); state.selectionChart?.destroy(); state.map?.remove(); observer.disconnect(); });
+    window.addEventListener('pagehide', () => {
+      pageAbort.abort();
+      state.abort?.abort();
+      state.classifyAbort?.abort();
+      state.secondaryAbort?.abort();
+      clearMarkers();
+      state.chart?.destroy();
+      state.selectionChart?.destroy();
+      ws?.detachChartDataTable('st-histogram');
+      ws?.detachChartDataTable('st-pie-canvas');
+      state.map?.remove();
+      observer.disconnect();
+    }, { once: true });
   }
   async function start() {
     const ws = window.GeoAtlasWorkspace;
