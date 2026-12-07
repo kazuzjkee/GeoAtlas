@@ -2046,6 +2046,8 @@ def get_auth_public_config() -> Dict[str, Any]:
         "min_password_length": 8,
         "legal_status": reg_policy["legal_status"],
         "legal_ready": reg_policy["legal_ready"],
+        "public_launch_ready": reg_policy["public_launch_ready"],
+        "public_launch_blockers": reg_policy["public_launch_blockers"],
         "registration_enabled": reg_policy["registration_enabled"],
         "registration_allowed": reg_policy["allowed"],
         "registration_mode": reg_policy["mode"],
@@ -2839,6 +2841,7 @@ def get_admin_system_health(
         ],
         key=lambda x: -x["requests"],
     )[:15]
+    import legal_store
     sys_res = _read_container_memory_metrics()
     started_at = _http_metrics["started_at"]
     git_commit = os.environ.get("GEOATLAS_GIT_COMMIT", "").strip()
@@ -2891,6 +2894,7 @@ def get_admin_system_health(
         "host_metrics_note": sys_res["host_metrics_note"],
         "container_mem_total_mb": sys_res["container_mem_total_mb"],
         "container_mem_available_mb": sys_res["container_mem_available_mb"],
+        "legal_readiness": legal_store.public_launch_readiness(),
         "errors_24h": error_summary,
         "route_perf": route_perf,
     }

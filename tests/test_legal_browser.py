@@ -90,9 +90,12 @@ def test_legal_pages_register_checkboxes_and_privacy_cabinet(tmp_path, monkeypat
             pg.wait_for_timeout(120)
             _check_overflow(pg, f"{route} dark 390")
 
-        # 2. Compact Register form: unchecked checkboxes, no SHA-256 / draft clutter, links in footer
+        # 2. Compact Register form: unchecked checkboxes, no SHA-256 / draft clutter, links in footer,
+        #    mandatory auth on protected map route, and synthetic account registration works even with draft docs.
         pg.set_viewport_size({"width": 1366, "height": 900})
         pg.evaluate("document.documentElement.dataset.theme = 'light'")
+        unauth_map = pg.goto(f"{BASE_URL}/map/rostov", wait_until="domcontentloaded", timeout=30000)
+        assert "/login" in pg.url
         pg.goto(f"{BASE_URL}/register", wait_until="domcontentloaded", timeout=30000)
         pg.locator("#reg-terms").wait_for(state="visible", timeout=15000)
         assert not pg.is_checked("#reg-terms")
@@ -103,6 +106,16 @@ def test_legal_pages_register_checkboxes_and_privacy_cabinet(tmp_path, monkeypat
         assert "1.0-draft" not in reg_text
         assert pg.locator("footer.auth-footer a[href='/privacy']").is_visible()
         pg.screenshot(path=str(art_dir / "ux311_register_1366.png"))
+
+        syn_email = f"syn_browser_{suffix}@sfedu.test"
+        pg.fill("#reg-name", "Синтетический Пользователь")
+        pg.fill("#reg-email", syn_email)
+        pg.fill("#reg-password", "StrongPass123!")
+        pg.fill("#reg-password-confirm", "StrongPass123!")
+        pg.check("#reg-terms")
+        pg.check("#reg-consent")
+        pg.click("#btn-reg-submit")
+        pg.locator("#form-verify").wait_for(state="visible", timeout=15000)
         anon.close()
 
         # 2b. Unified footer & clean main nav checks across widths & themes

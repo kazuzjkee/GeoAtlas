@@ -38,9 +38,13 @@ def _operator_config() -> dict[str, Any]:
     op_addr = os.environ.get("GEOATLAS_OPERATOR_ADDRESS", "").strip()
     raw_status = os.environ.get("GEOATLAS_LEGAL_STATUS", "draft").strip().lower()
     approved_by = os.environ.get("GEOATLAS_LEGAL_APPROVED_BY", "").strip()
-    is_approved = raw_status == "approved" and bool(op_name) and bool(op_email)
+    requisites_filled = bool(op_name) and bool(op_email)
+    is_approved = raw_status == "approved" and requisites_filled
     return {
         "status": "approved" if is_approved else "draft",
+        "raw_status": raw_status,
+        "requisites_filled": requisites_filled,
+        "address_filled": bool(op_addr),
         "operator_name": op_name or "Не подтверждён (проект до согласования с ЮФУ)",
         "operator_email": op_email or "Не подтверждён (указывается оператором при развёртывании)",
         "operator_address": op_addr or "Уточняется у оператора информационной системы",
@@ -48,21 +52,42 @@ def _operator_config() -> dict[str, Any]:
     }
 
 
-def registration_policy() -> dict[str, Any]:
-    """Separate technical registration availability from operator legal readiness."""
+def public_launch_readiness() -> dict[str, Any]:
+    """Separate server-side check of legal readiness for open public operation with real PD."""
     op = _operator_config()
-    env = os.environ.get("ENVIRONMENT", "development").strip().lower()
     raw_enabled = os.environ.get("GEOATLAS_REGISTRATION_ENABLED", "true").strip().lower()
     registration_enabled = raw_enabled not in ("0", "false", "no", "off")
     raw_basis = os.environ.get("GEOATLAS_PD_LEGAL_BASIS", "consent").strip().lower()
     pd_legal_basis = raw_basis if raw_basis in ("consent", "contract", "law") else "consent"
-    require_pd_consent = pd_legal_basis == "consent"
     legal_ready = op["status"] == "approved"
-    allow_draft = os.environ.get("GEOATLAS_ALLOW_DRAFT_REGISTRATION", "").strip().lower() in (
-        "1",
-        "true",
-        "yes",
-    )
+    blockers: list[str] = []
+    if op["raw_status"] != "approved":
+        blockers.append(
+            "Юридические документы (/privacy, /terms, /consent) находятся в статусе ЧЕРНОВИК (GEOATLAS_LEGAL_STATUS != approved)."
+        )
+    if not op["requisites_filled"]:
+        blockers.append(
+            "Не указаны обязательные официальные реквизиты оператора (GEOATLAS_OPERATOR_NAME и GEOATLAS_OPERATOR_CONTACT_EMAIL)."
+        )
+    return {
+        "legal_status": op["status"],
+        "legal_ready": legal_ready,
+        "public_launch_ready": legal_ready,
+        "operator_requisites_filled": op["requisites_filled"],
+        "operator_address_filled": op["address_filled"],
+        "registration_enabled": registration_enabled,
+        "pd_legal_basis": pd_legal_basis,
+        "blockers": blockers,
+    }
+
+
+def registration_policy() -> dict[str, Any]:
+    """Determine technical registration availability independently of operator legal readiness."""
+    readiness = public_launch_readiness()
+    registration_enabled = readiness["registration_enabled"]
+    legal_ready = readiness["legal_ready"]
+    pd_legal_basis = readiness["pd_legal_basis"]
+    require_pd_consent = pd_legal_basis == "consent"
 
     if not registration_enabled:
         return {
@@ -70,42 +95,24 @@ def registration_policy() -> dict[str, Any]:
             "mode": "disabled",
             "registration_enabled": False,
             "legal_ready": legal_ready,
-            "legal_status": op["status"],
+            "public_launch_ready": readiness["public_launch_ready"],
+            "public_launch_blockers": readiness["blockers"],
+            "legal_status": readiness["legal_status"],
             "pd_legal_basis": pd_legal_basis,
             "require_pd_consent": require_pd_consent,
             "notice": "Регистрация новых пользователей временно отключена администратором.",
         }
-    if legal_ready:
-        return {
-            "allowed": True,
-            "mode": "approved",
-            "registration_enabled": True,
-            "legal_ready": True,
-            "legal_status": op["status"],
-            "pd_legal_basis": pd_legal_basis,
-            "require_pd_consent": require_pd_consent,
-            "notice": "",
-        }
-    if env != "production" or allow_draft:
-        return {
-            "allowed": True,
-            "mode": "synthetic_test",
-            "registration_enabled": True,
-            "legal_ready": False,
-            "legal_status": op["status"],
-            "pd_legal_basis": pd_legal_basis,
-            "require_pd_consent": require_pd_consent,
-            "notice": "",
-        }
     return {
-        "allowed": False,
-        "mode": "blocked_draft",
+        "allowed": True,
+        "mode": "approved" if legal_ready else "enabled_draft",
         "registration_enabled": True,
-        "legal_ready": False,
-        "legal_status": op["status"],
+        "legal_ready": legal_ready,
+        "public_launch_ready": readiness["public_launch_ready"],
+        "public_launch_blockers": readiness["blockers"],
+        "legal_status": readiness["legal_status"],
         "pd_legal_basis": pd_legal_basis,
         "require_pd_consent": require_pd_consent,
-        "notice": "Регистрация новых пользователей откроется после публикации утверждённых правовых документов оператором.",
+        "notice": "",
     }
 
 

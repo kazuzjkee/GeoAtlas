@@ -38,9 +38,8 @@ GEOATLAS_OPERATOR_NAME=<подтверждённое наименование о
 GEOATLAS_OPERATOR_CONTACT_EMAIL=<официальный e-mail для обращений ПДн>
 GEOATLAS_OPERATOR_ADDRESS=<подтверждённый почтовый адрес оператора>
 GEOATLAS_LEGAL_APPROVED_BY=<приказ / номер и дата согласования>
-GEOATLAS_ALLOW_DRAFT_REGISTRATION=false
 FORWARDED_ALLOW_IPS=<точные IP reverse-proxy>
 GEOATLAS_HYDROLOGY_ENABLED=0
 ```
 
-Техническая доступность (`GEOATLAS_REGISTRATION_ENABLED`) отделена от юридической готовности (`GEOATLAS_LEGAL_STATUS=approved` + реквизиты оператора). До утверждения реквизитов публичная регистрация на `ENVIRONMENT=production` заблокирована (`HTTP 503`); при необходимости обработки ПДн по договору/закону без отдельного чекбокса согласия можно явно задать `GEOATLAS_PD_LEGAL_BASIS=contract` или `law`.
+Техническая доступность формы и API регистрации (`GEOATLAS_REGISTRATION_ENABLED`) полностью отделена от юридической готовности (`GEOATLAS_LEGAL_STATUS=approved` + реквизиты оператора -> `public_launch_ready=true`). Заполнение реквизитов оператора не требуется исключительно для технической активации регистрации на изолированном стенде, однако открытая регистрация реальных пользователей на публичном сервере допустима только при `public_launch_ready=true`, утверждённых документах `/privacy`, `/terms`, `/consent`, настроенном SMTP, HTTPS и резервном копировании БД. При обработке ПДн по договору/закону без отдельного чекбокса согласия можно явно задать `GEOATLAS_PD_LEGAL_BASIS=contract` или `law`.

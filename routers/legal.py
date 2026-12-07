@@ -88,7 +88,9 @@ def register_legal_routes(
 
     def api_legal_documents() -> dict[str, Any]:
         store.ensure_legal_documents()
-        return store.get_legal_documents_bundle()
+        bundle = store.get_legal_documents_bundle()
+        bundle["public_launch_ready"] = store.public_launch_readiness()["public_launch_ready"]
+        return bundle
 
     def api_privacy_me(request: Request, user: dict[str, Any] = auth) -> dict[str, Any]:
         if user.get("id") is None:

@@ -76,7 +76,7 @@ def test_public_legal_pages_before_login_and_controlled_versioning(legal_db, mon
 
 
 def test_separate_consent_required_on_register_and_no_fake_consents_for_existing_users(legal_db):
-    anon = TestClient(server.app, headers={"Sec-Fetch-Site": "same-origin"})
+    anon = TestClient(server.app, base_url="https://testserver", headers={"Sec-Fetch-Site": "same-origin"})
     # Legacy user existed before migration v6 -> MUST NOT have fake consent rows
     assert legal_store.list_user_consents(10) == []
     overview = legal_store.get_privacy_overview(10)
@@ -206,49 +206,112 @@ def test_privacy_cabinet_isolation_revocation_sessions_and_content_moderation(le
     assert c10.get(f"/api/atlases/{created['id']}").status_code == 451
 
 
-def test_production_draft_blocks_registration_and_allows_synthetic_or_approved(legal_db, monkeypatch):
-    anon = TestClient(server.app, headers={"Sec-Fetch-Site": "same-origin"})
+def test_registration_enabled_decoupled_from_legal_readiness_and_no_fake_requisites(legal_db, monkeypatch):
+    import base64
+    import auth_service
+
+    anon = TestClient(server.app, base_url="https://testserver", headers={"Sec-Fetch-Site": "same-origin"})
     monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("GEOATLAS_REGISTRATION_ENABLED", "true")
     monkeypatch.setenv("GEOATLAS_LEGAL_STATUS", "draft")
-    monkeypatch.delenv("GEOATLAS_ALLOW_DRAFT_REGISTRATION", raising=False)
+    monkeypatch.delenv("GEOATLAS_OPERATOR_NAME", raising=False)
+    monkeypatch.delenv("GEOATLAS_OPERATOR_CONTACT_EMAIL", raising=False)
+    monkeypatch.delenv("GEOATLAS_OPERATOR_ADDRESS", raising=False)
 
+    # 1. Technical availability works with draft documents, while legal readiness stays draft/false without fake requisites.
     cfg = anon.get("/api/auth/config").json()
-    assert cfg["registration_allowed"] is False
-    assert cfg["registration_mode"] == "blocked_draft"
+    assert cfg["registration_enabled"] is True
+    assert cfg["registration_allowed"] is True
+    assert cfg["registration_mode"] == "enabled_draft"
+    assert cfg["legal_status"] == "draft"
+    assert cfg["legal_ready"] is False
+    assert cfg["public_launch_ready"] is False
+    assert len(cfg["public_launch_blockers"]) >= 2
 
+    docs_bundle = anon.get("/api/legal/documents").json()
+    assert docs_bundle["public_launch_ready"] is False
+    assert all("ЧЕРНОВИК" in d["status_label"] for d in docs_bundle["documents"])
+    privacy_text = " ".join(s["body"] for s in next(d for d in docs_bundle["documents"] if d["doc_key"] == "privacy")["sections"])
+    assert "Не подтверждён" in privacy_text
+
+    # 2. Functional map sections still enforce mandatory authentication (no guest access).
+    assert anon.get("/map/rostov", follow_redirects=False).status_code in (302, 303, 307)
+    assert anon.get("/api/auth/me").status_code == 401
+    assert anon.get("/api/laboratory/projects").status_code == 401
+
+    # Admin health reports independent server-side public launch readiness check.
+    import db
+    import secrets
+    with db._conn() as conn:
+        now = time.time()
+        cur = conn.execute(
+            "INSERT INTO users(email, full_name, role, email_verified, created_at, updated_at) VALUES (?,?,?,1,?,?)",
+            ("admin_probe_312@geoatlas.local", "Admin Probe", "admin", now, now),
+        )
+        adm_id = int(cur.lastrowid)
+        conn.commit()
+    adm_tok = secrets.token_urlsafe(32)
+    db.create_user_session(auth_service.hash_token(adm_tok, "session"), adm_id)
+    adm_tc = TestClient(server.app, headers={"Sec-Fetch-Site": "same-origin"})
+    adm_tc.cookies.set(server.SESSION_COOKIE_NAME, adm_tok)
+    adm_health = adm_tc.get("/api/admin/system-health")
+    assert adm_health.status_code == 200
+    assert adm_health.json()["legal_readiness"]["public_launch_ready"] is False
+
+    # 3. Synthetic registration works end-to-end (validation, separate consent, email verify, login, privacy cabinet).
+    docs = {d["doc_key"]: d for d in docs_bundle["documents"]}
     payload = {
-        "full_name": "Тестовый Студент",
-        "email": "blocked_prod@sfedu.test",
+        "full_name": "Синтетический Студент",
+        "email": "syn_reg_312@sfedu.test",
         "password": "StrongPassword123",
         "password_confirm": "StrongPassword123",
         "accept_terms": True,
         "accept_pd_consent": True,
+        "terms_version": docs["terms"]["version"],
+        "terms_sha256": docs["terms"]["sha256"],
+        "consent_version": docs["consent"]["version"],
+        "consent_sha256": docs["consent"]["sha256"],
     }
-    res_blocked = anon.post("/api/auth/register", json=payload)
-    assert res_blocked.status_code == 503
+    auth_service.MOCK_MAILBOX.clear()
+    res_reg = anon.post("/api/auth/register", json=payload)
+    assert res_reg.status_code == 200, res_reg.text
+    code = auth_service.MOCK_MAILBOX[-1]["code"]
+    assert anon.post("/api/auth/verify-code", json={"email": payload["email"], "code": code}).status_code == 200
+    login = anon.post("/api/auth/login", json={"email": payload["email"], "password": payload["password"]})
+    assert login.status_code == 200
+    assert anon.get("/map/rostov").status_code == 200
+    assert len(anon.get("/api/privacy/me").json()["consents"]) >= 2
 
-    # Explicit synthetic-test override allows test registration
-    server._rate_limit_store.clear()
-    monkeypatch.setenv("GEOATLAS_ALLOW_DRAFT_REGISTRATION", "true")
-    cfg_syn = anon.get("/api/auth/config").json()
-    assert cfg_syn["registration_allowed"] is True
-    assert cfg_syn["registration_mode"] == "synthetic_test"
-    assert anon.post("/api/auth/register", json=payload).status_code == 200
-
-    # Approved operator configuration allows normal production registration without override
-    server._rate_limit_store.clear()
-    monkeypatch.setenv("GEOATLAS_ALLOW_DRAFT_REGISTRATION", "false")
+    # 4. GEOATLAS_LEGAL_STATUS=approved without operator requisites stays draft (no auto-approval).
     monkeypatch.setenv("GEOATLAS_LEGAL_STATUS", "approved")
+    cfg_missing_req = anon.get("/api/auth/config").json()
+    assert cfg_missing_req["legal_status"] == "draft"
+    assert cfg_missing_req["legal_ready"] is False
+    assert cfg_missing_req["public_launch_ready"] is False
+
+    # 5. Approved status + operator requisites => public_launch_ready=True, mode='approved'.
+    server._rate_limit_store.clear()
     monkeypatch.setenv("GEOATLAS_OPERATOR_NAME", "Тестовый оператор ЮФУ")
     monkeypatch.setenv("GEOATLAS_OPERATOR_CONTACT_EMAIL", "pd-test@sfedu.test")
     cfg_ok = anon.get("/api/auth/config").json()
     assert cfg_ok["registration_allowed"] is True
     assert cfg_ok["registration_mode"] == "approved"
-    assert anon.post("/api/auth/register", json={**payload, "email": "approved_prod@sfedu.test"}).status_code == 200
+    assert cfg_ok["legal_status"] == "approved"
+    assert cfg_ok["legal_ready"] is True
+    assert cfg_ok["public_launch_ready"] is True
+    assert cfg_ok["public_launch_blockers"] == []
+
+    # 6. Disabling GEOATLAS_REGISTRATION_ENABLED blocks registration even when legally approved.
+    monkeypatch.setenv("GEOATLAS_REGISTRATION_ENABLED", "false")
+    cfg_off = anon.get("/api/auth/config").json()
+    assert cfg_off["registration_enabled"] is False
+    assert cfg_off["registration_allowed"] is False
+    assert cfg_off["registration_mode"] == "disabled"
+    assert anon.post("/api/auth/register", json={**payload, "email": "disabled_312@sfedu.test"}).status_code == 503
 
 
 def test_exact_document_version_sha256_verification_and_proof_proportionality(legal_db):
-    anon = TestClient(server.app, headers={"Sec-Fetch-Site": "same-origin"})
+    anon = TestClient(server.app, base_url="https://testserver", headers={"Sec-Fetch-Site": "same-origin"})
     docs = {d["doc_key"]: d for d in anon.get("/api/legal/documents").json()["documents"]}
 
     # Stale version or mismatched sha256 rejected with 409 Conflict cleanly before user creation
@@ -378,7 +441,7 @@ def test_consent_revocation_enforces_processing_stop_optional_email_and_deadline
 
 
 def test_registration_availability_and_legal_basis_separated(legal_db, monkeypatch):
-    anon = TestClient(server.app, headers={"Sec-Fetch-Site": "same-origin"})
+    anon = TestClient(server.app, base_url="https://testserver", headers={"Sec-Fetch-Site": "same-origin"})
     monkeypatch.setenv("ENVIRONMENT", "production")
     monkeypatch.setenv("GEOATLAS_LEGAL_STATUS", "approved")
     monkeypatch.setenv("GEOATLAS_OPERATOR_NAME", "Тестовый оператор ЮФУ")

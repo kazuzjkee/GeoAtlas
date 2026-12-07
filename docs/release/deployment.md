@@ -66,18 +66,22 @@ volumes:
    - Проверьте `/api/health`, `/atlases`, `/api/atlases` (два демо-атласа), вход в `/education`, пользовательские карты из `/app/data/user_maps` (`/api/user-maps`) и блок состояния в `/admin` (версия схемы `v7`, сохранность старых пользователей и проектов).
    - Убедитесь снаружи proxy, что порт `8067` закрыт firewall для прямого обхода reverse proxy.
 
-## 2.1. Открытие открытой регистрации пользователей в Portainer
+## 2.1. Управление регистрацией и условия допуска реальных пользователей
 
-Доступность регистрации разделена на технический переключатель и юридическую готовность оператора (`legal_store.registration_policy()`):
+Техническая доступность регистрации (`GEOATLAS_REGISTRATION_ENABLED`) полностью отделена от статуса юридической готовности (`public_launch_ready` / `GEOATLAS_LEGAL_STATUS`):
 
-- `GEOATLAS_REGISTRATION_ENABLED=true` — техническая доступность регистрации (позволяет администратору в любой момент закрыть или открыть регистрацию без правки правовых реквизитов).
-- `GEOATLAS_LEGAL_STATUS=approved` — подтверждение утверждения документов `/privacy`, `/terms`, `/consent`.
-- `GEOATLAS_OPERATOR_NAME`, `GEOATLAS_OPERATOR_CONTACT_EMAIL`, `GEOATLAS_OPERATOR_ADDRESS`, `GEOATLAS_LEGAL_APPROVED_BY` — подтверждённые реквизиты оператора и акт утверждения (обязательны `NAME` и `CONTACT_EMAIL`).
-- `GEOATLAS_PD_LEGAL_BASIS=consent` (по умолчанию; допустимы `consent`, `contract`, `law`) — определяет, требуется ли отдельный чекбокс согласия на обработку ПДн (ст. 9 152-ФЗ).
-- `GEOATLAS_ALLOW_DRAFT_REGISTRATION=false` — синтетический тестовый флаг на публичном сервере должен оставаться выключенным.
+- `GEOATLAS_REGISTRATION_ENABLED=true` — основная техническая настройка доступности формы и API регистрации (при `false` регистрация отключена и возвращает `HTTP 503`, независимо от статуса документов). Заполнение реквизитов оператора не требуется исключительно для технической активации регистрации.
+- `GEOATLAS_LEGAL_STATUS=draft|approved` — юридический статус правовых документов `/privacy`, `/terms`, `/consent` (никогда не утверждается автоматически).
+- `GEOATLAS_OPERATOR_NAME`, `GEOATLAS_OPERATOR_CONTACT_EMAIL`, `GEOATLAS_OPERATOR_ADDRESS`, `GEOATLAS_LEGAL_APPROVED_BY` — официальные реквизиты оператора и акт утверждения (обязательны `NAME` и `CONTACT_EMAIL` для перехода `public_launch_ready=true`).
+- `GEOATLAS_PD_LEGAL_BASIS=consent` (по умолчанию; допустимы `consent`, `contract`, `law`) — определяет обязательность отдельного чекбокса согласия на обработку ПДн (ст. 9 152-ФЗ).
 - Параметры почтового сервера (`SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_FROM_EMAIL`) — для отправки 6-значных кодов подтверждения на любые корректные email-адреса.
 
-До установки `GEOATLAS_LEGAL_STATUS=approved` с непустыми реквизитами оператора публичная регистрация на `ENVIRONMENT=production` заблокирована (`HTTP 503`). Рекомендуется использовать отдельную тестовую среду, а не `GEOATLAS_ALLOW_DRAFT_REGISTRATION=true` для реальных пользователей.
+**Условия, при которых допустима открытая регистрация реальных пользователей на публичном сервере (`public_launch_ready=true`):**
+1. Утверждены и согласованы документы `/privacy`, `/terms`, `/consent`, `/cookies`, `/licenses` с уполномоченными подразделениями оператора (`GEOATLAS_LEGAL_STATUS=approved`).
+2. Заполнены достоверные официальные реквизиты оператора (`GEOATLAS_OPERATOR_NAME`, `GEOATLAS_OPERATOR_CONTACT_EMAIL`, рекомендуется `GEOATLAS_OPERATOR_ADDRESS` и `GEOATLAS_LEGAL_APPROVED_BY`) и выбрано правовое основание `GEOATLAS_PD_LEGAL_BASIS`.
+3. Настроены реальный SMTP (`MAIL_PROVIDER=smtp`, локализация в РФ), HTTPS/HSTS и согласованное резервное копирование SQLite.
+
+Пока документы находятся в статусе `draft`, публичная открытая регистрация реальных пользователей **юридически не готова** (`public_launch_ready=false`), и допускается только изолированное тестирование с синтетическими учётными записями (или `GEOATLAS_REGISTRATION_ENABLED=false` для закрытия регистрации).
 
 ## 3. Подключение модуля гидрологии (опционально)
 
