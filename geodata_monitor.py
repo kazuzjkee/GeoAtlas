@@ -7,6 +7,7 @@ remote metadata freshness checks without downloading large archives.
 from __future__ import annotations
 
 import hashlib
+import gzip
 import json
 import re
 import time
@@ -651,6 +652,54 @@ def _validate_spatial_entry(entry: Dict[str, Any], base_dir: Path) -> Dict[str, 
     }
 
 
+def _validate_compiled_region(entry: Dict[str, Any], base_dir: Path) -> Dict[str, Any]:
+    """Validate the resources actually served by the image when source SHP is absent."""
+    region = "rostov" if entry["id"].startswith("rostov_") else "krasnodar"
+    maps = base_dir / "public" / "maps"
+    errors: List[str] = []
+    count = 0
+    meta_path = maps / f"{region}_meta.json"
+    html_path = maps / f"{region}_quiz_map.html"
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        html = html_path.read_text(encoding="utf-8")
+        districts = meta["EMBEDDED_DISTRICTS"]
+        expected_count = entry.get("expected_territories")
+        if not isinstance(districts, list) or (expected_count is not None and len(districts) != expected_count):
+            errors.append("Неверное количество муниципалитетов в подготовленной карте")
+        if any(not item.get("name") for item in districts):
+            errors.append("В подготовленной карте отсутствуют названия муниципалитетов")
+        count = len(districts)
+    except (OSError, ValueError, KeyError, TypeError) as exc:
+        errors.append(f"Метаданные или HTML подготовленной карты недоступны: {exc}")
+        html = ""
+    if entry["id"].endswith("hydrography"):
+        for layer in ("rivers", "water_bodies"):
+            candidates = list(maps.glob(f"{region}_{layer}_*.geojson.gz"))
+            if len(candidates) != 1:
+                errors.append(f"Ожидался один подготовленный ресурс {layer}, найдено {len(candidates)}")
+                continue
+            path = candidates[0]
+            if path.name.removesuffix(".gz") not in html:
+                errors.append(f"Подготовленный ресурс {path.name} не подключён к карте")
+            try:
+                with gzip.open(path, "rt", encoding="utf-8") as stream:
+                    features = json.load(stream)["features"]
+                if not isinstance(features, list) or not features:
+                    errors.append(f"Подготовленный ресурс {path.name} пуст")
+                else:
+                    count += len(features)
+            except (OSError, ValueError, KeyError, TypeError) as exc:
+                errors.append(f"Подготовленный ресурс {path.name} повреждён: {exc}")
+    return {
+        "check_result": "fail" if errors else "pass", "errors": errors, "warnings": [],
+        "indicators": [], "latest_stat_year": None,
+        "coverage_pct": 0.0 if errors else 100.0, "missing_total": 0,
+        "generated_at": entry.get("last_downloaded_at"),
+        "actual_version": entry.get("declared_version"), "territory_count": count,
+    }
+
+
 def evaluate_dataset(
     entry: Dict[str, Any],
     base_dir: Path = BASE_DIR,
@@ -665,12 +714,29 @@ def evaluate_dataset(
     )
     sha256 = compute_sha256(file_path) if is_file else None
 
-    if entry["kind"] == "passport_json":
+    diagnostic_scope = "source"
+    if entry["id"] == "russia_unified_boundaries" and not file_path.exists():
+        val_res = {"check_result": "not_applicable", "errors": [], "warnings": [],
+                   "indicators": [], "latest_stat_year": None, "coverage_pct": None,
+                   "missing_total": 0, "generated_at": None, "actual_version": None,
+                   "territory_count": 0}
+        diagnostic_scope = "disabled_source"
+    elif entry["kind"] == "shapefile" and not file_path.exists() and entry["id"].split("_")[0] in {"rostov", "krasnodar"}:
+        val_res = _validate_compiled_region(entry, base_dir)
+        diagnostic_scope = "runtime_compiled"
+    elif entry["kind"] == "passport_json":
         val_res = _validate_passport_json(entry, base_dir)
     elif entry["kind"] == "land_cover_json":
         val_res = _validate_land_cover_json(entry, base_dir)
     else:
         val_res = _validate_spatial_entry(entry, base_dir)
+
+    if entry["kind"] == "shapefile" and diagnostic_scope == "source" and entry["id"].split("_")[0] in {"rostov", "krasnodar"}:
+        runtime_result = _validate_compiled_region(entry, base_dir)
+        diagnostic_scope = "source_and_runtime"
+        if runtime_result["errors"]:
+            val_res["errors"].extend(runtime_result["errors"])
+            val_res["check_result"] = "fail"
 
     if missing_meta:
         val_res["errors"].append(f"Не заполнены обязательные поля реестра: {', '.join(missing_meta)}")
@@ -697,6 +763,7 @@ def evaluate_dataset(
         "id": entry["id"],
         "name": entry["name"],
         "kind": entry["kind"],
+        "diagnostic_scope": diagnostic_scope,
         "region": entry["region"],
         "local_path": entry["local_path"],
         "source": entry["source"],
@@ -745,6 +812,7 @@ def build_quality_report(
     passed = sum(1 for r in results if r["check_result"] == "pass")
     warned = sum(1 for r in results if r["check_result"] == "warn")
     failed = sum(1 for r in results if r["check_result"] == "fail")
+    not_applicable = sum(1 for r in results if r["check_result"] == "not_applicable")
     stale_count = sum(1 for r in results if r["freshness_status"] == "stale")
     unknown_count = sum(1 for r in results if r["freshness_status"] == "unknown")
     not_checked_count = sum(1 for r in results if r["freshness_status"] == "not_checked")
@@ -757,6 +825,7 @@ def build_quality_report(
             "passed": passed,
             "warned": warned,
             "failed": failed,
+            "not_applicable": not_applicable,
             "stale": stale_count,
             "unknown": unknown_count,
             "not_checked": not_checked_count,

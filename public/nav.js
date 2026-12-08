@@ -1,6 +1,22 @@
 (function () {
     'use strict';
 
+    const openedMaps = new Set();
+    window.GeoAtlasTelemetry = {
+        send(eventType, target) {
+            fetch('/api/telemetry/event', { method: 'POST', credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ event_type: eventType, target: String(target || '').slice(0, 120) }),
+                keepalive: true }).catch(() => {});
+        },
+        open(target) {
+            if (!target || openedMaps.has(target)) return;
+            openedMaps.add(target);
+            this.send('map_open', target);
+        },
+        toggle(target) { this.send('layer_toggle', target); },
+    };
+
     function ensureA11yScript() {
         if (window.GeoAtlasA11y) return;
         if (document.querySelector('script[src*="/public/a11y.js"]')) return;

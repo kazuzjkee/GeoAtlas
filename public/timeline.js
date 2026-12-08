@@ -137,6 +137,7 @@
       optionList($('tl-indicator-b'),comparable.map(i=>i.id),state.indicatorB,Object.fromEntries(comparable.map(i=>[i.id,i.name])));
       const [data,geometry]=await Promise.all([loadSeries(indicator,controller.signal),state.geometryCache.has(region)?state.geometryCache.get(region):fetchJson(url('/api/analytics/geometry',{region}),controller.signal)]);
       if(token!==state.request)return;state.data=data;state.geometry=geometry;state.geometryCache.set(region,geometry);
+      window.GeoAtlasTelemetry?.open(`timeline:${region}`);
       state.year=validYear(data,params.get('year')||state.year);optionList($('tl-year'),data.years,state.year);
       for(const id of ['tl-view','tl-rank']){const option=$(id).querySelector('option[value="relative"]');option.disabled=signed.has(indicator);
         if(option.disabled&&$(id).value==='relative')$(id).value='value';}

@@ -202,6 +202,7 @@
       map.getSource('centers').setData({ type: 'FeatureCollection', features: [] });
     }
     await loadGeometry(state.region, sequence).catch(error => status(error.message));
+    if (state.geometry) window.GeoAtlasTelemetry?.open(`remote-sensing:${state.region}`);
     const info = state.catalog.regions[state.region]?.[$('rs-period').value];
     if (info) {
       const bounds = info.grid.corners_lonlat.reduce((box, point) => box.extend(point),
@@ -275,8 +276,9 @@
       if (ws) ws.state.save('remote-sensing', { region: $('rs-region').value });
       await changeRegion(); };
     for (const id of ['rs-period', 'rs-period-b', 'rs-mode', 'rs-opacity', 'rs-boundaries', 'rs-centers', 'rs-compare', 'rs-difference'])
-      $(id).onchange = () => { if (ws && id === 'rs-mode') ws.state.save('remote-sensing', { mode: $('rs-mode').value }); redraw(); };
-    $('rs-hydro').onchange = () => { redraw(); if ($('rs-hydro').checked) loadHydro(state.region, state.sequence); };
+      $(id).onchange = event => { if (event?.isTrusted && ['rs-mode','rs-boundaries','rs-centers'].includes(id)) window.GeoAtlasTelemetry?.toggle(`remote-sensing:${state.region}:${id}`);
+        if (ws && id === 'rs-mode') ws.state.save('remote-sensing', { mode: $('rs-mode').value }); redraw(); };
+    $('rs-hydro').onchange = event => { if (event?.isTrusted) window.GeoAtlasTelemetry?.toggle(`remote-sensing:${state.region}:hydro`); redraw(); if ($('rs-hydro').checked) loadHydro(state.region, state.sequence); };
     $('rs-swipe').oninput = compareLayout;
     $('rs-show-a').onclick = () => { $('rs-map-b').style.visibility = 'hidden'; $('rs-badge-a').hidden = false; $('rs-badge-b').hidden = true; };
     $('rs-show-b').onclick = () => { $('rs-map-b').style.visibility = 'visible'; $('rs-badge-a').hidden = true; $('rs-badge-b').hidden = false; state.maps[1].resize(); };

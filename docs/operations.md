@@ -2,27 +2,28 @@
 
 ## Команды перед обновлением в Portainer
 
-Команды ниже выполняет оператор на Docker-хосте с доступом к Portainer. Подставьте **проверенный digest** образа из успешного Docker smoke того же коммита. Скрипт резервирования есть в новом образе и может запускаться как одноразовый helper против работающей SQLite без запуска FastAPI или миграций. Фактическое имя volume берётся из контейнера, а не угадывается по имени Stack:
+Команды ниже выполняет оператор на Docker-хосте с доступом к Portainer. Подставьте **проверенный digest** образа из успешного Docker smoke того же коммита. Скрипт резервирования в новом образе запускается как одноразовый helper против работающей SQLite без запуска FastAPI или миграций. Фактическое имя volume берётся из контейнера, а не угадывается по имени Stack. Копия создаётся в отдельном защищённом каталоге хоста:
 
 ```bash
 IMAGE='ghcr.io/kazuzjkee/geoatlas@sha256:<проверенный-digest>'
 DATA_VOLUME=$(docker inspect geoatlas_app --format '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Name}}{{end}}{{end}}')
 test -n "$DATA_VOLUME" || { echo 'Не найден volume /app/data'; exit 1; }
-docker run --rm --mount "type=volume,source=$DATA_VOLUME,target=/app/data" "$IMAGE" \
+umask 077
+mkdir -p /secure/geoatlas-backups
+docker run --rm --mount "type=volume,source=$DATA_VOLUME,target=/app/data" \
+  --mount "type=bind,source=/secure/geoatlas-backups,target=/app/backups" \
+  -e GEOATLAS_BACKUP_DIR=/app/backups "$IMAGE" \
   python /app/scripts/backup_sqlite.py --retention-days 30
 ```
 
-Успешное завершение означает, что SQLite Backup API создал согласованную копию с учётом WAL, `integrity_check` прошёл, а восстановление в отдельную временную БД было проверено. Из защищённого каталога на хосте (не из web root) выгрузите последнюю копию и её подтверждение:
+Успешное завершение означает, что SQLite Backup API создал согласованную копию с учётом WAL, `integrity_check` прошёл, а SQLite и постоянные ресурсы импортированных карт были восстановлены и проверены во временных каталогах. Три файла (`.db`, `.json`, `-maps.tar.gz`) уже находятся в защищённом каталоге хоста. Если доступен только терминал контейнера Portainer, создайте копию там и выгрузите три файла через `docker cp` из `/app/backups` (после обновления Compose) либо `/app/data/backups` (старый стек).
 
 ```bash
-umask 077
-mkdir -p /secure/geoatlas-backups
 cd /secure/geoatlas-backups
-BACKUP_FILE=$(docker run --rm --mount "type=volume,source=$DATA_VOLUME,target=/app/data" "$IMAGE" \
-  python -c "from pathlib import Path; p=Path('/app/data/backups'); print(max(p.glob('geoatlas-backup-*.db'), key=lambda f:f.stat().st_mtime).name)")
-docker cp "geoatlas_app:/app/data/backups/$BACKUP_FILE" "./$BACKUP_FILE"
-docker cp "geoatlas_app:/app/data/backups/${BACKUP_FILE%.db}.json" "./${BACKUP_FILE%.db}.json"
+BACKUP_FILE=$(ls -t geoatlas-backup-*.db | head -1)
+test -f "$BACKUP_FILE" && test -f "${BACKUP_FILE%.db}.json" && test -f "${BACKUP_FILE%.db}-maps.tar.gz"
 sha256sum "$BACKUP_FILE" > "${BACKUP_FILE}.sha256"
+sha256sum "${BACKUP_FILE%.db}-maps.tar.gz" > "${BACKUP_FILE%.db}-maps.tar.gz.sha256"
 ```
 
 Перед запуском миграций проверьте восстановление **только на новом временном volume**. Следующий блок использует экспортированный файл из текущего каталога, не подключает рабочий volume и не публикует порт:
@@ -33,21 +34,38 @@ docker volume create "$RESTORE_VOLUME"
 docker run --rm -i \
   --mount "type=volume,source=$RESTORE_VOLUME,target=/app/data" \
   --mount "type=bind,source=$PWD/$BACKUP_FILE,target=/restore/source.db,readonly" \
+  --mount "type=bind,source=$PWD/${BACKUP_FILE%.db}.json,target=/restore/manifest.json,readonly" \
+  --mount "type=bind,source=$PWD/${BACKUP_FILE%.db}-maps.tar.gz,target=/restore/maps.tar.gz,readonly" \
   "$IMAGE" python - <<'PY'
 import asyncio
+import json
 from pathlib import Path
+import shutil
 import sqlite3
+import tarfile
 import backup_service
 
 source = Path('/restore/source.db')
 assert backup_service.verify_integrity(source)
 assert backup_service.verify_restore(source)
+manifest = json.loads(Path('/restore/manifest.json').read_text())
+assert backup_service.verify_maps_restore(Path('/restore/maps.tar.gz'), manifest['maps_files'], source)
 original = sqlite3.connect(f'{source.resolve().as_uri()}?mode=ro&immutable=1', uri=True)
 restored = sqlite3.connect('/app/data/geoatlas.db')
 original_count = original.execute('SELECT COUNT(*) FROM results').fetchone()[0]
 original.backup(restored)
 restored.close()
 original.close()
+
+maps_root = Path('/app/data/user_maps')
+maps_root.mkdir(parents=True, exist_ok=True)
+with tarfile.open('/restore/maps.tar.gz', 'r:gz') as archive:
+    for member in archive.getmembers():
+        target = maps_root / member.name
+        assert member.isfile() and target.resolve().is_relative_to(maps_root.resolve())
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with archive.extractfile(member) as input_file, target.open('wb') as output_file:
+            shutil.copyfileobj(input_file, output_file)
 
 import server
 async def start_once():
@@ -90,15 +108,15 @@ curl -sS --connect-timeout 5 -o /dev/null -w '%{http_code}\n' http://<публи
 
 ## Резервирование SQLite
 
-Рабочая БД находится в Docker volume `geoatlas_data` по пути `/app/data/geoatlas.db`. При работающем контейнере запустите:
+Рабочая БД находится в Docker volume `geoatlas_data` по пути `/app/data/geoatlas.db`. Новая конфигурация монтирует отдельный `geoatlas_backups` в `/app/backups`. При работающем контейнере запустите:
 
 ```bash
 docker exec geoatlas_app python /app/scripts/backup_sqlite.py --retention-days 30
 ```
 
-Утилита использует SQLite Backup API для согласованного снимка БД в режиме WAL, затем выполняет `PRAGMA integrity_check` и пробное восстановление в отдельную временную БД. Копии и результаты проверки хранятся в `/app/data/backups`; файлы старше заданного срока удаляются **только** если они созданы этой утилитой и имеют её служебный файл. Существующие копии других механизмов не затрагиваются. Для другого каталога задайте `GEOATLAS_BACKUP_DIR` вне `/app/public` и в доступном контейнеру хранилище. Срок хранения можно задать аргументом `--retention-days` или переменной `GEOATLAS_BACKUP_RETENTION_DAYS` (1–3650 дней). Стандартное значение — 30 дней.
+Утилита использует SQLite Backup API для согласованного снимка БД в режиме WAL, архивирует постоянные ресурсы импортированных карт, сверяет SHA-256, выполняет `PRAGMA integrity_check` и пробное восстановление БД и карт в отдельных временных каталогах. Копия состоит из `.db`, `.json` и `-maps.tar.gz`. Файлы старше заданного срока удаляются **только** если они созданы этой утилитой и имеют её служебный файл. Существующие копии других механизмов не затрагиваются. Для другого каталога задайте `GEOATLAS_BACKUP_DIR` вне `/app/public` и в доступном контейнеру хранилище. Срок хранения задаётся аргументом `--retention-days` или `GEOATLAS_BACKUP_RETENTION_DAYS` (1–3650 дней; стандартно 30).
 
-Настройте на хосте ежедневный планировщик, например cron в 03:00: `0 3 * * * docker exec geoatlas_app python /app/scripts/backup_sqlite.py --retention-days 30`. Проверяйте код завершения и журнал задания. Скрипт не настраивает расписание сам. Регулярно вывозите проверенные файлы из volume на отдельное защищённое хранилище, например через `docker cp geoatlas_app:/app/data/backups/… <защищённый каталог>`; хранение только в том же volume не защищает от потери хоста. Права на копии должны ограничивать доступ к пользовательским данным. Админ-панель показывает локальные проверки, но не подтверждает наличие работающего внешнего планировщика или копии вне хоста.
+В Portainer Stack для ежедневного запуска в 03:00 Europe/Moscow установите `COMPOSE_PROFILES=backups`, `GEOATLAS_BACKUP_SCHEDULE=daily` и `GEOATLAS_BACKUP_RETENTION_DAYS=30`, затем обновите Stack с сохранением обоих volumes. Проверьте контейнер сервиса `backup`, его журнал после первого запуска и наличие трёх файлов в `geoatlas_backups`. Переменная `GEOATLAS_BACKUP_SCHEDULE` сообщает панели о заявленном расписании; фактическое выполнение подтверждается журналом и датой копии. При использовании старого Stack без отдельного сервиса настройте cron на хосте: `0 3 * * * docker exec geoatlas_app python /app/scripts/backup_sqlite.py --retention-days 30`. Регулярно вывозите все три файла на отдельное защищённое хранилище; локальный volume не защищает от потери хоста. Не отправляйте персональные данные во внешний сервис без разрешения. Права на копии ограничьте доступом оператора.
 
 Перед обновлением создайте отдельную проверенную копию и сохраните её вне volume. На временной копии рабочего набора проверьте запуск нового образа и миграции; не используйте production-БД для репетиции. `db.init_db()` выполняет совместимые повторяемые миграции при запуске. Сверьте число ожидаемых таблиц, статус SQLite в панели и логи миграции.
 

@@ -117,6 +117,9 @@ function escapeHtml(str) {
             window._leaflet_map = this;
             restoreAtlasLegend(this);
             this.on('baselayerchange', function(ev) {
+                if (window._geoatlasTelemetryReady && !window._geoatlasActiveFallbackLayer) {
+                    sendGeoTelemetry('layer_toggle', `${window.currentRegionKey || ''}:${ev?.name || 'base'}`);
+                }
                 if (window._geoatlasActiveFallbackLayer && ev && ev.layer !== window._geoatlasActiveFallbackLayer) {
                     try {
                         if (this.hasLayer(window._geoatlasActiveFallbackLayer)) {
@@ -127,6 +130,11 @@ function escapeHtml(str) {
                 }
                 if (ev && ev.layer) {
                     ev.layer._geoatlasFallbackTriggered = false;
+                }
+            });
+            this.on('overlayadd overlayremove', function(ev) {
+                if (window._geoatlasTelemetryReady) {
+                    sendGeoTelemetry('layer_toggle', `${window.currentRegionKey || ''}:${ev?.name || 'overlay'}`);
                 }
             });
         });
@@ -592,6 +600,16 @@ function sendGeoTelemetry(eventType, target) {
     } catch (e) {}
 }
 
+// Folium initializes layers before the page has finished loading. Only later
+// Leaflet control actions count as user layer changes.
+window.addEventListener('load', () => { window._geoatlasTelemetryReady = true; });
+const _geoatlasOpenedRegions = new Set();
+function recordRegionOpen(region) {
+    if (_geoatlasOpenedRegions.has(region)) return;
+    _geoatlasOpenedRegions.add(region);
+    sendGeoTelemetry('map_open', region);
+}
+
 async function loadRegionData(regionKey) {
     if (!regionKey) return false;
     const resolved = resolveRegionKey(regionKey);
@@ -613,6 +631,7 @@ async function loadRegionData(regionKey) {
         if (typeof EMBEDDED_PUZZLE_DATA !== 'undefined') window._dynamicPuzzleData = EMBEDDED_PUZZLE_DATA;
         if (typeof REGION_OUTLINE_GEOJSON !== 'undefined') window._dynamicOutline = REGION_OUTLINE_GEOJSON;
         if (typeof REGION_BOUNDS !== 'undefined') window._dynamicBounds = REGION_BOUNDS;
+        recordRegionOpen(resolved);
         return true;
     }
 
@@ -622,7 +641,7 @@ async function loadRegionData(regionKey) {
             const data = await res.json();
             if (data && data.status === 'ok') {
                 applyRegionDataset(data);
-                sendGeoTelemetry('map_open', resolved);
+                recordRegionOpen(resolved);
                 return true;
             }
         }
@@ -6034,8 +6053,8 @@ window.addEventListener('load', function() {
     if (hasExam) {
         initExamMode();
     } else {
-        if (regionParam) {
-            loadRegionData(regionParam);
+        if (regionParam || window.currentRegionKey) {
+            loadRegionData(regionParam || window.currentRegionKey);
         }
         setTimeout(checkAndApplySyncExamSession, 600);
     }

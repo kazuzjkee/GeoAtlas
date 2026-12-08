@@ -253,6 +253,7 @@
         }
         if (seq !== histFetchSeq) return;
         histData = nextData;
+        window.GeoAtlasTelemetry?.open(`historical:${rk}`);
         histSelectedOktmo = null;
 
         const geomWarn = document.getElementById('hist-geom-warning');
@@ -681,6 +682,7 @@
         }
         if (ws) ws.detachChartDataTable('lc-chart');
         lcData = lcRegionCache[rk];
+        window.GeoAtlasTelemetry?.open(`land-cover:${rk}`);
         setLandCoverExportEnabled(true);
 
         const meta = lcData.metadata || {};
@@ -985,6 +987,7 @@
                     loadHistStats('rostov'),
                     loadHistStats('krasnodar'),
                 ]);
+                window.GeoAtlasTelemetry?.open('compare');
                 const options = [];
                 for (const [ok, t] of Object.entries(rRes.territories || {})) options.push({ val: `rostov:${ok}`, label: `Ростовская обл. — ${t.name}` });
                 for (const [ok, t] of Object.entries(kRes.territories || {})) options.push({ val: `krasnodar:${ok}`, label: `Краснодарский край — ${t.name}` });
@@ -1678,6 +1681,15 @@
         } else if (effTab === 'compare') {
             window.switchAnalyticsTab('tab-compare');
         }
+    });
+
+    document.addEventListener('change', event => {
+        if (!event.isTrusted || !['lc-class', 'lc-year', 'lc-opacity'].includes(event.target?.id)) return;
+        window.GeoAtlasTelemetry?.toggle(`land-cover:${document.getElementById('lc-region')?.value || 'rostov'}:${event.target.id}`);
+    });
+    document.addEventListener('click', event => {
+        if (!event.isTrusted || !['lc-mode-mun-btn', 'lc-mode-sat-btn'].includes(event.target?.id)) return;
+        window.GeoAtlasTelemetry?.toggle(`land-cover:${document.getElementById('lc-region')?.value || 'rostov'}:mode`);
     });
 
     window.addEventListener('pagehide', () => {

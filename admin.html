@@ -12,6 +12,7 @@
     <script src="/public/nav.js" defer></script>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎓</text></svg>">
     <link rel="stylesheet" href="/public/admin.css">
+    <link rel="stylesheet" href="/public/map-manager-admin.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
@@ -45,15 +46,6 @@
             </a>
             <button onclick="location.reload()" class="btn btn-glass" title="Обновить журнал">
                 <span>🔄</span> <span>Обновить</span>
-            </button>
-            <a href="/admin/export-csv" class="btn btn-success" title="Скачать электронную ведомость в формате Excel/CSV">
-                <span>📥</span> <span>Экспорт ведомости CSV</span>
-            </a>
-            <a href="/api/admin/export-moodle" class="btn btn-warning" title="Экспорт ведомости в Moodle LTI 1.3 / 1C">
-                <span>🎓</span> <span>Экспорт в Moodle/1C</span>
-            </a>
-            <button onclick="generateExecutivePDFReport()" class="btn btn-primary" title="Сгенерировать официальный PDF-отчет для деканата">
-                <span>📄</span> <span>Сгенерировать PDF-отчет</span>
             </button>
         </div>
     </header>
@@ -260,7 +252,7 @@
         <section class="section-card" id="test-dispatcher-section">
             <div class="section-header">
                 <div class="section-title">
-                    <span>🚀</span> <span>Конфигуратор синхронной экзаменационной сессии (Test Dispatcher)</span>
+                    <span>🚀</span> <span>Настройка тестовой сессии</span>
                 </div>
                 <span style="font-size: 11.5px; color: #2563EB; font-weight: 700; background: #EFF6FF; border: 1px solid #BFDBFE; padding: 2px 8px; border-radius: 6px;">
                     ⚡ Серверная синхронизация времени
@@ -341,7 +333,7 @@
         <section class="section-card" id="groups-manager-section">
             <div class="section-header">
                 <div class="section-title">
-                    <span>👥</span> <span>Управление учебными группами ЮФУ (LMS Roster)</span>
+                    <span>👥</span> <span>Учебные группы</span>
                 </div>
                 <div style="display: flex; align-items: center; gap: 10px;">
                     <span style="font-size: 12px; color: var(--text-muted);" id="groups-count-label">3 группы</span>
@@ -422,34 +414,30 @@
         <section class="section-card executive-dashboard-section" id="executive-dashboard-section" style="display: none; border: 1px solid var(--border); background: var(--surface); box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05); border-radius: 16px; padding: 24px; margin-bottom: 24px;">
             <div class="section-header" style="border-bottom: 1px solid var(--border); padding-bottom: 16px; margin-bottom: 18px;">
                 <div class="section-title" style="color: var(--text-main); font-size: 1.15rem; font-weight: 800;">
-                    <span>🏛️</span> <span>Executive Dashboard (Сводная аналитика деканата)</span>
+                    <span>🏛️</span> <span>Сводная аналитика обучения</span>
                 </div>
                 <div style="display: flex; gap: 10px; align-items: center; flex-wrap: wrap;">
-                    <label for="executive-teacher-filter" style="font-size: 0.85rem; font-weight: 600; color: var(--text-muted);">Фильтр кафедры:</label>
+                    <label for="executive-teacher-filter" style="font-size: 0.85rem; font-weight: 600; color: var(--text-muted);">Преподаватель:</label>
                     <select id="executive-teacher-filter" class="form-control" style="width: auto; min-width: 250px; padding: 7px 12px; font-size: 0.85rem; font-weight: 600; background: var(--bg-sunken); color: var(--text-main); border: 1px solid var(--border); border-radius: 8px;" onchange="onExecutiveTeacherFilterChange(this.value)">
                         <option value="all">🌐 Сводка по всем преподавателям (ЮФУ)</option>
                     </select>
-                    <span class="badge badge-purple" id="executive-status-badge">Аккредитация ФГОС ВО: 100%</span>
                 </div>
             </div>
             <div class="executive-metrics-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px; margin-top: 15px;">
                 <div class="exec-metric-card" style="background: var(--bg-sunken); border: 1px solid var(--border); padding: 18px; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.02);">
-                    <div style="font-size: 0.8rem; font-weight: 600; color: var(--text-light); text-transform: uppercase; letter-spacing: 0.5px;">Всего кафедр и направлений</div>
-                    <div style="font-size: 1.75rem; font-weight: 800; color: #2563EB; margin-top: 6px;" id="exec-metric-depts">2 кафедры</div>
+                    <div style="font-size: 0.8rem; font-weight: 600; color: var(--text-light); text-transform: uppercase; letter-spacing: 0.5px;" title="Реальные учётные записи с ролью преподавателя; типовые демонстрационные профили исключены.">Учётные записи преподавателей</div>
+                    <div style="font-size: 1.75rem; font-weight: 800; color: #7C3AED; margin-top: 6px;" id="exec-metric-teachers">Нет данных</div>
                 </div>
                 <div class="exec-metric-card" style="background: var(--bg-sunken); border: 1px solid var(--border); padding: 18px; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.02);">
-                    <div style="font-size: 0.8rem; font-weight: 600; color: var(--text-light); text-transform: uppercase; letter-spacing: 0.5px;">Преподавательский состав</div>
-                    <div style="font-size: 1.75rem; font-weight: 800; color: #7C3AED; margin-top: 6px;" id="exec-metric-teachers">2 преподавателя</div>
+                    <div style="font-size: 0.8rem; font-weight: 600; color: var(--text-light); text-transform: uppercase; letter-spacing: 0.5px;">Средняя точность завершённых тестов</div>
+                    <div style="font-size: 1.75rem; font-weight: 800; color: #059669; margin-top: 6px;" id="exec-metric-avg-score">Нет данных</div>
                 </div>
                 <div class="exec-metric-card" style="background: var(--bg-sunken); border: 1px solid var(--border); padding: 18px; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.02);">
-                    <div style="font-size: 0.8rem; font-weight: 600; color: var(--text-light); text-transform: uppercase; letter-spacing: 0.5px;">Средний балл по подразделению</div>
-                    <div style="font-size: 1.75rem; font-weight: 800; color: #059669; margin-top: 6px;" id="exec-metric-avg-score">86.4%</div>
-                </div>
-                <div class="exec-metric-card" style="background: var(--bg-sunken); border: 1px solid var(--border); padding: 18px; border-radius: 12px; box-shadow: 0 1px 3px rgba(0,0,0,0.02);">
-                    <div style="font-size: 0.8rem; font-weight: 600; color: var(--text-light); text-transform: uppercase; letter-spacing: 0.5px;">Индекс академической честности</div>
-                    <div style="font-size: 1.75rem; font-weight: 800; color: #D97706; margin-top: 6px;" id="exec-metric-integrity">98.2%</div>
+                    <div style="font-size: 0.8rem; font-weight: 600; color: var(--text-light); text-transform: uppercase; letter-spacing: 0.5px;" title="Фиксируются только события потери фокуса, доступные в текущих результатах. Они не доказывают нарушение академической честности.">Попытки с событиями потери фокуса</div>
+                    <div style="font-size: 1.75rem; font-weight: 800; color: #D97706; margin-top: 6px;" id="exec-metric-integrity">Нет данных</div>
                 </div>
             </div>
+            <div class="admin-section-actions"><a href="/admin/export-csv" class="btn btn-success">Экспорт ведомости CSV</a><a href="/api/admin/export-moodle" class="btn btn-warning">Экспорт Moodle/1C</a><button type="button" onclick="generateExecutivePDFReport()" class="btn btn-primary">Экспорт PDF</button></div>
 
             <!-- ГРАФИКИ EXECUTIVE DASHBOARD (Chart.js) -->
             <div class="executive-charts-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 20px; margin-top: 22px;">
@@ -459,7 +447,7 @@
                         <div style="font-size: 0.95rem; font-weight: 700; color: var(--text-main); display: flex; align-items: center; gap: 8px;">
                             <span>📊</span> <span>Распределение академических оценок</span>
                         </div>
-                        <span class="badge badge-purple" style="font-size: 0.75rem;">ФГОС ВО</span>
+                        <span class="badge badge-purple" style="font-size: 0.75rem;">Внутренняя шкала</span>
                     </div>
                     <div style="position: relative; flex: 1; min-height: 250px; max-height: 280px; display: flex; align-items: center; justify-content: center;">
                         <canvas id="exec-grades-pie-chart"></canvas>
@@ -474,7 +462,7 @@
                         <div style="font-size: 0.95rem; font-weight: 700; color: var(--text-main); display: flex; align-items: center; gap: 8px;">
                             <span>📈</span> <span>Динамика сдачи тестов (по дням)</span>
                         </div>
-                        <span class="badge badge-blue" style="font-size: 0.75rem;">Последние 7 дней</span>
+                        <span class="badge badge-blue" style="font-size: 0.75rem;">7 дней до последней сдачи</span>
                     </div>
                     <div style="position: relative; flex: 1; min-height: 250px; max-height: 280px;">
                         <canvas id="exec-activity-line-chart"></canvas>
@@ -508,7 +496,7 @@
             <div class="kpi-card">
                 <div>
                     <div class="kpi-info-label">Средняя успеваемость</div>
-                    <div class="kpi-value" id="kpi-avg-accuracy" style="color: #10B981;">0%</div>
+                    <div class="kpi-value" id="kpi-avg-accuracy" style="color: #10B981;">Нет данных</div>
                 </div>
                 <div class="kpi-icon kpi-icon-green">🎯</div>
             </div>
@@ -556,6 +544,7 @@
                 </div>
                 <div class="upload-action-buttons"><button type="button" class="btn btn-secondary btn-sm" onclick="resetMapUploadForm()">Сброс</button>
                     <button type="submit" class="btn btn-primary" id="btn-upload-map" disabled>Загрузить черновик</button></div>
+                <progress id="mm-upload-progress" max="100" value="0" hidden aria-label="Загрузка карты"></progress>
             </form>
             <p id="mm-message" role="status" aria-live="polite"></p>
             <div id="mm-wizard" hidden>
@@ -996,10 +985,10 @@
         <section class="panel-card" style="padding: 20px;">
             <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px;">
                 <div>
-                    <h2 style="margin: 0; font-size: 18px;">💾 Резервные копии базы данных SQLite</h2>
-                    <p style="margin: 4px 0 0; font-size: 13px; color: var(--text-light);">Честная проверка наличия реальных резервных копий и состояния хранения (без имитации).</p>
+                    <h2 style="margin: 0; font-size: 18px;">💾 Резервные копии SQLite и импортированных карт</h2>
+                    <p style="margin: 4px 0 0; font-size: 13px; color: var(--text-light);">Согласованная копия, контрольные суммы и пробное восстановление во временное хранилище.</p>
                 </div>
-                <button type="button" class="btn btn-secondary" onclick="loadSystemHealth(false)">🔄 Проверить</button>
+                <div class="admin-section-actions"><button type="button" class="btn btn-primary" id="backup-create-btn" onclick="createAdminBackup()">Создать копию</button><button type="button" class="btn btn-secondary" onclick="loadSystemHealth(true)">Проверить</button></div>
             </div>
             <div id="backups-status-box" style="font-size: 13px;">Загрузка...</div>
         </section>
@@ -1067,6 +1056,7 @@
                     <tbody id="al-table-body"></tbody>
                 </table>
             </div>
+            <div class="admin-section-actions" id="al-pager" aria-label="Страницы журнала"><button type="button" class="btn btn-secondary" id="al-prev" onclick="loadAuditLog(Math.max(0, window.auditPage - 1))">Назад</button><span id="al-page-label">Страница 1</span><button type="button" class="btn btn-secondary" id="al-next" onclick="loadAuditLog(window.auditPage + 1)">Далее</button></div>
         </section>
     </div>
 
@@ -1155,7 +1145,6 @@ __SERVER_BRANDING_JSON__
 
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="/public/map-controls.css">
-<link rel="stylesheet" href="/public/map-manager-admin.css">
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="/public/admin.js"></script>
 <script src="/public/map-manager-admin.js"></script>

@@ -220,7 +220,8 @@ let allResults = [];
         const total = allResults.length;
         const exams = allResults.filter(r => r.is_exam).length;
         const totalViolations = allResults.reduce((sum, r) => sum + (parseInt(r.violations) || 0), 0);
-        const avgAcc = total > 0 ? Math.round(allResults.reduce((sum, r) => sum + (parseInt(r.accuracy) || 0), 0) / total) : 0;
+        const validAccuracies = allResults.map(r => r.accuracy == null ? NaN : Number(r.accuracy)).filter(value => Number.isFinite(value) && value >= 0 && value <= 100);
+        const avgAcc = validAccuracies.length ? Math.round(validAccuracies.reduce((sum, value) => sum + value, 0) / validAccuracies.length) : null;
         const violatingTests = allResults.filter(r => (parseInt(r.violations) || 0) > 0 || (r.exam_status && r.exam_status.includes('Подозрение'))).length;
 
         const elTotal = document.getElementById('kpi-total-tests');
@@ -228,7 +229,7 @@ let allResults = [];
         const elExam = document.getElementById('kpi-exam-tests');
         if (elExam) elExam.textContent = exams;
         const elAvg = document.getElementById('kpi-avg-accuracy');
-        if (elAvg) elAvg.textContent = `${avgAcc}%`;
+        if (elAvg) elAvg.textContent = avgAcc === null ? 'Нет данных' : `${avgAcc}%`;
         const elViolations = document.getElementById('kpi-total-violations');
         if (elViolations) elViolations.textContent = totalViolations;
 
@@ -236,10 +237,7 @@ let allResults = [];
         if (vIcon) {
             if (totalViolations > 0) {
                 vIcon.className = 'kpi-icon kpi-icon-red';
-            } else {
-                vIcon.className = 'kpi-icon kpi-icon-green';
-                vIcon.textContent = '✓';
-            }
+            } else { vIcon.className = 'kpi-icon kpi-icon-blue'; vIcon.textContent = 'ℹ'; }
         }
 
         const cntAll = document.getElementById('cnt-all');
@@ -976,13 +974,13 @@ let allResults = [];
         const filterSelect = document.getElementById('executive-teacher-filter');
         if (filterSelect && allTeachers.length > 0) {
             const seen = new Set();
-            filterSelect.innerHTML = '<option value="all">🌐 Сводка по всем преподавателям (ЮФУ)</option>';
+            filterSelect.innerHTML = '<option value="all">Все доступные преподаватели</option>';
             allTeachers.forEach(t => {
                 if (t.role !== 'dean' && t.role !== 'admin' && !seen.has(t.teacher_id)) {
                     seen.add(t.teacher_id);
                     const opt = document.createElement('option');
                     opt.value = t.teacher_id;
-                    opt.textContent = `👨‍🏫 ${t.full_name} (${t.department || t.organization || 'Кафедра'})`;
+                    opt.textContent = t.full_name || t.teacher_id;
                     filterSelect.appendChild(opt);
                 }
             });
@@ -991,30 +989,27 @@ let allResults = [];
     }
 
     function updateExecutiveMetrics() {
-        const deptsEl = document.getElementById('exec-metric-depts');
         const teachersEl = document.getElementById('exec-metric-teachers');
         const avgScoreEl = document.getElementById('exec-metric-avg-score');
         const integrityEl = document.getElementById('exec-metric-integrity');
 
-        const uniqueDepts = new Set();
         const uniqueTeachers = new Set();
+        const demonstrationProfiles = {
+            'teacher-ivanov': 'Проф. Иванов И. И.', 'teacher-petrov': 'Доц. Петров П. П.',
+            'teacher-smirnov': 'Проф. Смирнов А. В.', 'teacher-kuznetsova': 'Доц. Кузнецова М. И.',
+        };
         allTeachers.forEach(t => {
-            if (t.department) uniqueDepts.add(t.department);
-            if (t.role !== 'dean' && t.role !== 'admin') uniqueTeachers.add(t.teacher_id);
+            if (t.teacher_id && t.role !== 'dean' && t.role !== 'admin'
+                    && demonstrationProfiles[t.teacher_id] !== t.full_name) uniqueTeachers.add(t.teacher_id);
         });
 
-        if (deptsEl) deptsEl.textContent = `${uniqueDepts.size || 2} кафедры`;
-        if (teachersEl) teachersEl.textContent = `${uniqueTeachers.size || 2} преподавателя`;
+        if (teachersEl) teachersEl.textContent = String(uniqueTeachers.size);
 
-        const total = allResults.length;
-        if (total > 0) {
-            const avgAcc = Math.round(allResults.reduce((sum, r) => sum + (r.accuracy || 0), 0) / total);
-            if (avgScoreEl) avgScoreEl.textContent = `${avgAcc}%`;
-
-            const violationsCount = allResults.reduce((sum, r) => sum + (r.violations || 0), 0);
-            const integrityPct = Math.max(70, Math.min(100, Math.round(100 - (violationsCount / total) * 15)));
-            if (integrityEl) integrityEl.textContent = `${integrityPct}%`;
-        }
+        const graded = allResults.map(r => Number(r.accuracy)).filter(n => Number.isFinite(n) && n >= 0 && n <= 100);
+        if (avgScoreEl) avgScoreEl.textContent = graded.length ? `${Math.round(graded.reduce((a, b) => a + b, 0) / graded.length)}%` : 'Нет данных';
+        const observed = allResults.filter(r => Number.isFinite(Number(r.violations)) && r.violations !== null && r.violations !== undefined);
+        const affected = observed.filter(r => Number(r.violations) > 0).length;
+        if (integrityEl) integrityEl.textContent = observed.length ? `${affected} из ${observed.length}` : 'Нет данных';
 
         renderExecutiveCharts(allResults);
     }
@@ -1039,7 +1034,8 @@ let allResults = [];
             let countFailed = 0;        // < 50%
 
             safeResults.forEach(r => {
-                const acc = typeof r.accuracy === 'number' ? r.accuracy : (parseInt(r.accuracy, 10) || 0);
+                const acc = r.accuracy === null || r.accuracy === undefined || r.accuracy === '' ? NaN : Number(r.accuracy);
+                if (!Number.isFinite(acc) || acc < 0 || acc > 100) return;
                 if (acc >= 90) countExcellent++;
                 else if (acc >= 70) countGood++;
                 else if (acc >= 50) countSatisfactory++;
@@ -1247,8 +1243,8 @@ let allResults = [];
             allResults = rawServerResults.slice();
             allGroups = rawServerGroups.slice();
         } else {
-            allResults = rawServerResults.filter(r => (r.teacher_id || 'teacher-ivanov') === teacherId);
-            allGroups = rawServerGroups.filter(g => (g.teacher_id || 'teacher-ivanov') === teacherId);
+            allResults = rawServerResults.filter(r => r.teacher_id === teacherId);
+            allGroups = rawServerGroups.filter(g => g.teacher_id === teacherId);
         }
 
         buildKnownStudentsRoster();
@@ -1272,15 +1268,16 @@ let allResults = [];
         showToast('⏳ Формирование отчета о тренировочных попытках...');
 
         const dateStr = new Date().toLocaleDateString('ru-RU') + ' ' + new Date().toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
-        const teacherName = currentTeacher ? currentTeacher.full_name : 'Преподаватель ЮФУ';
-        const orgName = currentTeacher ? currentTeacher.organization : 'Институт наук о Земле ЮФУ';
-        const deptName = currentTeacher ? (currentTeacher.department || 'Институт наук о Земле (ИНоЗ) ЮФУ') : 'Кафедра социально-экономической географии и природопользования';
+        const teacherName = currentTeacher?.full_name || 'Не указано';
+        const orgName = currentTeacher?.organization || '';
+        const deptName = currentTeacher?.department || '';
         const isDean = currentTeacher && (currentTeacher.role === 'dean' || currentTeacher.role === 'admin');
 
         // Подсчет ключевых метрик для отчета
         const totalTests = allResults.length;
         const examTests = allResults.filter(r => r.is_exam).length;
-        const avgAcc = totalTests > 0 ? Math.round(allResults.reduce((s, r) => s + (r.accuracy || 0), 0) / totalTests) : 0;
+        const validAccuracies = allResults.map(r => r.accuracy == null ? NaN : Number(r.accuracy)).filter(n => Number.isFinite(n) && n >= 0 && n <= 100);
+        const avgAcc = validAccuracies.length ? Math.round(validAccuracies.reduce((sum, n) => sum + n, 0) / validAccuracies.length) : null;
         const totalViolations = allResults.reduce((s, r) => s + (r.violations || 0), 0);
 
         // Формирование строк таблицы результатов
@@ -1318,7 +1315,7 @@ let allResults = [];
                     <div>
                         <div style="font-size: 14px; font-weight: bold; color: #1E3A8A; text-transform: uppercase; letter-spacing: 0.5px;">GeoAtlas</div>
                         <div style="font-size: 18px; font-weight: 800; color: #0F172A;">Отчёт о тренировочных попытках</div>
-                        <div style="font-size: 13px; color: #4B5563;">${escapeHtml(orgName)} • ${escapeHtml(deptName)}</div>
+                        <div style="font-size: 13px; color: #4B5563;">${escapeHtml([orgName, deptName].filter(Boolean).join(' • ') || 'Организация не указана')}</div>
                     </div>
                 </div>
                 <div style="text-align: right;">
@@ -1582,7 +1579,9 @@ let allResults = [];
             }
 
             tbody.innerHTML = (report.datasets || []).map(ds => {
-                const checkColor = ds.check_result === 'pass' ? '#059669' : (ds.check_result === 'warn' ? '#D97706' : '#DC2626');
+                const checkColor = ds.check_result === 'pass' ? '#059669' : (ds.check_result === 'warn' ? '#D97706' : ds.check_result === 'fail' ? '#DC2626' : '#64748B');
+                const checkLabel = { pass: 'Проверено', warn: 'Предупреждение', fail: 'Ошибка',
+                    not_applicable: 'Не применимо', not_checked: 'Не проверено' }[ds.check_result] || ds.check_result;
                 const freshColors = { fresh: '#059669', attention: '#D97706', stale: '#DC2626', unknown: '#64748B', not_checked: '#64748B' };
                 const freshColor = freshColors[ds.freshness_status] || '#64748B';
                 const freshnessLabel = { fresh: 'Актуальность подтверждена', stale: 'Обновление доступно', unknown: 'Источник недоступен', not_checked: 'Не проверено', attention: 'Требует внимания' }[ds.freshness_status] || 'Неизвестно';
@@ -1595,9 +1594,9 @@ let allResults = [];
                         <td><div>${escapeHtml(ds.source)}</div><div style="font-size:11px;color:var(--text-light);">${escapeHtml(ds.license)}</div></td>
                         <td><div>${escapeHtml(ds.actual_version || ds.declared_version || '—')}</div><div style="font-size:11px;color:var(--text-light);">${escapeHtml(ds.generated_at || ds.last_downloaded_at || '—')}</div></td>
                         <td>${ds.latest_stat_year || '—'}</td>
-                        <td>${ds.coverage_pct}%</td>
+                        <td>${ds.coverage_pct == null ? '—' : `${ds.coverage_pct}%`}</td>
                         <td>${ds.missing_total}</td>
-                        <td><span style="font-weight:700;color:${checkColor};text-transform:uppercase;">${escapeHtml(ds.check_result)}</span></td>
+                        <td><span style="font-weight:700;color:${checkColor};">${escapeHtml(checkLabel)}</span></td>
                         <td><span style="font-weight:700;color:${freshColor};">${freshnessLabel}</span>${newerBadge}</td>
                         <td><button type="button" class="btn btn-secondary btn-sm" onclick="showDataQualityDetails('${escapeHtml(ds.id)}')">Подробнее</button></td>
                     </tr>
@@ -1629,7 +1628,7 @@ let allResults = [];
                 <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('dq-detail-panel').style.display='none'">Закрыть</button>
             </div>
             <div style="font-size:12px;color:var(--text-light);margin-top:6px;">
-                Владелец: ${escapeHtml(ds.owner_org)} · Путь: <code>${escapeHtml(ds.local_path)}</code> · Размер: ${(ds.size_bytes / 1024).toFixed(1)} КБ · ${escapeHtml(ds.freshness_note || '')}
+                Владелец: ${escapeHtml(ds.owner_org)} · Проверка: ${ds.diagnostic_scope === 'runtime_compiled' ? 'подготовленные ресурсы Docker' : ds.diagnostic_scope === 'disabled_source' ? 'отключённый источник' : 'исходный набор'} · Путь источника: <code>${escapeHtml(ds.local_path)}</code> · Размер источника: ${(ds.size_bytes / 1024).toFixed(1)} КБ · ${escapeHtml(ds.freshness_note || '')}
             </div>
             ${notes.length ? `<div style="margin-top:8px;font-size:12px;color:#D97706;">${notes.map(escapeHtml).join('<br>')}</div>` : ''}
             ${indsHtml}
@@ -1657,8 +1656,8 @@ let allResults = [];
             ]);
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
-            const lData = lRes.ok ? await lRes.json() : {};
-            const ls = lData.summary || {};
+            const lData = lRes.ok ? await lRes.json() : null;
+            const ls = lData?.summary || {};
             const ret = ls.retention || {};
             const u = data.users || {};
             const p = data.platform || {};
@@ -1678,7 +1677,7 @@ let allResults = [];
                 { label: 'ВСЕГО ПОЛЬЗОВАТЕЛЕЙ', value: u.total ?? 0, sub: `Подтверждено: ${u.verified ?? 0} · Не подтверждено: ${u.unverified ?? 0}`, color: 'var(--text-main)' },
                 { label: 'ПОДТВЕРЖДЁННЫЕ / ОЖИДАЮТ', value: `${u.verified ?? 0} / ${u.unverified ?? 0}`, sub: u.total ? `${Math.round(((u.verified || 0) / u.total) * 100)}% подтвердили email` : 'Нет аккаунтов', color: '#059669' },
                 { label: 'РЕГИСТРАЦИИ (СЕГ. / 7Д / 30Д)', value: `${u.registrations_today ?? 0} / ${u.registrations_7d ?? 0} / ${u.registrations_30d ?? 0}`, sub: 'Новые регистрации по периодам', color: '#2563EB' },
-                { label: 'DAU / WAU / MAU (ВХОДЫ)', value: `${ls.dau ?? 0} / ${ls.wau ?? 0} / ${ls.mau ?? 0}`, sub: `Возвращаемость: ${ls.returning_rate_pct ?? 0}%`, color: '#7C3AED' },
+                { label: 'DAU / WAU / MAU (ВХОДЫ)', value: lData ? `${ls.dau ?? '—'} / ${ls.wau ?? '—'} / ${ls.mau ?? '—'}` : 'Нет данных', sub: `Возвращаемость: ${ls.returning_rate_pct == null ? 'нет данных' : `${ls.returning_rate_pct}%`}`, color: '#7C3AED' },
                 { label: 'RETENTION (D1 / D7 / D30)', value: `${fmtRet(ret.d1)} / ${fmtRet(ret.d7)} / ${fmtRet(ret.d30)}`, sub: 'Когортное удержание (если есть когорты)', color: '#059669' },
                 { label: 'ЗАВЕРШЁННЫЕ ТЕСТЫ', value: p.completed_tests ?? 0, sub: `Посещений главной: ${p.site_visits ?? 0}`, color: '#059669' },
                 { label: 'ДУЭЛИ (ВСЕГО / ЗАВЕРШЕНО)', value: `${p.duels_total ?? 0} / ${p.duels_finished ?? 0}`, sub: p.duels_note || 'Активные и сохранённые комнаты', color: '#D97706' },
@@ -1983,6 +1982,28 @@ let allResults = [];
         </div>`;
     }
 
+    let passportNamesPromise;
+    function passportNames() {
+        if (!passportNamesPromise) passportNamesPromise = Promise.all(['rostov', 'krasnodar'].map(async region => {
+            try {
+                const response = await fetch(`/public/maps/${region}_passports.json`);
+                if (!response.ok) return [region, {}];
+                return [region, (await response.json()).territories || {}];
+            } catch (_) { return [region, {}]; }
+        })).then(entries => Object.fromEntries(entries));
+        return passportNamesPromise;
+    }
+    function mapLabel(raw) {
+        const names = { rostov: 'Ростовская область', krasnodar: 'Краснодарский край',
+            compare: 'Сравнение территорий', historical: 'Исторические карты',
+            'land-cover': 'Земной покров', maps3d: '3D-карта', timeline: 'Атлас времени',
+            studio: 'Конструктор карт', laboratory: 'Пространственная лаборатория',
+            'remote-sensing': 'Дистанционное зондирование' };
+        const [kind, region] = String(raw || '').split(':');
+        if (names[kind]) return region && names[region] ? `${names[kind]} — ${names[region]}` : names[kind];
+        return raw;
+    }
+
     async function loadUsageAnalytics() {
         const periodSel = document.getElementById('um-period-select');
         const days = periodSel ? periodSel.value : '30';
@@ -1991,6 +2012,14 @@ let allResults = [];
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
             const maps = data.maps || {};
+            const passportIndex = await passportNames();
+            const mapRows = (maps.by_map || []).map(row => ({ ...row, map: mapLabel(row.map) }));
+            const passportRows = (maps.by_passport || []).map(row => {
+                const [region, oktmo] = String(row.territory || '').split(':');
+                const name = passportIndex[region]?.[oktmo]?.name;
+                return { ...row, territory: name ? `${name} — ${mapLabel(region)}` : row.territory };
+            });
+            const modeRows = (maps.by_analytics_mode || []).map(row => ({ ...row, mode: mapLabel(row.mode) }));
             const lr = data.learning || {};
             const duels = data.duels || {};
 
@@ -2003,9 +2032,9 @@ let allResults = [];
             const umTables = document.getElementById('um-tables-grid');
             if (umTables) {
                 umTables.innerHTML =
-                    _renderMiniListBox('Популярность карт', maps.by_map, [{ key: 'map', label: 'Карта' }, { key: 'count', label: 'Открытий' }], 'Событий открытия карт пока нет.') +
-                    _renderMiniListBox('Популярность паспортов', maps.by_passport, [{ key: 'territory', label: 'Территория' }, { key: 'count', label: 'Открытий' }], 'Событий открытия паспортов пока нет.') +
-                    _renderMiniListBox('Режимы аналитики (Земной покров / Исторические / Сравнение)', maps.by_analytics_mode, [{ key: 'mode', label: 'Режим' }, { key: 'count', label: 'Открытий' }], 'Событий аналитики пока нет.');
+                    _renderMiniListBox('Популярность карт', mapRows, [{ key: 'map', label: 'Карта' }, { key: 'count', label: 'Открытий' }], 'Событий открытия карт пока нет.') +
+                    _renderMiniListBox('Популярность паспортов', passportRows, [{ key: 'territory', label: 'Территория' }, { key: 'count', label: 'Открытий' }], 'Событий открытия паспортов пока нет.') +
+                    _renderMiniListBox('Режимы аналитики (Земной покров / Исторические / Сравнение)', modeRows, [{ key: 'mode', label: 'Режим' }, { key: 'count', label: 'Открытий' }], 'Событий аналитики пока нет.');
             }
 
             // Learning tab
@@ -2102,7 +2131,7 @@ let allResults = [];
                 { label: 'HTTP 4XX / 5XX', value: `${h.http_4xx ?? 0} / ${h.http_5xx ?? 0}`, sub: `Ошибок 24ч в БД: ${errs.total_errors ?? 0}`, color: (h.http_5xx || 0) > 0 ? '#DC2626' : '#D97706' },
                 { label: 'БАЗА SQLITE', value: h.sqlite_ok ? `${sizeMb} МБ` : 'Ошибка', sub: `WAL: ${walKb} КБ • Таблиц: ${h.sqlite_tables_count ?? 0} • Индексов: ${h.sqlite_indexes_count ?? 0} • Целостность: ${h.sqlite_integrity || '—'}`, color: h.sqlite_ok ? '#059669' : '#DC2626' },
                 { label: 'ГЕОДАННЫЕ И РЕЛЬЕФ', value: h.geodata_available ? 'Доступны' : 'Ошибка', sub: `WorldCover: ${h.worldcover_available ? `${geo.worldcover_mbtiles_size_mb} МБ` : 'нет'} • Слоёв рельефа: ${tlCount}/${tlTotal || 0} • Качество: ${geo.quality_status || 'unknown'}`, color: h.geodata_available ? '#059669' : '#DC2626' },
-                { label: 'РЕЗЕРВНЫЕ КОПИИ', value: h.backup_status === 'verified_copy' ? 'Копия проверена' : 'Не подтверждены', sub: `Последняя: ${escapeHtml(h.latest_backup_at || 'нет')} • Целостность: ${escapeHtml(h.backup_integrity_status || 'не проверена')} • Восстановление: ${escapeHtml(h.last_restore_verified_at || 'не проверено')} • Расписание: ${h.backups_configured ? 'подтверждено' : 'не подтверждено'}`, color: h.backup_status === 'verified_copy' ? '#059669' : '#D97706' },
+                { label: 'РЕЗЕРВНЫЕ КОПИИ', value: h.backup_status === 'verified_copy' ? 'Копия проверена' : 'Не подтверждены', sub: `Последняя: ${escapeHtml(h.latest_backup_at || 'нет')} • Целостность: ${escapeHtml(h.backup_integrity_status || 'не проверена')} • Восстановление: ${escapeHtml(h.last_restore_verified_at || 'не проверено')} • Расписание: ${h.backups_configured ? 'заявлено в конфигурации' : 'не настроено'}`, color: h.backup_status === 'verified_copy' ? '#059669' : '#D97706' },
             ]);
 
             const monDetails = document.getElementById('mon-details-grid');
@@ -2128,6 +2157,9 @@ let allResults = [];
                     backupsBox.innerHTML = `
                         <div style="padding:12px 14px;border-radius:10px;border:1px solid #059669;background:rgba(5,150,105,0.08);margin-bottom:14px;">
                             <strong>✅ ${escapeHtml(h.backup_note)}</strong>
+                            <div>SHA-256 SQLite: <code>${escapeHtml(h.backup_sha256 || 'не проверена')}</code></div>
+                            <div>Ресурсы карт: ${h.backup_maps_verified ? `проверены (${escapeHtml(h.backup_maps_archive || '')})` : 'не подтверждены'}</div>
+                            <div>Ежедневное расписание: ${h.backups_configured ? 'заявлено в конфигурации' : 'не настроено'}</div>
                         </div>
                         <table class="data-table">
                             <thead><tr><th>Файл копии</th><th>Размер (КБ)</th><th>Дата изменения (МСК)</th></tr></thead>
@@ -2152,7 +2184,27 @@ let allResults = [];
     }
     window.loadSystemHealth = loadSystemHealth;
 
-    async function loadAuditLog() {
+    async function createAdminBackup() {
+        const button = document.getElementById('backup-create-btn');
+        if (button) button.disabled = true;
+        try {
+            const response = await fetch('/api/admin/backups', { method: 'POST', credentials: 'same-origin' });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            await loadSystemHealth(true);
+            showToast('Проверенная копия создана');
+        } catch (error) {
+            showToast(`Ошибка резервирования: ${error.message}`, true);
+        } finally {
+            if (button) button.disabled = false;
+        }
+    }
+    window.createAdminBackup = createAdminBackup;
+
+    window.auditPage = 0;
+    const auditLabels = { login_success: 'Успешный вход', user_register: 'Регистрация',
+        email_verified: 'Подтверждение почты', test_completed: 'Завершение теста',
+        app_error: 'Ошибка приложения', backup_created: 'Создание резервной копии' };
+    async function loadAuditLog(page = 0) {
         const tbody = document.getElementById('al-table-body');
         const selType = document.getElementById('al-type-select');
         const selDays = document.getElementById('al-days-select');
@@ -2168,12 +2220,19 @@ let allResults = [];
         tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:16px;">⏳ Загрузка журнала...</td></tr>';
         try {
             const qs = new URLSearchParams({
-                event_type: et, days, category: cat, status: st, search_id: sid, limit: '100',
+                event_type: et, days, category: cat, status: st, search_id: sid, limit: '25', page: String(page),
             });
             const res = await fetch(`/api/admin/audit-log?${qs.toString()}`, { credentials: 'same-origin' });
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const data = await res.json();
             const events = data.events || [];
+            window.auditPage = data.page || 0;
+            const prev = document.getElementById('al-prev');
+            const next = document.getElementById('al-next');
+            if (prev) prev.disabled = window.auditPage === 0;
+            if (next) next.disabled = !data.has_more;
+            const label = document.getElementById('al-page-label');
+            if (label) label.textContent = `Страница ${window.auditPage + 1}`;
             if (events.length === 0) {
                 tbody.innerHTML = '<tr><td colspan="7" style="text-align:center;padding:16px;color:var(--text-light);">Событий по выбранным фильтрам не найдено.</td></tr>';
                 return;
@@ -2185,7 +2244,7 @@ let allResults = [];
                     <td><code>${escapeHtml(ev.event_code || ('#' + ev.id))}</code></td>
                     <td><code>${escapeHtml(ev.created_at_msk)}</code></td>
                     <td>${escapeHtml(ev.category || 'system')}</td>
-                    <td><span style="font-weight:700;">${escapeHtml(ev.event_type)}</span></td>
+                    <td><span style="font-weight:700;" title="${escapeHtml(ev.event_type)}">${escapeHtml(auditLabels[ev.event_type] || ev.event_type)}</span></td>
                     <td><span class="admin-status-badge ${badgeCls}">${escapeHtml(ev.status || 'success')}</span></td>
                     <td>${escapeHtml(ev.actor_role)}</td>
                     <td>${escapeHtml(ev.summary)}</td>

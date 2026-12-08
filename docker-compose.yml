@@ -12,6 +12,9 @@ services:
       - ENVIRONMENT=production
       - CARTO_KEY=${CARTO_KEY}
       - GEOATLAS_DATA_DIR=/app/data
+      - GEOATLAS_BACKUP_DIR=/app/backups
+      - GEOATLAS_BACKUP_RETENTION_DAYS=${GEOATLAS_BACKUP_RETENTION_DAYS:-30}
+      - GEOATLAS_BACKUP_SCHEDULE=${GEOATLAS_BACKUP_SCHEDULE:-}
       - DUEL_DATA_DIR=/app/data
       - MAIL_PROVIDER=${MAIL_PROVIDER:-smtp}
       - SMTP_HOST=${SMTP_HOST:-}
@@ -28,7 +31,25 @@ services:
       - ADMIN_BOOTSTRAP_PASSWORD=${ADMIN_BOOTSTRAP_PASSWORD:-}
     volumes:
       - geoatlas_data:/app/data
+      - geoatlas_backups:/app/backups
+    restart: unless-stopped
+
+  backup:
+    profiles: [backups]
+    image: ghcr.io/kazuzjkee/geoatlas:${GEOATLAS_IMAGE_TAG:-main}
+    pull_policy: always
+    command: ["python", "/app/scripts/backup_sqlite.py", "--daily"]
+    environment:
+      - GEOATLAS_DATA_DIR=/app/data
+      - GEOATLAS_BACKUP_DIR=/app/backups
+      - GEOATLAS_BACKUP_RETENTION_DAYS=${GEOATLAS_BACKUP_RETENTION_DAYS:-30}
+    volumes:
+      - geoatlas_data:/app/data
+      - geoatlas_backups:/app/backups
+    healthcheck:
+      disable: true
     restart: unless-stopped
 
 volumes:
   geoatlas_data:
+  geoatlas_backups:

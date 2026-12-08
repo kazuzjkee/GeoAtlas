@@ -3,6 +3,7 @@
 from datetime import datetime, timedelta, timezone
 from contextlib import closing
 import os
+import hashlib
 from pathlib import Path
 import sqlite3
 import time
@@ -53,6 +54,49 @@ def test_backup_rejects_bad_source_and_public_destination(tmp_path, monkeypatch)
     monkeypatch.setenv("GEOATLAS_BACKUP_DIR", str(Path(backup_service.__file__).parent / "public" / "backups"))
     with pytest.raises(ValueError):
         backup_service.backup_directory(str(tmp_path / "live.db"))
+
+
+def test_backup_restores_published_map_resources(tmp_path, monkeypatch):
+    source = tmp_path / "geoatlas.db"
+    maps = tmp_path / "user_maps" / ("a" * 32) / "v1"
+    maps.mkdir(parents=True)
+    geometry = maps / "geometry.geojson"
+    geometry.write_text('{"type":"FeatureCollection","features":[]}', encoding="utf-8")
+    digest = hashlib.sha256(geometry.read_bytes()).hexdigest()
+    (maps / "manifest.json").write_text('{"source":"test","license":"test"}', encoding="utf-8")
+    with sqlite3.connect(source) as connection:
+        connection.execute("CREATE TABLE user_map_versions (geometry_path TEXT, sha256 TEXT, status TEXT)")
+        connection.execute("INSERT INTO user_map_versions VALUES (?,?,?)",
+                           (f"{'a' * 32}/v1/geometry.geojson", digest, "published"))
+    monkeypatch.setenv("GEOATLAS_BACKUP_DIR", str(tmp_path / "private"))
+    copy = backup_service.create_backup(str(source))
+    status = backup_service.backup_status(str(source), run_check=True)
+    assert status["verified"] and status["maps_verified"] and status["sha256"]
+    assert backup_service.verify_maps_restore(backup_service._maps_archive(copy),
+        __import__("json").loads(copy.with_suffix(".json").read_text())["maps_files"], copy)
+    backup_service._maps_archive(copy).write_bytes(b"tampered")
+    assert not backup_service.backup_status(str(source))["verified"]
+
+
+def test_admin_can_create_backup_but_student_cannot(tmp_path, monkeypatch, client, anon_client, auth_headers):
+    import db
+    monkeypatch.setattr(db, "DB_FILE", str(tmp_path / "geoatlas.db"))
+    monkeypatch.setenv("GEOATLAS_BACKUP_DIR", str(tmp_path / "private"))
+    db.init_db()
+    assert anon_client.post("/api/admin/backups").status_code == 401
+    response = client.post("/api/admin/backups", headers=auth_headers)
+    assert response.status_code == 200
+    assert response.json()["maps_verified"] is True
+
+
+def test_production_does_not_seed_demonstration_groups(tmp_path, monkeypatch):
+    import db
+    import server
+    monkeypatch.setattr(db, "DB_FILE", str(tmp_path / "geoatlas.db"))
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    db.init_db()
+    assert server.load_groups() == []
+    assert db.load_groups() == []
 
 
 def test_admin_health_reports_verified_copy_without_exposing_to_student(tmp_path, monkeypatch, client, anon_client, auth_headers):

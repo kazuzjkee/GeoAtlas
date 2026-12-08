@@ -208,6 +208,7 @@
         state.map.on('load', async () => {
             state.adapter = ws ? ws.adaptMap(state.map) : null;
             await loadRegion(state.region);
+            window.GeoAtlasTelemetry?.open(`laboratory:${state.region}`);
             if (_savedWs.center && Array.isArray(_savedWs.center) && _savedWs.center.length === 2 && !_urlParams.get('oktmo') && !_urlRegion) {
                 state.map.jumpTo({ center: _savedWs.center, zoom: Number(_savedWs.zoom || 6.7), pitch: state.mode === '3d' ? 45 : 0 });
             }

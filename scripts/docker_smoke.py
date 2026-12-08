@@ -65,6 +65,11 @@ def main(image: str, require_terrain: bool = False, require_sentinel: bool = Fal
         url = "http://127.0.0.1:" + binding.rsplit(":", 1)[1]
         wait_for_health(container, url)
         docker("exec", container, "python", "-c",
+               "import geodata_monitor as g; r=g.build_quality_report(); "
+               "assert r['summary']['failed']==0, [(d['id'],d['errors']) for d in r['datasets'] if d['check_result']=='fail']; "
+               "assert all(d['diagnostic_scope']=='runtime_compiled' for d in r['datasets'] "
+               "if d['id'] in ('rostov_boundaries','rostov_hydrography','krasnodar_boundaries','krasnodar_hydrography'))")
+        docker("exec", container, "python", "-c",
                "from pathlib import Path; assert not list(Path('/app/public/maps').glob('russia*'))")
         for path in ("russia_quiz_map.html", "russia_meta.json", "russia_rivers_395c138127c28cfa.geojson.gz"):
             try:

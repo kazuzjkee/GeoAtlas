@@ -375,6 +375,7 @@
         String(state.pendingSnapshot.year) === String(state.year)) state.values = { ...state.pendingSnapshot.values };
       secondaryOptions(); await secondaryDataset(signal); if (sequence !== state.sequence) return;
       updateDataMeta(); await classify(); await updateOverlays();
+      window.GeoAtlasTelemetry?.open(`studio:${state.region}`);
     } catch (error) { if (error.name !== 'AbortError' && sequence === state.sequence) status(error.message, true); }
   }
   function showSource() { $('st-source').value = state.source; $('st-region').value = state.region; }

@@ -1,4 +1,5 @@
 import copy
+import gzip
 import json
 import urllib.error
 from pathlib import Path
@@ -6,6 +7,27 @@ from pathlib import Path
 import pytest
 
 import geodata_monitor
+
+
+def test_compiled_region_is_checked_when_source_shapefile_is_excluded(tmp_path):
+    maps = tmp_path / "public" / "maps"
+    maps.mkdir(parents=True)
+    (maps / "rostov_meta.json").write_text(json.dumps({
+        "EMBEDDED_DISTRICTS": [{"name": f"Район {index}"} for index in range(55)]
+    }), encoding="utf-8")
+    filenames = [f"rostov_{kind}_abc.geojson" for kind in ("rivers", "water_bodies")]
+    (maps / "rostov_quiz_map.html").write_text("\n".join(filenames), encoding="utf-8")
+    for filename in filenames:
+        with gzip.open(maps / (filename + ".gz"), "wt", encoding="utf-8") as stream:
+            json.dump({"type": "FeatureCollection", "features": [{"type": "Feature", "geometry": None, "properties": {}}]}, stream)
+    boundaries = next(e for e in geodata_monitor.DATA_REGISTRY if e["id"] == "rostov_boundaries")
+    hydro = next(e for e in geodata_monitor.DATA_REGISTRY if e["id"] == "rostov_hydrography")
+    assert geodata_monitor.evaluate_dataset(boundaries, base_dir=tmp_path)["check_result"] == "pass"
+    assert geodata_monitor.evaluate_dataset(hydro, base_dir=tmp_path)["check_result"] == "pass"
+    (maps / (filenames[0] + ".gz")).unlink()
+    assert geodata_monitor.evaluate_dataset(hydro, base_dir=tmp_path)["check_result"] == "fail"
+    russia = next(e for e in geodata_monitor.DATA_REGISTRY if e["id"] == "russia_unified_boundaries")
+    assert geodata_monitor.evaluate_dataset(russia, base_dir=tmp_path)["check_result"] == "not_applicable"
 
 
 def test_real_registry_passes_offline():

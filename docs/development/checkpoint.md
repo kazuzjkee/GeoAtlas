@@ -1,5 +1,13 @@
 # GeoAtlas Session Checkpoint
 
+## GeoAtlas 3.1.6 — 08.12.2026
+
+- Админ-панель, телеметрия карт, runtime-диагностика геоданных, резервирование SQLite и импортированных карт, Map Manager и журнал событий исправлены. Версия обновлена до 3.1.6. Подробности — в `docs/release/geoatlas-3.1.6.md`.
+- Python 3.11.18: полный pytest **264 passed, 119 skipped, 2 warnings**; opt-in Playwright **3 passed**; `node --check` 12 JS, изолированный `import server`, геоданные **8 pass, 1 warn, 0 fail**, Docker Compose, локальный build и расширенный smoke — успешно.
+- Далее: staged diff и секреты, commit `fix: stabilize admin dashboard telemetry geodata diagnostics and backups`, push `origin/main`, затем `scripts/watch_ci.ps1` и проверка GHCR. Production не обновлять; `.vscode/` не коммитить.
+
+## Архивный checkpoint 3.1.5
+
 - **Текущая задача:** GeoAtlas 3.1.5 — Final UX, Education & Accessibility Release завершён; production не развёртывался.
 - **Выполненные пункты:**
   - Завершён релиз `3.1.5`: Education UX (`/education`, `/atlases`, `/account/privacy`), Accessibility WCAG 2.2 AA (`public/a11y.js`, `public/map-workspace.js`, `public/nav.js`, `docs/development/accessibility-report.md`) и Final Visual Polish (`public/design-system.css`, HTML/CSS/JS модулей, очистка ресурсов на `pagehide`, исправления гонок поиска/рендера и `.ga-ws-search-input`).

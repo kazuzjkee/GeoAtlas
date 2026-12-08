@@ -290,6 +290,8 @@ def render_index_page(request: Optional[Request] = None, increment_visits: bool 
 RATE_LIMIT_WINDOW = 60
 RATE_LIMIT_MAX = 3
 _rate_limit_store = collections.defaultdict(lambda: collections.deque(maxlen=RATE_LIMIT_MAX))
+_telemetry_limit_store = collections.defaultdict(lambda: collections.deque(maxlen=60))
+_telemetry_limit_lock = threading.Lock()
 _basic_failures = collections.defaultdict(collections.deque)
 _basic_failure_lock = threading.Lock()
 
@@ -300,6 +302,16 @@ def check_rate_limit(key: str) -> bool:
         return False
     dq.append(now)
     return True
+
+
+def check_telemetry_rate_limit(key: str) -> bool:
+    now = time.time()
+    with _telemetry_limit_lock:
+        timestamps = _telemetry_limit_store[key]
+        if len(timestamps) == 60 and now - timestamps[0] < 60:
+            return False
+        timestamps.append(now)
+        return True
 
 def _hash_pw(pw: str) -> str:
     return hashlib.sha256(pw.encode("utf-8")).hexdigest()
@@ -741,7 +753,7 @@ def save_result_to_file(result_data: Dict[str, Any]) -> Dict[str, Any]:
 
 def load_groups() -> List[Dict[str, Any]]:
     groups = db.load_groups()
-    if not groups:
+    if not groups and os.environ.get("ENVIRONMENT", "development").strip().lower() != "production":
         for g in DEFAULT_GROUPS:
             db.save_group(g)
         groups = db.load_groups()
@@ -2657,12 +2669,13 @@ _ALLOWED_TELEMETRY_TYPES = {
 @app.post("/api/telemetry/event")
 def post_telemetry_event(req: TelemetryEventRequest, request: Request) -> Dict[str, str]:
     client_ip = request.client.host if request.client else "unknown"
-    if not check_rate_limit(f"telemetry:{client_ip}"):
+    user = get_optional_current_user(request)
+    rate_key = f"user:{user['id']}" if user and user.get("id") else f"ip:{client_ip}"
+    if not check_telemetry_rate_limit(rate_key):
         return {"status": "rate_limited"}
     et = (req.event_type or "").strip()
     if et not in _ALLOWED_TELEMETRY_TYPES:
         raise HTTPException(status_code=400, detail="Недопустимый тип события телеметрии")
-    user = get_optional_current_user(request)
     actor_hash = ""
     if user and user.get("id"):
         import legal_store
@@ -2822,7 +2835,7 @@ def get_admin_system_health(
     geo_info = _collect_geodata_health_summary()
 
     backup = backup_service.backup_status(db.DB_FILE, run_check=run_quick_check)
-    backups_configured = False  # A scheduler is managed outside this application.
+    backups_configured = os.environ.get("GEOATLAS_BACKUP_SCHEDULE", "").strip().lower() == "daily"
 
     api_reqs = _http_metrics["api_requests"]
     avg_latency = round(_http_metrics["api_latency_sum_ms"] / api_reqs, 2) if api_reqs > 0 else 0.0
@@ -2849,7 +2862,7 @@ def get_admin_system_health(
     return {
         "checked_at_msk": checked_at_msk,
         "app_status": "ok" if db_ok else "degraded",
-        "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "3.1.5",
+        "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "3.1.6",
         "git_commit": git_commit if git_commit and git_commit != "unknown" else None,
         "image_build_date": os.environ.get("GEOATLAS_BUILD_DATE") or None,
         "app_started_at_msk": datetime.fromtimestamp(started_at, msk).strftime("%Y-%m-%d %H:%M:%S"),
@@ -2880,6 +2893,9 @@ def get_admin_system_health(
         "last_restore_verified_at": backup["restore_at"],
         "backup_files": [b["name"] for b in backup["items"]],
         "backup_items": backup["items"],
+        "backup_sha256": backup.get("sha256"),
+        "backup_maps_archive": backup.get("maps_archive"),
+        "backup_maps_verified": backup.get("maps_verified", False),
         "backup_status": "verified_copy" if backup["verified"] else ("found_unverified" if backup["count"] else "not_found"),
         "backup_note": (
             f"Проверена локальная копия ({backup['latest_at']}); расписание на хосте не подтверждено."
@@ -2898,6 +2914,24 @@ def get_admin_system_health(
         "errors_24h": error_summary,
         "route_perf": route_perf,
     }
+
+
+@app.post("/api/admin/backups")
+def create_admin_backup(teacher: Dict[str, Any] = Depends(check_strict_admin)) -> Dict[str, Any]:
+    """Create a verified bundle; never restore over the live database."""
+    try:
+        days = int(os.environ.get("GEOATLAS_BACKUP_RETENTION_DAYS", "30"))
+        result = backup_service.create_backup(db.DB_FILE, retention_days=days)
+        status = backup_service.backup_status(db.DB_FILE, run_check=True)
+        if not status["verified"]:
+            raise RuntimeError("Backup verification failed")
+    except (OSError, ValueError, RuntimeError) as exc:
+        logger.exception("Administrative backup failed")
+        raise HTTPException(status_code=500, detail="Не удалось создать проверенную резервную копию") from exc
+    db.record_audit_event("backup_created", actor_role="admin", summary="Проверенная резервная копия создана")
+    return {"status": "ok", "name": result.name, "created_at": status["latest_at"],
+            "sha256": status["sha256"], "maps_archive": status["maps_archive"],
+            "maps_verified": status["maps_verified"]}
 
 
 @app.get("/api/admin/overview")
@@ -2952,7 +2986,7 @@ def get_admin_overview(
         "system": {
             "checked_at_msk": health["checked_at_msk"],
             "app_status": health["app_status"],
-            "app_version": health.get("app_version", "3.1.5"),
+            "app_version": health.get("app_version", "3.1.6"),
             "sqlite_ok": health["sqlite_ok"],
             "geodata_available": health["geodata_available"],
             "worldcover_mbtiles_ok": health["geodata"]["worldcover_mbtiles_ok"],
@@ -2981,6 +3015,7 @@ def get_admin_audit_log(
     category: str = "all",
     status: str = "all",
     search_id: str = "",
+    page: int = 0,
     teacher: Dict[str, Any] = Depends(check_strict_admin),
 ) -> Dict[str, Any]:
     return db.get_audit_log(
@@ -2990,6 +3025,7 @@ def get_admin_audit_log(
         category=category,
         status=status,
         search_id=search_id,
+        page=page,
     )
 
 

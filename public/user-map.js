@@ -20,6 +20,7 @@
     attribution: 'Tiles &copy; Esri', maxZoom: 19
   });
   L.control.layers({ 'OpenStreetMap': osm, 'CARTO Voyager': carto, 'Esri World Street Map': esri }, null, { position: 'topright' }).addTo(map);
+  map.on('baselayerchange', event => window.GeoAtlasTelemetry?.toggle(`user_map:${slug}:${event.name}`));
   L.control.scale({ position: 'bottomright' }).addTo(map);
   map.setView([47, 40], 6);
 
@@ -177,5 +178,6 @@
     applyPolygonStyles();
     $('um-practicum').hidden = !meta.capabilities.practicum;
     status(`Загружено объектов: ${order.length}.`);
+    window.GeoAtlasTelemetry?.open(`user_map:${slug}`);
   }).catch(error => { status(`Не удалось открыть карту: ${error.message}`); });
 })();

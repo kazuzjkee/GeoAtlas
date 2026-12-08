@@ -2778,6 +2778,7 @@ def get_audit_log(
     category: Optional[str] = None,
     status: Optional[str] = None,
     search_id: Optional[str] = None,
+    page: int = 0,
 ) -> Dict[str, Any]:
     """Returns recent non-PII audit events filtered by event_type, category, status, id, and period."""
     from datetime import datetime, timedelta
@@ -2812,13 +2813,16 @@ def get_audit_log(
 
     where_sql = ("WHERE " + " AND ".join(clauses)) if clauses else ""
     safe_limit = max(1, min(int(limit or 100), 300))
-    fetch_limit = safe_limit if not (category and category != "all") and not (status and status != "all") else min(500, safe_limit * 3)
+    safe_page = max(0, min(int(page), 10))
+    # Category/status are derived from sanitized metadata, so scan a bounded
+    # window before slicing the matching rows into pages.
+    fetch_limit = min(3000, (safe_page + 1) * safe_limit * 3 + 1)
 
     with _lock:
         conn = _conn()
         try:
             rows = conn.execute(
-                f"SELECT id, event_type, actor_role, summary, meta_json, created_at FROM audit_events {where_sql} ORDER BY created_at DESC LIMIT ?",
+                f"SELECT id, event_type, actor_role, summary, meta_json, created_at FROM audit_events {where_sql} ORDER BY created_at DESC, id DESC LIMIT ?",
                 (*params, fetch_limit),
             ).fetchall()
         finally:
@@ -2851,9 +2855,11 @@ def get_audit_log(
             "meta": meta_obj,
             "created_at_msk": dt_msk,
         })
-        if len(events) >= safe_limit:
+        if len(events) >= (safe_page + 1) * safe_limit + 1:
             break
-    return {"timezone": "Europe/Moscow", "events": events}
+    offset = safe_page * safe_limit
+    return {"timezone": "Europe/Moscow", "events": events[offset:offset + safe_limit],
+            "page": safe_page, "has_more": len(events) > offset + safe_limit}
 
 
 def record_app_error_event(

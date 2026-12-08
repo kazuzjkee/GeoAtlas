@@ -12,7 +12,36 @@ function mmResetState() {
     mmNote('');
 }
 function mmStep(step) {
-    document.querySelectorAll('.mm-steps li').forEach((item, index) => item.classList.toggle('active', index === step - 1));
+    document.querySelectorAll('.mm-steps li').forEach((item, index) => {
+        item.classList.toggle('active', index === step - 1);
+        item.classList.toggle('completed', index < step - 1);
+        item.classList.toggle('pending', index > step - 1);
+        if (index === step - 1) item.setAttribute('aria-current', 'step');
+        else item.removeAttribute('aria-current');
+    });
+}
+function mmUpload(form) {
+    const progress = mm('mm-upload-progress');
+    progress.hidden = false;
+    progress.removeAttribute('value');
+    return new Promise((resolve, reject) => {
+        const request = new XMLHttpRequest();
+        request.open('POST', '/api/upload-map');
+        request.withCredentials = true;
+        request.upload.onprogress = event => {
+            if (!event.lengthComputable) return;
+            progress.value = Math.round(event.loaded / event.total * 100);
+            mmNote(`Загрузка: ${progress.value}%`);
+        };
+        request.onerror = () => reject(new Error('Сеть недоступна'));
+        request.onload = () => {
+            let result = {};
+            try { result = JSON.parse(request.responseText); } catch (_) {}
+            if (request.status < 200 || request.status >= 300) reject(new Error(result.detail || `HTTP ${request.status}`));
+            else resolve(result);
+        };
+        request.send(form);
+    }).finally(() => { progress.hidden = true; });
 }
 async function mmRequest(url, options = {}) {
     const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store', ...options });
@@ -44,7 +73,7 @@ async function handleMapUploadSubmit(event) {
     mm('btn-upload-map').disabled = true;
     mmStep(1); mmNote('Загрузка и проверка структуры файла…');
     try {
-        mmDraft = await mmRequest('/api/upload-map', {method: 'POST', body: form});
+        mmDraft = await mmUpload(form);
         mm('mm-wizard').hidden = false;
         mm('mm-step-title').textContent = '2. Структура данных';
         mm('mm-structure').textContent = `${mmDraft.object_count} полигонов · CRS: ${mmDraft.crs || 'неизвестна, укажите вручную'} · поля: ${mmDraft.fields.join(', ')}`;
@@ -224,6 +253,7 @@ async function mmSaveMetadata(){
     } catch (error) { mm('mm-meta-message').textContent = error.message; }
 }
 document.addEventListener('DOMContentLoaded',()=>{
+    mmStep(1);
     mm('mm-configure')?.addEventListener('click',mmConfigure);
     mm('mm-verify')?.addEventListener('click',mmVerify);
     mm('mm-publish')?.addEventListener('click',mmPublish);

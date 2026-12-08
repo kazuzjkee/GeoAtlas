@@ -807,6 +807,7 @@
         const cached = state.cache.get(rk);
         if (cached) {
             state.bundle = cached;
+            window.GeoAtlasTelemetry?.open(`maps3d:${rk}`);
             populateIndicatorSelect();
             const hadPending = !!state.pendingOktmo;
             applySelection();
@@ -831,6 +832,7 @@
             }
             state.cache.set(rk, data);
             state.bundle = data;
+            window.GeoAtlasTelemetry?.open(`maps3d:${rk}`);
             populateIndicatorSelect();
             const hadPending = !!state.pendingOktmo;
             applySelection();
