@@ -529,65 +529,279 @@
 
     <!-- ВКЛАДКА 4: УПРАВЛЕНИЕ КАРТАМИ -->
     <div class="admin-tab-pane" id="tab-maps" style="display: none;">
-        <section class="section-card" id="map-upload-section">
-            <div class="section-header"><div class="section-title"><span>🗺️</span> <span>Менеджер карт</span></div></div>
-            <p>Импорт создаёт закрытый черновик. Опубликованные карты хранятся в постоянном каталоге и доступны в каталоге регионов.</p>
-            <ol class="mm-steps" aria-label="Этапы импорта"><li>Загрузка</li><li>Структура</li><li>Атрибуты</li><li>Предпросмотр</li><li>Публикация</li></ol>
-            <form id="map-upload-form" onsubmit="handleMapUploadSubmit(event)">
-                <label class="form-label" for="upload-region-name">Название карты</label>
-                <input class="form-input" id="upload-region-name" required maxlength="160" placeholder="Название региона">
-                <div class="map-dropzone" id="map-dropzone">
-                    <div id="dropzone-title">Выберите ZIP Shapefile или GeoJSON</div>
-                    <div id="dropzone-subtitle">До 50 МБ, один полигональный слой</div>
-                    <div id="dropzone-file-display" hidden></div>
-                    <input type="file" id="map-file-input" accept=".zip,.geojson,application/geo+json" onchange="handleMapFileSelected(this.files)">
+        <section class="section-card mm-shell" id="map-upload-section">
+            <div class="section-header">
+                <div class="section-title">
+                    <span>🗺️</span>
+                    <div>
+                        <div class="mm-head-title">Импорт географических данных</div>
+                        <div class="mm-head-sub">Пошаговое добавление полигональных регионов (Shapefile ZIP или GeoJSON) в постоянный каталог GeoAtlas</div>
+                    </div>
                 </div>
-                <div class="upload-action-buttons"><button type="button" class="btn btn-secondary btn-sm" onclick="resetMapUploadForm()">Сброс</button>
-                    <button type="submit" class="btn btn-primary" id="btn-upload-map" disabled>Загрузить черновик</button></div>
-                <progress id="mm-upload-progress" max="100" value="0" hidden aria-label="Загрузка карты"></progress>
-            </form>
-            <p id="mm-message" role="status" aria-live="polite"></p>
-            <div id="mm-wizard" hidden>
-                <h3 id="mm-step-title">Проверка структуры</h3>
-                <p id="mm-structure"></p>
-                <div class="mm-fields">
-                    <label>Название объекта <select id="mm-name-field" class="form-input"></select></label>
-                    <label>Идентификатор объекта <select id="mm-id-field" class="form-input"></select></label>
-                    <label>Система координат <input id="mm-crs" class="form-input" placeholder="EPSG:4326"></label>
-                    <label>Описание <textarea id="mm-description" class="form-input" maxlength="1000"></textarea></label>
-                    <label>Источник данных <input id="mm-source" class="form-input" required maxlength="500"></label>
-                    <label>Лицензия / условия использования <input id="mm-license" class="form-input" required maxlength="300"></label>
-                    <label>Дата данных <input id="mm-source-date" class="form-input" placeholder="ГГГГ-ММ-ДД"></label>
+                <span class="mm-pill mm-pill-info">Постоянный Map Manager · 5 шагов</span>
+            </div>
+
+            <div class="mm-card-body">
+                <ol class="mm-steps" aria-label="Этапы импорта карты">
+                    <li data-step="1"><span class="mm-step-num" aria-hidden="true">1</span><span class="mm-step-label">Загрузка</span></li>
+                    <li data-step="2"><span class="mm-step-num" aria-hidden="true">2</span><span class="mm-step-label">Структура</span></li>
+                    <li data-step="3"><span class="mm-step-num" aria-hidden="true">3</span><span class="mm-step-label">Атрибуты</span></li>
+                    <li data-step="4"><span class="mm-step-num" aria-hidden="true">4</span><span class="mm-step-label">Предпросмотр</span></li>
+                    <li data-step="5"><span class="mm-step-num" aria-hidden="true">5</span><span class="mm-step-label">Публикация</span></li>
+                </ol>
+
+                <div class="mm-upload-layout">
+                    <!-- Левая колонка: форма загрузки и drag-and-drop -->
+                    <form id="map-upload-form" class="mm-upload-form-col" onsubmit="handleMapUploadSubmit(event)">
+                        <div class="mm-field-block">
+                            <label class="form-label" for="upload-region-name">Название региона или учебной карты</label>
+                            <input class="form-input" id="upload-region-name" required maxlength="160" placeholder="Например: Учебный округ Юга или Республика Адыгея">
+                            <div class="mm-field-hint">Название отобразится в каталоге карт и может быть уточнено перед публикацией.</div>
+                        </div>
+
+                        <div class="mm-dropzone" id="map-dropzone" role="region" aria-label="Область выбора или перетаскивания файла карты">
+                            <input type="file" id="map-file-input" class="mm-sr-file-input" accept=".zip,.geojson,application/geo+json" aria-label="Выберите файл карты в формате ZIP или GeoJSON" onchange="handleMapFileSelected(this.files)">
+                            <div class="mm-dropzone-empty" id="mm-dropzone-empty">
+                                <div class="mm-drop-icon" aria-hidden="true">
+                                    <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                                        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+                                        <polyline points="17 8 12 3 7 8"/>
+                                        <line x1="12" y1="3" x2="12" y2="15"/>
+                                    </svg>
+                                </div>
+                                <div id="dropzone-title" class="mm-drop-title">Перетащите ZIP (Shapefile) или GeoJSON сюда</div>
+                                <div id="dropzone-subtitle" class="mm-drop-subtitle">Один полигональный слой · архив до 50 МБ · от 1 до 5 000 объектов</div>
+                                <div class="mm-drop-actions">
+                                    <button type="button" class="btn btn-secondary btn-sm" id="mm-choose-file">📂 Выбрать файл</button>
+                                </div>
+                            </div>
+                            <div id="dropzone-file-display" class="mm-selected-card" hidden></div>
+                        </div>
+
+                        <div id="mm-progress-box" class="mm-progress-box" hidden>
+                            <div class="mm-progress-head">
+                                <span id="mm-progress-label">Загрузка и проверка структуры файла…</span>
+                                <span id="mm-progress-percent">0%</span>
+                            </div>
+                            <progress id="mm-upload-progress" max="100" value="0" hidden aria-label="Загрузка и обработка карты"></progress>
+                        </div>
+
+                        <div id="mm-message" class="mm-alert" role="status" aria-live="polite" hidden></div>
+
+                        <div class="mm-action-bar">
+                            <button type="button" class="btn btn-secondary btn-sm" id="mm-reset-btn" onclick="resetMapUploadForm()">Сбросить</button>
+                            <button type="submit" class="btn btn-primary" id="btn-upload-map" disabled>⬆️ Загрузить черновик</button>
+                        </div>
+                    </form>
+
+                    <!-- Правая колонка: руководства и синтетические примеры -->
+                    <aside class="mm-guides-col" aria-label="Справка по подготовке геоданных">
+                        <div class="mm-guide-card">
+                            <div class="mm-guide-head">
+                                <span class="mm-guide-badge">SHP → ZIP</span>
+                                <h3>Подготовка Shapefile в ZIP-архиве</h3>
+                            </div>
+                            <div class="mm-tree-grid">
+                                <pre class="mm-tree-code" aria-label="Пример структуры архива">stavropol.zip
+  districts.shp
+  districts.shx
+  districts.dbf
+  districts.prj
+  districts.cpg</pre>
+                                <ul class="mm-ext-list">
+                                    <li><code>.shp</code> <span class="mm-tag mm-tag-req">обязателен</span> — геометрия объектов.</li>
+                                    <li><code>.shx</code> <span class="mm-tag mm-tag-req">обязателен</span> — индекс записей геометрии (таблица смещений <code>.shp</code>, не полноценный поисковый пространственный индекс).</li>
+                                    <li><code>.dbf</code> <span class="mm-tag mm-tag-req">обязателен</span> — таблица атрибутов.</li>
+                                    <li><code>.prj</code> <span class="mm-tag mm-tag-opt">опционально</span> — описание системы координат (без него укажете CRS на шаге 3).</li>
+                                    <li><code>.cpg</code> <span class="mm-tag mm-tag-opt">опционально</span> — информация о кодировке (<code>UTF-8</code> для кириллицы).</li>
+                                </ul>
+                            </div>
+
+                            <div class="mm-naming-box">
+                                <div class="mm-naming-note">Все связанные файлы должны иметь <strong>одинаковое базовое имя</strong>. Само имя может быть любым (не обязательно <code>districts</code>, <code>raion</code> или <code>boundary</code>).</div>
+                                <div class="mm-naming-compare">
+                                    <div class="mm-naming-ok"><strong>✓ Корректно</strong><div class="mm-naming-chips"><code>districts.shp</code><code>districts.shx</code><code>districts.dbf</code></div></div>
+                                    <div class="mm-naming-bad"><strong>✕ Некорректно</strong><div class="mm-naming-chips"><code>districts.shp</code><code>regions.shx</code><code>data.dbf</code></div></div>
+                                </div>
+                            </div>
+
+                            <ul class="mm-limits-list">
+                                <li><strong>Один полигональный слой:</strong> только <code>Polygon</code> и <code>MultiPolygon</code> (до 5 000 объектов, до 500 000 вершин).</li>
+                                <li><strong>Размещение в ZIP:</strong> файлы помещаются напрямую в <strong>корень архива</strong> (вложенные папки, скрытые файлы и симлинки не поддерживаются).</li>
+                                <li><strong>Ограничения:</strong> размер ZIP до 50 МБ, распакованный набор до 200 МБ, до 200 файлов в архиве; непустые названия и уникальные идентификаторы (до 120 символов).</li>
+                            </ul>
+                        </div>
+
+                        <div class="mm-guide-card">
+                            <div class="mm-guide-head">
+                                <span class="mm-guide-badge">GeoJSON</span>
+                                <h3>Подготовка GeoJSON (<code>.geojson</code>)</h3>
+                            </div>
+                            <ul class="mm-limits-list">
+                                <li>Расширение <code>.geojson</code>, корневой объект <code>FeatureCollection</code> с геометриями <code>Polygon</code> / <code>MultiPolygon</code>.</li>
+                                <li>Система координат <strong>WGS 84 (EPSG:4326)</strong> и порядок координат <code>[долгота, широта]</code>.</li>
+                                <li>У каждого объекта в <code>properties</code> должны быть название и уникальный идентификатор. Поля <code>name</code> и <code>id</code> — лишь рекомендуемые примеры: нужные поля можно выбрать на шаге «Атрибуты».</li>
+                            </ul>
+                            <pre class="mm-json-sample">{
+  "type": "FeatureCollection",
+  "features": [{
+    "type": "Feature",
+    "properties": { "name": "Северный округ", "id": "EDU-01" },
+    "geometry": { "type": "Polygon", "coordinates": [[[40.0, 46.2], [40.2, 46.2], [40.2, 46.4], [40.0, 46.4], [40.0, 46.2]]] }
+  }]
+}</pre>
+                        </div>
+
+                        <details class="mm-qgis-details" id="mm-qgis-guide">
+                            <summary>🧭 Как подготовить данные в QGIS (пошаговая инструкция)</summary>
+                            <ol class="mm-qgis-steps">
+                                <li>Откройте исходный векторный слой региона в QGIS.</li>
+                                <li>Проверьте тип геометрии: допустимы только <code>Polygon</code> или <code>MultiPolygon</code>.</li>
+                                <li>Откройте таблицу атрибутов и убедитесь, что в слое есть столбец с названиями и столбец с уникальными идентификаторами без пропусков и дублей.</li>
+                                <li>Выполните проверку и исправление геометрий (<em>Вектор → Обработка геометрии → Проверить геометрию</em> / <em>Исправить геометрии</em>).</li>
+                                <li>Экспортируйте слой (<em>Экспорт → Сохранить объекты как…</em>) в <strong>GeoJSON</strong> или <strong>ESRI Shapefile</strong>.</li>
+                                <li>Для <strong>GeoJSON</strong> обязательно выберите систему координат <strong>EPSG:4326 (WGS 84)</strong>; для кириллицы используйте кодировку <strong>UTF-8</strong> (при сохранении Shapefile создастся файл <code>.cpg</code>).</li>
+                                <li>Если экспортировали <strong>Shapefile</strong>, выделите файлы слоя (<code>.shp</code>, <code>.shx</code>, <code>.dbf</code>, <code>.prj</code>, <code>.cpg</code>) и упакуйте их напрямую в корень <code>.zip</code>-архива (не в папку).</li>
+                                <li>Загрузите полученный <code>.zip</code> или <code>.geojson</code> в область загрузки слева.</li>
+                                <li>На шаге «Атрибуты» выберите соответствующие поля названия и идентификатора из вашего набора.</li>
+                            </ol>
+                        </details>
+
+                        <div class="mm-samples-box">
+                            <div>
+                                <strong>Готовые учебные примеры</strong>
+                                <div class="mm-field-hint">Синтетические округа без реальных границ и персональных данных — можно скачать и сразу проверить импорт.</div>
+                            </div>
+                            <div class="mm-samples-actions">
+                                <a href="/public/samples/example_region.zip" download="example_region.zip" class="btn btn-secondary btn-sm" id="mm-sample-zip">📦 example_region.zip</a>
+                                <a href="/public/samples/example_region.geojson" download="example_region.geojson" class="btn btn-secondary btn-sm" id="mm-sample-geojson">🧭 example_region.geojson</a>
+                            </div>
+                        </div>
+                    </aside>
                 </div>
-                <button type="button" class="btn btn-primary" id="mm-configure">Сохранить и показать карту</button>
-                <div id="mm-preview-panel" hidden><h3>Предпросмотр</h3><div id="mm-preview-map" aria-label="Предпросмотр карты"></div>
-                    <p id="mm-preview-summary"></p><button type="button" class="btn btn-primary" id="mm-verify">Проверить карту</button></div>
-                <div id="mm-publish-panel" hidden><h3>Подтверждение публикации</h3>
-                    <label><input type="checkbox" id="mm-rights"> Права на публикацию и указанные условия использования подтверждены</label><br>
-                    <label><input type="checkbox" id="mm-legal"> Материал проверен на соответствие применимым требованиям законодательства РФ</label><br>
-                    <button type="button" class="btn btn-primary" id="mm-publish">Опубликовать</button></div>
+
+                <!-- ШАГИ 2–5 МАСТЕРА -->
+                <div id="mm-wizard" hidden>
+                    <!-- Шаг 2: Структура -->
+                    <section class="mm-step-card" id="mm-step-2-card" aria-labelledby="mm-step-title">
+                        <div class="mm-step-card-head">
+                            <h3 id="mm-step-title">2. Структура данных</h3>
+                            <span class="mm-pill mm-pill-info" id="mm-draft-badge">Черновик v1</span>
+                        </div>
+                        <p id="mm-structure" class="mm-structure-lead"></p>
+                        <div id="mm-structure-cards" class="mm-kpi-grid"></div>
+                        <div id="mm-structure-files" class="mm-file-chips"></div>
+                        <div id="mm-structure-warnings" class="mm-alert mm-alert-warn" hidden></div>
+                    </section>
+
+                    <!-- Шаг 3: Атрибуты и метаданные -->
+                    <section class="mm-step-card" id="mm-step-3-card" aria-labelledby="mm-attr-heading">
+                        <div class="mm-step-card-head">
+                            <h3 id="mm-attr-heading">3. Выбор атрибутов и метаданных</h3>
+                            <span class="mm-field-hint">Обязательно укажите разные поля названия и идентификатора, источник и лицензию.</span>
+                        </div>
+                        <div class="mm-fields">
+                            <label>Поле названия объекта * <select id="mm-name-field" class="form-input"></select></label>
+                            <label>Поле уникального идентификатора * <select id="mm-id-field" class="form-input"></select></label>
+                            <label>Система координат (CRS) <input id="mm-crs" class="form-input" list="mm-crs-presets" placeholder="EPSG:4326">
+                                <datalist id="mm-crs-presets">
+                                    <option value="EPSG:4326">WGS 84 (широта/долгота)</option>
+                                    <option value="EPSG:3857">WGS 84 / Pseudo-Mercator</option>
+                                    <option value="EPSG:32637">WGS 84 / UTM zone 37N</option>
+                                </datalist>
+                            </label>
+                            <label>Дата актуальности данных <input id="mm-source-date" class="form-input" placeholder="ГГГГ-ММ-ДД"></label>
+                            <label>Источник данных * <input id="mm-source" class="form-input" required maxlength="500" placeholder="Например: Открытые учебные материалы / OpenStreetMap"></label>
+                            <label>Лицензия / условия использования * <input id="mm-license" class="form-input" required maxlength="300" placeholder="Например: CC BY 4.0 / ODbL 1.0 / Учебная фикстура"></label>
+                            <label class="mm-field-span">Описание карты <textarea id="mm-description" class="form-input" maxlength="1000" placeholder="Краткое описание территории, масштаба и учебного назначения"></textarea></label>
+                        </div>
+
+                        <div id="mm-attr-preview-wrap" class="mm-attr-preview-wrap" hidden>
+                            <div class="mm-attr-preview-head">Предпросмотр первых значений таблицы атрибутов</div>
+                            <div class="table-responsive">
+                                <table class="journal-table mm-preview-table">
+                                    <thead><tr><th>#</th><th id="mm-attr-th-name">Название</th><th id="mm-attr-th-id">Идентификатор</th></tr></thead>
+                                    <tbody id="mm-attr-preview-body"></tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        <div class="mm-action-bar">
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="resetMapUploadForm()">Отмена / новый файл</button>
+                            <button type="button" class="btn btn-primary" id="mm-configure">🗺️ Сохранить и показать предпросмотр</button>
+                        </div>
+                    </section>
+
+                    <!-- Шаг 4: Предпросмотр -->
+                    <section class="mm-step-card" id="mm-preview-panel" hidden aria-labelledby="mm-preview-heading">
+                        <div class="mm-step-card-head">
+                            <h3 id="mm-preview-heading">4. Интерактивный предпросмотр карты</h3>
+                            <span id="mm-preview-selected" class="mm-pill mm-pill-info">Нажмите на объект на карте</span>
+                        </div>
+                        <div id="mm-preview-metrics" class="mm-kpi-grid"></div>
+                        <div id="mm-preview-map" aria-label="Предпросмотр карты"></div>
+                        <p id="mm-preview-summary" class="mm-structure-lead"></p>
+                        <div class="mm-action-bar">
+                            <button type="button" class="btn btn-primary" id="mm-verify">✅ Проверить геометрию и атрибуты</button>
+                        </div>
+                    </section>
+
+                    <!-- Шаг 5: Публикация -->
+                    <section class="mm-step-card" id="mm-publish-panel" hidden aria-labelledby="mm-publish-heading">
+                        <div class="mm-step-card-head">
+                            <h3 id="mm-publish-heading">5. Проверка перед публикацией</h3>
+                            <span class="mm-pill mm-pill-success">Готово к публикации</span>
+                        </div>
+                        <div id="mm-publish-summary" class="mm-kpi-grid"></div>
+                        <div id="mm-publish-capabilities" class="mm-caps-row"></div>
+                        <div class="mm-checks-box">
+                            <label class="mm-check-item"><input type="checkbox" id="mm-rights"> <span>Права на публикацию и указанные условия использования (источник и лицензия) подтверждены</span></label>
+                            <label class="mm-check-item"><input type="checkbox" id="mm-legal"> <span>Материал проверен на соответствие применимым требованиям законодательства РФ и картографическим ограничениям</span></label>
+                        </div>
+                        <div class="mm-action-bar">
+                            <button type="button" class="btn btn-success" id="mm-publish">🚀 Опубликовать в каталог</button>
+                        </div>
+                    </section>
+                </div>
             </div>
         </section>
-        <section class="section-card" id="maps-management-section">
-            <div class="section-header"><div class="section-title"><span>🗂️</span> <span>Реестр регионов</span></div>
-                <button type="button" class="btn btn-secondary btn-sm" onclick="loadMapsList()">Обновить</button></div>
-            <div id="mm-meta-panel" hidden style="padding:14px;border-bottom:1px solid var(--border);background:var(--bg-sunken);">
-                <h3 style="margin:0 0 8px;font-size:14px;">Редактирование метаданных региона</h3>
+
+        <section class="section-card mm-shell" id="maps-management-section">
+            <div class="section-header">
+                <div class="section-title">
+                    <span>🗂️</span>
+                    <div>
+                        <div class="mm-head-title">Реестр регионов</div>
+                        <div class="mm-head-sub" id="mm-registry-counts">Встроенные и импортированные карты платформы</div>
+                    </div>
+                </div>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="loadMapsList()">🔄 Обновить</button>
+            </div>
+            <div class="mm-builtin-notice">
+                <span>🔒</span>
+                <span>Встроенные регионы (Ростовская область и Краснодарский край) собираются генератором <code>main.py</code> из проверенных наборов данных и защищены от случайного удаления или перезаписи. Импортированные карты хранятся версионно в <code>GEOATLAS_DATA_DIR/user_maps</code>.</span>
+            </div>
+            <div id="mm-meta-panel" class="mm-meta-panel" hidden>
+                <h3 class="mm-meta-title">Редактирование метаданных региона</h3>
                 <div class="mm-fields">
                     <label>Название <input id="mm-edit-title" class="form-input" maxlength="160"></label>
                     <label>Источник данных <input id="mm-edit-source" class="form-input" maxlength="500"></label>
                     <label>Лицензия <input id="mm-edit-license" class="form-input" maxlength="300"></label>
                     <label>Дата данных <input id="mm-edit-source-date" class="form-input" maxlength="40"></label>
-                    <label>Описание <textarea id="mm-edit-description" class="form-input" maxlength="1000"></textarea></label>
+                    <label class="mm-field-span">Описание <textarea id="mm-edit-description" class="form-input" maxlength="1000"></textarea></label>
                 </div>
-                <div style="display:flex;gap:8px;align-items:center;margin-top:8px;flex-wrap:wrap;">
+                <div class="mm-action-bar mm-action-bar-left">
                     <button type="button" class="btn btn-primary btn-sm" id="mm-meta-save">Сохранить метаданные</button>
                     <button type="button" class="btn btn-secondary btn-sm" id="mm-meta-cancel">Отмена</button>
-                    <span id="mm-meta-message" style="font-size:12.5px;color:var(--text-muted);" role="status"></span>
+                    <span id="mm-meta-message" class="mm-field-hint" role="status"></span>
                 </div>
             </div>
-            <div class="table-responsive"><table class="journal-table"><thead><tr><th>Регион / сведения</th><th>Состояние</th><th>Ресурсы</th><th>Действия</th></tr></thead>
-                <tbody id="maps-table-body"></tbody></table></div>
+            <div class="table-responsive">
+                <table class="journal-table mm-registry-table">
+                    <thead><tr><th>Регион и сведения</th><th>Состояние</th><th>Ресурсы и возможности</th><th>Действия</th></tr></thead>
+                    <tbody id="maps-table-body"></tbody>
+                </table>
+            </div>
         </section>
     </div>
 

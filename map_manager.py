@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -18,6 +19,8 @@ import uuid
 import zipfile
 
 import db
+
+logger = logging.getLogger("geoatlas.map_manager")
 
 MAX_UPLOAD = 50 * 1024 * 1024
 MAX_UNPACKED = 200 * 1024 * 1024
@@ -77,7 +80,50 @@ def _row(conn, map_id: str, version: int | None = None):
     return dict(item), dict(revision)
 
 
-def _public(item: dict, revision: dict, *, include_fields: bool = False) -> dict:
+def _inspect_staging(revision: dict, gdf=None) -> dict:
+    """Return non-sensitive structure preview rows and warnings for UI hints."""
+    geometry_types: list[str] = []
+    sample_rows: list[dict[str, str]] = []
+    if gdf is not None:
+        geometry_types = sorted({str(t) for t in gdf.geometry.geom_type if t})
+        cols = [str(c) for c in gdf.columns if c != gdf.geometry.name]
+        for _, row in gdf.head(5).iterrows():
+            sample_rows.append({
+                col: ("" if row[col] is None else str(row[col]).replace("\x00", ""))[:80]
+                for col in cols
+            })
+    elif revision.get("staging_name"):
+        raw_path = root() / ".staging" / revision["staging_name"]
+        if raw_path.is_file():
+            try:
+                raw = json.loads(raw_path.read_text(encoding="utf-8"))
+                feats = raw.get("features") or []
+                geometry_types = sorted({
+                    str((f.get("geometry") or {}).get("type"))
+                    for f in feats if (f.get("geometry") or {}).get("type")
+                })
+                for feat in feats[:5]:
+                    props = feat.get("properties") or {}
+                    sample_rows.append({
+                        str(k): ("" if v is None else str(v).replace("\x00", ""))[:80]
+                        for k, v in props.items()
+                    })
+            except Exception as exc:
+                logger.warning("Failed to inspect staging %s: %s", revision.get("staging_name"), exc)
+
+    warnings: list[str] = []
+    if not revision.get("crs"):
+        warnings.append(
+            "Система координат не определена (отсутствует .prj). Укажите её вручную на шаге «Атрибуты», например EPSG:4326."
+        )
+    if int(revision.get("object_count") or 0) == 1:
+        warnings.append(
+            "Набор содержит 1 объект: интерактивная карта доступна, но режим «Найти объект» (практикум) требует минимум 2 объекта."
+        )
+    return {"geometry_types": geometry_types, "sample_rows": sample_rows, "warnings": warnings}
+
+
+def _public(item: dict, revision: dict, *, include_fields: bool = False, inspection: dict | None = None) -> dict:
     result = {"id": item["id"], "slug": item["slug"], "title": item["title"],
               "description": item["description"], "status": item["status"],
               "version_status": revision["status"], "version": revision["version"],
@@ -91,9 +137,13 @@ def _public(item: dict, revision: dict, *, include_fields: bool = False) -> dict
                                "laboratory": False, "statistics": False, "terrain": False,
                                "satellite": False, "hydrology": False}}
     if include_fields:
+        info = inspection if inspection is not None else _inspect_staging(revision)
         result.update({"fields": json.loads(revision["fields_json"]), "name_field": revision["name_field"],
                        "id_field": revision["id_field"], "rights_confirmed": bool(revision["rights_confirmed"]),
-                       "legal_reviewed": bool(revision["legal_reviewed"])})
+                       "legal_reviewed": bool(revision["legal_reviewed"]),
+                       "geometry_types": info["geometry_types"],
+                       "sample_rows": info["sample_rows"],
+                       "warnings": info["warnings"]})
     return result
 
 
@@ -130,80 +180,118 @@ def get_by_slug(slug: str) -> dict:
 def _read_source(content: bytes, filename: str):
     import geopandas as gpd
 
+    safe_filename = Path(filename or "").name or "upload"
     if len(content) > MAX_UPLOAD:
-        raise MapError("Размер файла превышает 50 МБ", 413)
+        raise MapError("Размер файла превышает ограничение 50 МБ. Упростите геометрию или уменьшите размер архива.", 413)
     if len(content) < 16:
-        raise MapError("Файл пуст или повреждён")
+        raise MapError("Загруженный файл пуст или повреждён. Выберите корректный ZIP-архив с Shapefile или файл GeoJSON.")
     if filename.lower().endswith(".geojson"):
         if not content.lstrip().startswith(b"{"):
-            raise MapError("GeoJSON должен содержать объект JSON")
+            raise MapError("Файл GeoJSON должен начинаться с объекта JSON ({ ... }) типа FeatureCollection.")
         try:
             raw = json.loads(content)
-            if raw.get("type") != "FeatureCollection" or not isinstance(raw.get("features"), list):
-                raise ValueError("ожидается FeatureCollection")
+            if not isinstance(raw, dict) or raw.get("type") != "FeatureCollection" or not isinstance(raw.get("features"), list):
+                raise MapError("Ожидается GeoJSON типа FeatureCollection с массивом features. Проверьте структуру файла.")
             if len(raw["features"]) > MAX_FEATURES:
-                raise MapError("Слишком много объектов")
+                raise MapError("Слишком много объектов: максимум 5 000 полигонов. Упростите или разделите слой.")
             # RFC 7946 defines WGS84 for GeoJSON without a legacy CRS member.
             gdf = gpd.GeoDataFrame.from_features(raw["features"], crs="EPSG:4326")
             if raw.get("crs"):
                 crs_name = (raw["crs"].get("properties") or {}).get("name")
                 if not crs_name:
-                    raise MapError("Система координат GeoJSON не определена")
+                    raise MapError("Система координат в блоке crs файла GeoJSON не определена. Экспортируйте слой в WGS 84 (EPSG:4326).")
                 gdf = gdf.set_crs(crs_name, allow_override=True)
-            return gdf
+            return gdf, [safe_filename]
         except MapError:
             raise
         except (ValueError, TypeError, KeyError, UnicodeError) as exc:
-            raise MapError(f"Некорректный GeoJSON: {exc}") from exc
+            logger.warning("GeoJSON parse error for %s: %s", safe_filename, exc)
+            raise MapError("Не удалось прочитать GeoJSON: проверьте синтаксис JSON, тип FeatureCollection и координаты [долгота, широта].") from exc
     if not filename.lower().endswith(".zip") or not zipfile.is_zipfile(io.BytesIO(content)):
-        raise MapError("Ожидается GeoJSON или ZIP с Shapefile")
+        raise MapError("Неподдерживаемый формат файла. Загрузите ZIP-архив (.zip) с одним Shapefile или файл GeoJSON (.geojson).")
     with tempfile.TemporaryDirectory(prefix="geoatlas-map-import-") as temp:
         try:
             with zipfile.ZipFile(io.BytesIO(content)) as archive:
                 members = archive.infolist()
-                if not members or len(members) > MAX_FILES:
-                    raise MapError("В ZIP должно быть не более 200 файлов")
+                if not members:
+                    raise MapError("ZIP-архив пуст. Поместите файлы .shp, .shx, .dbf (и при наличии .prj, .cpg) в архив.")
+                if len(members) > MAX_FILES:
+                    raise MapError("В ZIP-архиве слишком много файлов (максимум 200). Удалите лишние файлы.")
                 if sum(max(0, m.file_size) for m in members) > MAX_UNPACKED:
-                    raise MapError("Распакованный размер превышает 200 МБ")
-                stems = set()
+                    raise MapError("Распакованный объём архива превышает 200 МБ. Упростите геометрию слоя.")
+                stems: set[str] = set()
+                seen_names: set[str] = set()
+                shp_files: list[str] = []
+                suffix_by_stem: dict[str, set[str]] = {}
                 for member in members:
                     name = member.filename
-                    path = Path(name)
-                    if member.is_dir() or path.name != name or name.startswith(".") or path.suffix.lower() not in ALLOWED_SHP:
-                        raise MapError("ZIP должен содержать только компоненты одного Shapefile без каталогов")
                     if ((member.external_attr >> 16) & 0o170000) == 0o120000:
-                        raise MapError("Символические ссылки в ZIP запрещены")
-                    stems.add(path.stem.lower())
-                if len({m.filename.lower() for m in members}) != len(members):
-                    raise MapError("Повторяющиеся имена файлов в ZIP запрещены")
-                if len(stems) != 1 or not {".shp", ".shx", ".dbf"}.issubset({Path(m.filename).suffix.lower() for m in members}):
-                    raise MapError("Нужен один Shapefile с .shp, .shx и .dbf")
+                        raise MapError("Символические ссылки в ZIP-архиве запрещены из соображений безопасности.")
+                    if name.startswith("/") or name.startswith("\\") or ".." in Path(name).parts:
+                        raise MapError("Архив содержит недопустимые пути к файлам. Упакуйте файлы слоя напрямую в корень ZIP.")
+                    if member.is_dir() or "/" in name or "\\" in name:
+                        raise MapError("Вложенные папки в ZIP не поддерживаются. Поместите файлы Shapefile (.shp, .shx, .dbf, .prj, .cpg) напрямую в корень архива без подпапок.")
+                    path = Path(name)
+                    if name.startswith("."):
+                        raise MapError(f"Скрытый файл «{path.name}» не допускается. Удалите служебные файлы и упакуйте только компоненты Shapefile.")
+                    suffix = path.suffix.lower()
+                    if suffix not in ALLOWED_SHP:
+                        raise MapError(f"В архиве найден неподдерживаемый файл «{path.name}». Оставьте только файлы одного Shapefile: .shp, .shx, .dbf и при необходимости .prj, .cpg.")
+                    low_name = path.name.lower()
+                    if low_name in seen_names:
+                        raise MapError(f"В архиве найдены повторяющиеся файлы «{path.name}». Удалите дубликаты.")
+                    seen_names.add(low_name)
+                    stem = path.stem
+                    stems.add(stem)
+                    suffix_by_stem.setdefault(stem, set()).add(suffix)
+                    if suffix == ".shp":
+                        shp_files.append(path.name)
+                if len(shp_files) > 1:
+                    raise MapError(f"Обнаружено несколько полигональных слоёв ({', '.join(sorted(shp_files))}). Оставьте один слой и его связанные файлы.")
+                lower_stems = {s.lower(): s for s in stems}
+                if len(lower_stems) > 1:
+                    raise MapError(f"Связанные файлы имеют разные базовые имена ({', '.join(sorted(stems))}). У всех файлов одного слоя (.shp, .shx, .dbf, .prj, .cpg) должно быть одинаковое базовое имя.")
+                stem_name = next(iter(stems))
+                found_exts = suffix_by_stem.get(stem_name, set())
+                missing = [ext for ext in (".shp", ".shx", ".dbf") if ext not in found_exts]
+                if missing:
+                    if missing == [".dbf"]:
+                        raise MapError(f"В архиве отсутствует {stem_name}.dbf. Добавьте таблицу атрибутов с тем же базовым именем, что и {stem_name}.shp.")
+                    if missing == [".shx"]:
+                        raise MapError(f"В архиве отсутствует {stem_name}.shx. Добавьте индекс записей геометрии с тем же базовым именем, что и {stem_name}.shp.")
+                    if missing == [".shp"]:
+                        raise MapError(f"В архиве отсутствует {stem_name}.shp. Добавьте файл геометрии с тем же базовым именем.")
+                    missing_str = ", ".join(f"{stem_name}{ext}" for ext in missing)
+                    raise MapError(f"В архиве отсутствуют обязательные файлы: {missing_str}. Все связанные файлы (.shp, .shx, .dbf) должны иметь одно базовое имя.")
                 if shutil.disk_usage(root()).free < max(MAX_UNPACKED, len(content) * 3):
-                    raise MapError("Недостаточно свободного места для импорта", 507)
+                    raise MapError("Недостаточно свободного места на сервере для распаковки импорта.", 507)
                 archive.extractall(temp)
+                source_files = sorted(m.filename for m in members)
             shp = next(Path(temp).glob("*.shp"))
-            return gpd.read_file(shp)
+            return gpd.read_file(shp), source_files
         except MapError:
             raise
         except (zipfile.BadZipFile, OSError, ValueError) as exc:
-            raise MapError(f"Не удалось прочитать Shapefile: {exc}") from exc
+            logger.warning("Shapefile ZIP read error for %s: %s", safe_filename, exc)
+            raise MapError("Не удалось прочитать Shapefile. Проверьте целостность файлов .shp, .shx, .dbf и кодировку .cpg (рекомендуется UTF-8).") from exc
 
 
 def _validate_source(gdf) -> tuple[list[str], int]:
     if gdf.empty or len(gdf) > MAX_FEATURES:
-        raise MapError("Карта должна содержать от 1 до 5000 полигонов")
+        raise MapError("Карта должна содержать от 1 до 5 000 полигонов.")
     if gdf.geometry.isna().any() or gdf.geometry.is_empty.any():
-        raise MapError("Есть пустые геометрии")
+        raise MapError("Обнаружены объекты с пустой геометрией. Удалите или восстановите пустые объекты в QGIS и повторите загрузку.")
     if not gdf.geometry.geom_type.isin(["Polygon", "MultiPolygon"]).all():
-        raise MapError("Для региона нужны только полигоны и мультиполигоны")
+        bad_types = sorted({str(t) for t in gdf.geometry.geom_type if t not in ("Polygon", "MultiPolygon")})
+        raise MapError(f"Обнаружены неподдерживаемые типы геометрии ({', '.join(bad_types) or 'неизвестно'}). Для региона поддерживаются только Polygon и MultiPolygon.")
     if not gdf.geometry.is_valid.all():
-        raise MapError("Найдены невалидные полигоны; исправьте исходные данные")
+        raise MapError("Найдены невалидные полигоны (например, самопересечения). Исправьте геометрию в QGIS (инструмент «Исправить геометрии») и загрузите файл повторно.")
     vertices = sum(len(geom.wkb) // 16 for geom in gdf.geometry)
     if vertices > MAX_VERTICES:
-        raise MapError("Геометрия слишком сложна для веб-карты")
+        raise MapError("Геометрия слишком сложна для веб-карты (превышен лимит 500 000 вершин). Упростите полигоны.")
     fields = [str(column) for column in gdf.columns if column != gdf.geometry.name]
     if not fields or any(len(field) > 100 for field in fields):
-        raise MapError("Отсутствуют допустимые атрибуты объектов")
+        raise MapError("В таблице атрибутов отсутствуют допустимые поля (или имя поля длиннее 100 символов).")
     return fields, vertices
 
 
@@ -212,8 +300,8 @@ def create_draft(content: bytes, filename: str, title: str, *, map_id: str | Non
     cleanup_staging()
     title = title.strip()[:160]
     if not title:
-        raise MapError("Укажите название карты")
-    gdf = _read_source(content, filename)
+        raise MapError("Укажите название карты или региона перед загрузкой.")
+    gdf, source_files = _read_source(content, filename)
     fields, _ = _validate_source(gdf)
     new_id = uuid.uuid4().hex if map_id is None else _safe_id(map_id)
     now = time.time()
@@ -230,7 +318,7 @@ def create_draft(content: bytes, filename: str, title: str, *, map_id: str | Non
         staging_path = root() / ".staging" / staging_name
         payload = gdf.to_json(ensure_ascii=False).encode("utf-8")
         if len(payload) > MAX_UNPACKED:
-            raise MapError("Нормализованный набор превышает 200 МБ")
+            raise MapError("Нормализованный набор превышает ограничение 200 МБ.")
         staging_path.write_bytes(payload)
         try:
             if map_id is None:
@@ -243,7 +331,10 @@ def create_draft(content: bytes, filename: str, title: str, *, map_id: str | Non
         except Exception:
             staging_path.unlink(missing_ok=True)
             raise
-    return get_map(new_id, version, fields=True)
+    draft = get_map(new_id, version, fields=True)
+    draft["source_files"] = source_files
+    draft["upload_size_bytes"] = len(content)
+    return draft
 
 
 def configure(map_id: str, version: int, values: dict) -> dict:
@@ -318,28 +409,29 @@ def verify(map_id: str, version: int) -> dict:
         raise MapError("Версия уже опубликована", 409)
     try:
         if not revision["crs"]:
-            raise MapError("Система координат неизвестна. Укажите EPSG или WKT перед проверкой")
+            raise MapError("Система координат не определена. Добавьте PRJ-файл или укажите известную систему координат (например, EPSG:4326) на шаге «Атрибуты».")
         if not revision["name_field"] or not revision["id_field"]:
-            raise MapError("Выберите поля названия и идентификатора")
+            raise MapError("Выберите поля названия и уникального идентификатора на шаге «Атрибуты».")
         if not revision["source"] or not revision["license"]:
-            raise MapError("Укажите источник и условия использования")
+            raise MapError("Укажите источник данных и условия использования (лицензию).")
         frame = _raw_frame(revision)
         _validate_source(frame)
         name_col, id_col = revision["name_field"], revision["id_field"]
         if name_col not in frame or id_col not in frame:
-            raise MapError("Выбранные атрибуты отсутствуют в данных")
+            raise MapError("Выбранные поля атрибутов отсутствуют в загруженном наборе.")
         ids = [str(value).strip() for value in frame[id_col]]
         names = [str(value).strip() for value in frame[name_col]]
         if any(not value or value.lower() in ("none", "nan", "null") or len(value) > 120 for value in ids + names):
-            raise MapError("У каждого объекта должны быть непустые названия и идентификаторы длиной до 120 символов")
+            raise MapError(f"Поля «{name_col}» или «{id_col}» содержат пустые значения (или строки длиннее 120 символов). Выберите другие поля или исправьте таблицу атрибутов.")
         if len(set(ids)) != len(ids):
-            raise MapError("Идентификаторы объектов должны быть уникальны")
+            raise MapError(f"Поле идентификатора «{id_col}» содержит повторяющиеся значения. Выберите другое поле либо исправьте таблицу атрибутов.")
         if any("<" in value or ">" in value or "\x00" in value for value in ids + names):
-            raise MapError("Названия и идентификаторы должны быть обычным текстом без разметки")
+            raise MapError("Названия и идентификаторы должны содержать только обычный текст без HTML-разметки.")
         try:
             frame = frame.to_crs("EPSG:4326")
         except Exception as exc:
-            raise MapError("Не удалось преобразовать геометрию в WGS84") from exc
+            logger.warning("CRS transform failed for %s v%s (%s): %s", map_id, version, revision.get("crs"), exc)
+            raise MapError("Не удалось преобразовать координаты в WGS 84 (EPSG:4326). Проверьте код системы координат на шаге «Атрибуты».") from exc
         _validate_source(frame)
         west, south, east, north = frame.total_bounds
         if not (-180 <= west <= east <= 180 and -90 <= south <= north <= 90):
@@ -481,19 +573,40 @@ def preview(map_id: str, version: int) -> dict:
     if revision["status"] == "verified":
         path = root() / ".staging" / f"{map_id}-v{version}-ready.geojson"
         if path.is_file():
-            return json.loads(path.read_text(encoding="utf-8"))
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if "bbox" not in data and data.get("features"):
+                try:
+                    import geopandas as gpd
+                    g = gpd.GeoDataFrame.from_features(data["features"], crs="EPSG:4326")
+                    data["bbox"] = [round(float(x), 5) for x in g.total_bounds]
+                    data["geometry_types"] = sorted({str(t) for t in g.geometry.geom_type if t})
+                except Exception:
+                    pass
+            return data
     frame = _raw_frame(revision)
     if revision["crs"]:
-        frame = frame.to_crs("EPSG:4326")
+        try:
+            frame = frame.to_crs("EPSG:4326")
+        except Exception as exc:
+            logger.warning("Preview CRS transform failed for %s v%s: %s", map_id, version, exc)
+            raise MapError("Не удалось преобразовать указанную систему координат в WGS 84. Проверьте значение CRS на шаге «Атрибуты».") from exc
     else:
-        raise MapError("Укажите систему координат для предпросмотра")
+        raise MapError("Система координат не определена. Добавьте PRJ-файл или укажите известную систему координат (например, EPSG:4326) на шаге «Атрибуты».")
     _validate_source(frame)
     from shapely.geometry import mapping
     names = frame[revision["name_field"]] if revision["name_field"] in frame else ["Объект"] * len(frame)
-    return {"type": "FeatureCollection", "features": [
-        {"type": "Feature", "properties": {"name": str(name)[:120]}, "geometry": mapping(geom)}
-        for name, geom in zip(names, frame.geometry)
-    ]}
+    ids = frame[revision["id_field"]] if revision["id_field"] in frame else list(range(1, len(frame) + 1))
+    bbox = [round(float(x), 5) for x in frame.total_bounds]
+    geom_types = sorted({str(t) for t in frame.geometry.geom_type if t})
+    return {
+        "type": "FeatureCollection",
+        "bbox": bbox,
+        "geometry_types": geom_types,
+        "features": [
+            {"type": "Feature", "properties": {"id": str(identifier)[:120], "name": str(name)[:120]}, "geometry": mapping(geom)}
+            for identifier, name, geom in zip(ids, names, frame.geometry)
+        ],
+    }
 
 
 def delete(map_id: str) -> None:

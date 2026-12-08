@@ -905,30 +905,17 @@ let allResults = [];
         if (!files || files.length === 0) return;
         const file = files[0];
         if (!/\.(zip|geojson)$/i.test(file.name)) {
+            const msg = 'Неподдерживаемый формат. Выберите архив Shapefile (.zip) или файл GeoJSON (.geojson).';
+            if (typeof mmNote === 'function') mmNote(msg, 'error');
             showToast('Выберите ZIP Shapefile или GeoJSON', true);
             return;
         }
 
         selectedMapFile = file;
-        const dropzoneTitle = document.getElementById('dropzone-title');
-        const dropzoneSubtitle = document.getElementById('dropzone-subtitle');
-        const dropzoneDisplay = document.getElementById('dropzone-file-display');
-        const btnUpload = document.getElementById('btn-upload-map');
-
-        if (dropzoneTitle) dropzoneTitle.style.display = 'none';
-        if (dropzoneSubtitle) dropzoneSubtitle.style.display = 'none';
-
-        if (dropzoneDisplay) {
-            dropzoneDisplay.style.display = 'block';
-            dropzoneDisplay.innerHTML = `
-                <div class="dropzone-selected-file">
-                    <span>📦 ${escapeHtml(file.name)}</span>
-                    <span style="font-weight: 400; opacity: 0.8;">(${(file.size / (1024 * 1024)).toFixed(2)} МБ)</span>
-                </div>
-            `;
+        if (typeof mmRenderSelectedFileCard === 'function') {
+            mmRenderSelectedFileCard(file);
         }
-
-        if (btnUpload) btnUpload.disabled = false;
+        if (typeof mmNote === 'function') mmNote('');
         hideUploadFeedback();
     }
 
@@ -940,19 +927,9 @@ let allResults = [];
         const nameInput = document.getElementById('upload-region-name');
         if (nameInput) nameInput.value = '';
 
-        const dropzoneTitle = document.getElementById('dropzone-title');
-        const dropzoneSubtitle = document.getElementById('dropzone-subtitle');
-        const dropzoneDisplay = document.getElementById('dropzone-file-display');
-        const btnUpload = document.getElementById('btn-upload-map');
-
-        if (dropzoneTitle) dropzoneTitle.style.display = 'block';
-        if (dropzoneSubtitle) dropzoneSubtitle.style.display = 'block';
-        if (dropzoneDisplay) {
-            dropzoneDisplay.style.display = 'none';
-            dropzoneDisplay.innerHTML = '';
+        if (typeof mmRenderSelectedFileCard === 'function') {
+            mmRenderSelectedFileCard(null);
         }
-        if (btnUpload) btnUpload.disabled = true;
-
         hideUploadFeedback();
         if (typeof mmResetState === 'function') mmResetState();
     }
@@ -1621,6 +1598,14 @@ let allResults = [];
               `</tbody></table>`
             : '<div style="margin-top:8px;font-size:12.5px;color:var(--text-light);">Пространственный слой без временных рядов показателей.</div>';
 
+        const scopeLabels = {
+            runtime_compiled: 'подготовленные runtime-ресурсы Docker',
+            source_and_runtime: 'исходный SHP и runtime-ресурсы',
+            disabled_source: 'отключённый источник',
+            source: 'исходный набор'
+        };
+        const scopeLabel = scopeLabels[ds.diagnostic_scope] || 'исходный набор';
+        const infoNotes = (ds.info_notes || []).map(i => `ℹ️ ${i}`);
         const notes = [...(ds.errors || []).map(e => `❌ ${e}`), ...(ds.warnings || []).map(w => `⚠️ ${w}`)];
         panel.innerHTML = `
             <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;">
@@ -1628,8 +1613,9 @@ let allResults = [];
                 <button type="button" class="btn btn-secondary btn-sm" onclick="document.getElementById('dq-detail-panel').style.display='none'">Закрыть</button>
             </div>
             <div style="font-size:12px;color:var(--text-light);margin-top:6px;">
-                Владелец: ${escapeHtml(ds.owner_org)} · Проверка: ${ds.diagnostic_scope === 'runtime_compiled' ? 'подготовленные ресурсы Docker' : ds.diagnostic_scope === 'disabled_source' ? 'отключённый источник' : 'исходный набор'} · Путь источника: <code>${escapeHtml(ds.local_path)}</code> · Размер источника: ${(ds.size_bytes / 1024).toFixed(1)} КБ · ${escapeHtml(ds.freshness_note || '')}
+                Владелец: ${escapeHtml(ds.owner_org)} · Проверка: ${escapeHtml(scopeLabel)} · Путь источника: <code>${escapeHtml(ds.local_path)}</code> · Размер источника: ${(ds.size_bytes / 1024).toFixed(1)} КБ · ${escapeHtml(ds.freshness_note || '')}
             </div>
+            ${infoNotes.length ? `<div style="margin-top:8px;padding:8px 10px;border-radius:8px;border:1px solid var(--border);background:var(--bg-elevated);font-size:12px;color:var(--text-muted);">${infoNotes.map(escapeHtml).join('<br>')}</div>` : ''}
             ${notes.length ? `<div style="margin-top:8px;font-size:12px;color:#D97706;">${notes.map(escapeHtml).join('<br>')}</div>` : ''}
             ${indsHtml}
         `;

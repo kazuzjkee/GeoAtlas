@@ -65,10 +65,16 @@ def main(image: str, require_terrain: bool = False, require_sentinel: bool = Fal
         url = "http://127.0.0.1:" + binding.rsplit(":", 1)[1]
         wait_for_health(container, url)
         docker("exec", container, "python", "-c",
-               "import geodata_monitor as g; r=g.build_quality_report(); "
+               "import geodata_monitor as g; r=g.build_quality_report(); by_id={d['id']:d for d in r['datasets']}; "
                "assert r['summary']['failed']==0, [(d['id'],d['errors']) for d in r['datasets'] if d['check_result']=='fail']; "
+               "assert r['summary']['warned']==1, [(d['id'],d['warnings']) for d in r['datasets'] if d['check_result']=='warn']; "
                "assert all(d['diagnostic_scope']=='runtime_compiled' for d in r['datasets'] "
-               "if d['id'] in ('rostov_boundaries','rostov_hydrography','krasnodar_boundaries','krasnodar_hydrography'))")
+               "if d['id'] in ('rostov_passports','krasnodar_passports','rostov_boundaries','rostov_hydrography','krasnodar_boundaries','krasnodar_hydrography')); "
+               "assert by_id['krasnodar_passports']['check_result']=='pass' and by_id['krasnodar_passports']['territory_count']==44 and not by_id['krasnodar_passports']['warnings']; "
+               "assert by_id['rostov_passports']['check_result']=='warn' and by_id['rostov_passports']['territory_count']==55; "
+               "assert by_id['rostov_passports']['warnings']==['Показатель preschool_places: пропуски за 2025 г. у 1 МО']; "
+               "assert all(by_id[k]['info_notes'] for k in ('rostov_passports','krasnodar_passports')); "
+               "assert not any('Py_Geo' in w or 'Связанный файл геометрии' in w for d in r['datasets'] for w in d.get('warnings',[]))")
         docker("exec", container, "python", "-c",
                "from pathlib import Path; assert not list(Path('/app/public/maps').glob('russia*'))")
         for path in ("russia_quiz_map.html", "russia_meta.json", "russia_rivers_395c138127c28cfa.geojson.gz"):

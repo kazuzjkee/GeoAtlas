@@ -1,5 +1,5 @@
 // GeoAtlas: cache only public application assets.
-const CACHE_NAME = 'geoatlas-public-v16';
+const CACHE_NAME = 'geoatlas-public-v17';
 const PUBLIC_ASSETS = new Set([
     '/quiz.js', '/public/theme.js', '/public/nav.js', '/public/nav.css',
     '/public/design-system.css', '/public/a11y.js',

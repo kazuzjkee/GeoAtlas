@@ -226,3 +226,59 @@ def test_geodata_monitor_survives_when_geopandas_unavailable(monkeypatch):
         any("GeoPandas недоступен" in w for w in ds.get("warnings", []))
         for ds in report["datasets"]
     )
+
+
+def test_passport_runtime_geometry_in_docker_without_source_shp(tmp_path):
+    import shutil
+
+    maps = tmp_path / "public" / "maps"
+    maps.mkdir(parents=True)
+    src_maps = geodata_monitor.BASE_DIR / "public" / "maps"
+    for fname in ("rostov_passports.json", "rostov_meta.json", "krasnodar_passports.json", "krasnodar_meta.json"):
+        shutil.copy2(src_maps / fname, maps / fname)
+
+    rostov_entry = next(e for e in geodata_monitor.DATA_REGISTRY if e["id"] == "rostov_passports")
+    krasnodar_entry = next(e for e in geodata_monitor.DATA_REGISTRY if e["id"] == "krasnodar_passports")
+
+    r_res = geodata_monitor.evaluate_dataset(rostov_entry, base_dir=tmp_path, check_remote=False)
+    k_res = geodata_monitor.evaluate_dataset(krasnodar_entry, base_dir=tmp_path, check_remote=False)
+
+    assert k_res["check_result"] == "pass"
+    assert k_res["diagnostic_scope"] == "runtime_compiled"
+    assert k_res["territory_count"] == 44
+    assert k_res["errors"] == []
+    assert k_res["warnings"] == []
+    assert any("build-time" in n and "Py_Geo/shape/krasnodar/boundary-3857.shp" in n for n in k_res["info_notes"])
+    assert any("krasnodar_meta.json" in n and "44/44" in n for n in k_res["info_notes"])
+
+    assert r_res["check_result"] == "warn"
+    assert r_res["diagnostic_scope"] == "runtime_compiled"
+    assert r_res["territory_count"] == 55
+    assert r_res["errors"] == []
+    assert r_res["warnings"] == ["Показатель preschool_places: пропуски за 2025 г. у 1 МО"]
+    assert any("build-time" in n and "Py_Geo/shape/rostov/raion.shp" in n for n in r_res["info_notes"])
+    assert any("rostov_meta.json" in n and "55/55" in n for n in r_res["info_notes"])
+
+    # Invalid/missing runtime geometry must FAIL, not pass silently
+    broken_dir = tmp_path / "broken_case"
+    (broken_dir / "public" / "maps").mkdir(parents=True)
+    shutil.copy2(src_maps / "krasnodar_passports.json", broken_dir / "public" / "maps" / "krasnodar_passports.json")
+    assert geodata_monitor.evaluate_dataset(krasnodar_entry, base_dir=broken_dir, check_remote=False)["check_result"] == "fail"
+
+    bad_meta = json.loads((maps / "krasnodar_meta.json").read_text(encoding="utf-8"))
+    bad_meta["EMBEDDED_PUZZLE_DATA"] = bad_meta["EMBEDDED_PUZZLE_DATA"][:-1]
+    (broken_dir / "public" / "maps" / "krasnodar_meta.json").write_text(json.dumps(bad_meta, ensure_ascii=False), encoding="utf-8")
+    res_missing_mo = geodata_monitor.evaluate_dataset(krasnodar_entry, base_dir=broken_dir, check_remote=False)
+    assert res_missing_mo["check_result"] == "fail"
+    assert any("ОКТМО" in e or "43 из 44" in e for e in res_missing_mo["errors"])
+
+    # Self-intersecting bowtie polygon triggers FAIL
+    bowtie_meta = json.loads((maps / "krasnodar_meta.json").read_text(encoding="utf-8"))
+    bowtie_meta["EMBEDDED_PUZZLE_DATA"][0]["geojson"] = {
+        "type": "Polygon",
+        "coordinates": [[[38.0, 45.0], [38.2, 45.2], [38.2, 45.0], [38.0, 45.2], [38.0, 45.0]]],
+    }
+    (broken_dir / "public" / "maps" / "krasnodar_meta.json").write_text(json.dumps(bowtie_meta, ensure_ascii=False), encoding="utf-8")
+    res_invalid_poly = geodata_monitor.evaluate_dataset(krasnodar_entry, base_dir=broken_dir, check_remote=False)
+    assert res_invalid_poly["check_result"] == "fail"
+    assert any("невалидных" in e for e in res_invalid_poly["errors"])

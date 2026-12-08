@@ -34,8 +34,10 @@ DATA_REGISTRY: List[Dict[str, Any]] = [
         "name": "Муниципальные паспорта Ростовской области",
         "kind": "passport_json",
         "region": "Ростовская область",
+        "region_key": "rostov",
         "local_path": "public/maps/rostov_passports.json",
         "geometry_ref": "Py_Geo/shape/rostov/raion.shp",
+        "runtime_geometry_ref": "public/maps/rostov_meta.json",
         "expected_territories": 55,
         "source": "БД ПМО Росстата / «Если быть точным»",
         "source_url": "https://tochno.st/datasets/bdmo",
@@ -52,8 +54,13 @@ DATA_REGISTRY: List[Dict[str, Any]] = [
         "name": "Муниципальные паспорта Краснодарского края",
         "kind": "passport_json",
         "region": "Краснодарский край",
+        "region_key": "krasnodar",
         "local_path": "public/maps/krasnodar_passports.json",
         "geometry_ref": "Py_Geo/shape/krasnodar/boundary-3857.shp",
+        "runtime_geometry_ref": "public/maps/krasnodar_meta.json",
+        "reform_oktmo_aliases": {
+            "городской округ Анапа": "03501000",
+        },
         "legacy_oktmo_map": {
             "03703000": "03501000",
             "03709000": "03504000",
@@ -219,6 +226,140 @@ def _normalize_oktmo8(raw: Any) -> str:
     return digits[:8]
 
 
+def _norm_territory_name(name: str) -> str:
+    s = (name or "").lower().replace("ё", "е")
+    for tok in ("муниципальный район", "муниципальный округ", "городской округ", "город-курорт", "г.о.", "м.р.", "район", "округ", "город", "г."):
+        s = s.replace(tok, "")
+    return re.sub(r"[^a-zа-я0-9]", "", s)
+
+
+def _validate_runtime_passport_geometry(
+    entry: Dict[str, Any],
+    base_dir: Path,
+    territories: Dict[str, Any],
+    seen_oktmos: set[str],
+) -> Tuple[List[str], List[str], List[str]]:
+    """Validate prepared runtime municipal geometry actually served to users."""
+    runtime_rel = entry["runtime_geometry_ref"]
+    runtime_path = base_dir / runtime_rel
+    errors: List[str] = []
+    warnings: List[str] = []
+    info_notes: List[str] = []
+
+    if not runtime_path.exists():
+        errors.append(f"Отсутствует подготовленная runtime-геометрия: {runtime_rel}")
+        return errors, warnings, info_notes
+
+    try:
+        meta_payload = json.loads(runtime_path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        errors.append(f"Ошибка чтения runtime-геометрии {runtime_rel}: {exc}")
+        return errors, warnings, info_notes
+
+    puzzle_items = meta_payload.get("EMBEDDED_PUZZLE_DATA")
+    if not isinstance(puzzle_items, list) or not puzzle_items:
+        errors.append(f"В runtime-геометрии {runtime_rel} отсутствует или пуст список EMBEDDED_PUZZLE_DATA")
+        return errors, warnings, info_notes
+
+    expected_n = entry.get("expected_territories")
+    districts = meta_payload.get("EMBEDDED_DISTRICTS")
+    if isinstance(districts, list) and expected_n is not None and len(districts) != expected_n:
+        errors.append(
+            f"Несовпадение числа муниципалитетов в {runtime_rel} (EMBEDDED_DISTRICTS={len(districts)}, ожидалось {expected_n})"
+        )
+
+    try:
+        from shapely.geometry import shape  # type: ignore
+    except Exception as exc:
+        warnings.append(f"Проверка валидности полигонов {runtime_rel} пропущена (Shapely недоступен): {exc}")
+        shape = None  # type: ignore
+
+    raw_name_to_oktmo = {(t.get("name") or "").strip().lower(): ok for ok, t in territories.items()}
+    norm_name_to_oktmo = {_norm_territory_name(t.get("name", "")): ok for ok, t in territories.items()}
+    legacy_map = entry.get("legacy_oktmo_map") or {}
+    reform_aliases = entry.get("reform_oktmo_aliases") or {}
+
+    seen_ids: set[str] = set()
+    matched_oktmos: set[str] = set()
+    invalid_geoms = 0
+
+    for idx, item in enumerate(puzzle_items):
+        if not isinstance(item, dict):
+            errors.append(f"Некорректный элемент геометрии #{idx} в {runtime_rel}")
+            continue
+        feat_id = str(item.get("id") or "").strip()
+        if not feat_id:
+            errors.append(f"Пустой идентификатор объекта #{idx} в {runtime_rel}")
+        elif feat_id in seen_ids:
+            errors.append(f"Дублирующий идентификатор объекта '{feat_id}' в {runtime_rel}")
+        else:
+            seen_ids.add(feat_id)
+
+        nm = str(item.get("name") or "").strip()
+        if not nm:
+            errors.append(f"Отсутствует название объекта '{feat_id or idx}' в {runtime_rel}")
+
+        gj = item.get("geojson")
+        if not isinstance(gj, dict):
+            errors.append(f"Отсутствует GeoJSON объекта '{nm or feat_id or idx}' в {runtime_rel}")
+            continue
+        geom_obj = gj.get("geometry") if gj.get("type") == "Feature" else gj
+        if shape is not None:
+            try:
+                geom = shape(geom_obj)
+                if geom.is_empty or geom.geom_type not in ("Polygon", "MultiPolygon") or not geom.is_valid:
+                    invalid_geoms += 1
+            except Exception:
+                invalid_geoms += 1
+
+        raw_ok = _normalize_oktmo8(item.get("oktmo"))
+        raw_ok = legacy_map.get(raw_ok, raw_ok) if raw_ok else ""
+        matched_ok = ""
+        if raw_ok and raw_ok in territories:
+            matched_ok = raw_ok
+        elif nm in reform_aliases and reform_aliases[nm] in territories:
+            matched_ok = reform_aliases[nm]
+        elif nm.lower() in raw_name_to_oktmo:
+            matched_ok = raw_name_to_oktmo[nm.lower()]
+        else:
+            norm_key = _norm_territory_name(nm)
+            if norm_key and norm_key in norm_name_to_oktmo:
+                matched_ok = norm_name_to_oktmo[norm_key]
+
+        if not matched_ok or matched_ok not in territories:
+            errors.append(
+                f"Объект '{nm or feat_id}' из {runtime_rel} не сопоставлен с муниципальными паспортами"
+            )
+        elif matched_ok in matched_oktmos:
+            errors.append(
+                f"Повторное сопоставление runtime-геометрии для ОКТМО {matched_ok} ({nm}) в {runtime_rel}"
+            )
+        else:
+            matched_oktmos.add(matched_ok)
+
+    if invalid_geoms > 0:
+        errors.append(f"Обнаружено {invalid_geoms} невалидных или пустых полигонов в {runtime_rel}")
+
+    missing_in_runtime = seen_oktmos - matched_oktmos
+    if missing_in_runtime:
+        errors.append(
+            f"Для {len(missing_in_runtime)} ОКТМО паспортов отсутствует геометрия в {runtime_rel}"
+        )
+
+    if expected_n is not None and len(matched_oktmos) != expected_n:
+        errors.append(
+            f"Фактическое покрытие геометрии в {runtime_rel}: {len(matched_oktmos)} из {expected_n} МО"
+        )
+
+    if not errors:
+        target_cnt = expected_n if expected_n is not None else len(territories)
+        info_notes.append(
+            f"Проверена подготовленная runtime-геометрия {runtime_rel}: {len(matched_oktmos)}/{target_cnt} МО, валидность полигонов, уникальность ID и ОКТМО подтверждены."
+        )
+
+    return errors, warnings, info_notes
+
+
 def _check_remote_tochno_bdmo(declared_version: str) -> Dict[str, Any]:
     """Lightweight metadata check on https://tochno.st/datasets/bdmo (never downloads archives)."""
     url = "https://tochno.st/datasets/bdmo"
@@ -330,11 +471,32 @@ def _validate_passport_json(
         seen_oktmos.add(ok8)
 
     geom_rel = entry.get("geometry_ref")
+    runtime_rel = entry.get("runtime_geometry_ref")
+    info_notes: List[str] = []
+    diagnostic_scope = "source"
+
+    if runtime_rel:
+        rt_errors, rt_warnings, rt_info = _validate_runtime_passport_geometry(
+            entry, base_dir, territories, seen_oktmos
+        )
+        errors.extend(rt_errors)
+        warnings.extend(rt_warnings)
+        info_notes.extend(rt_info)
+
     if geom_rel:
         geom_path = base_dir / geom_rel
         if not geom_path.exists():
-            warnings.append(f"Связанный файл геометрии не найден: {geom_rel}")
+            if runtime_rel:
+                diagnostic_scope = "runtime_compiled"
+                info_notes.insert(
+                    0,
+                    f"Исходный файл {geom_rel} используется при подготовке ресурсов (build-time) и не требуется во время работы приложения.",
+                )
+            else:
+                warnings.append(f"Связанный файл геометрии не найден: {geom_rel}")
         else:
+            if runtime_rel:
+                diagnostic_scope = "source_and_runtime"
             gpd, gpd_err = _import_geopandas()
             if gpd is None:
                 warnings.append(f"Проверка геометрии {geom_rel} пропущена (GeoPandas недоступен): {gpd_err}")
@@ -425,8 +587,10 @@ def _validate_passport_json(
     check_res = "fail" if errors else ("warn" if warnings else "pass")
     return {
         "check_result": check_res,
+        "diagnostic_scope": diagnostic_scope,
         "errors": errors,
         "warnings": warnings,
+        "info_notes": info_notes,
         "indicators": indicator_reports,
         "latest_stat_year": max(all_latest_years) if all_latest_years else None,
         "coverage_pct": avg_cov,
@@ -691,8 +855,14 @@ def _validate_compiled_region(entry: Dict[str, Any], base_dir: Path) -> Dict[str
                     count += len(features)
             except (OSError, ValueError, KeyError, TypeError) as exc:
                 errors.append(f"Подготовленный ресурс {path.name} повреждён: {exc}")
+    info_notes = []
+    if not (base_dir / entry["local_path"]).exists():
+        info_notes.append(
+            f"Исходный файл {entry['local_path']} используется при подготовке ресурсов (build-time) и не требуется во время работы приложения; проверены подготовленные runtime-ресурсы."
+        )
     return {
         "check_result": "fail" if errors else "pass", "errors": errors, "warnings": [],
+        "info_notes": info_notes,
         "indicators": [], "latest_stat_year": None,
         "coverage_pct": 0.0 if errors else 100.0, "missing_total": 0,
         "generated_at": entry.get("last_downloaded_at"),
@@ -726,6 +896,7 @@ def evaluate_dataset(
         diagnostic_scope = "runtime_compiled"
     elif entry["kind"] == "passport_json":
         val_res = _validate_passport_json(entry, base_dir)
+        diagnostic_scope = val_res.get("diagnostic_scope", "source")
     elif entry["kind"] == "land_cover_json":
         val_res = _validate_land_cover_json(entry, base_dir)
     else:
@@ -794,6 +965,7 @@ def evaluate_dataset(
         "freshness_note": remote_info.get("note", ""),
         "errors": val_res["errors"],
         "warnings": val_res["warnings"],
+        "info_notes": val_res.get("info_notes", []),
         "indicators": val_res["indicators"],
     }
 

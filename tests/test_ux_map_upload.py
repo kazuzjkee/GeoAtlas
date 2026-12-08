@@ -203,3 +203,100 @@ def test_user_map_metadata_update_and_manifest_sync(client, tmp_path, monkeypatc
     assert manifest['source'] == 'Новый официальный источник'
     assert manifest['license'] == 'ODbL 1.0'
     assert manifest['sha256'] == orig_sha
+
+
+def test_map_manager_samples_and_actionable_validation_messages(client, tmp_path, monkeypatch):
+    from pathlib import Path
+    import db
+
+    monkeypatch.setattr(db, 'DATA_DIR', str(tmp_path))
+    monkeypatch.setattr(db, 'DB_FILE', str(tmp_path / 'geoatlas.db'))
+    db.init_db()
+
+    base_dir = Path(__file__).resolve().parent.parent
+    samples = [
+        ('example_region.zip', 'application/zip', 'Синтетический ZIP пример'),
+        ('example_region.geojson', 'application/geo+json', 'Синтетический GeoJSON пример'),
+    ]
+    for fname, mime, title in samples:
+        sample_bytes = (base_dir / 'public' / 'samples' / fname).read_bytes()
+        draft_res = client.post('/api/upload-map', files={'file': (fname, sample_bytes, mime)}, data={'region_name': title})
+        assert draft_res.status_code == 200, draft_res.text
+        draft = draft_res.json()
+        assert draft['object_count'] == 4
+        assert 'name' in draft['fields'] and 'id' in draft['fields']
+        assert len(draft.get('sample_rows') or []) == 4
+        assert fname in (draft.get('source_files') or []) or fname.endswith('.zip')
+        base = f"/api/admin/user-maps/{draft['id']}/versions/1"
+        cfg = client.patch(f'{base}/configure', json={
+            'title': title, 'name_field': 'name', 'id_field': 'id',
+            'source': 'Синтетический пример GeoAtlas', 'license': 'CC0 / Учебный пример',
+            'rights_confirmed': True, 'legal_reviewed': True,
+        })
+        assert cfg.status_code == 200, cfg.text
+        prv = client.get(f'{base}/preview')
+        assert prv.status_code == 200
+        prv_json = prv.json()
+        assert len(prv_json['features']) == 4
+        assert len(prv_json.get('bbox') or []) == 4
+        assert client.post(f'{base}/verify').status_code == 200
+        assert client.post(f'{base}/publish').status_code == 200
+
+    # 1. Missing .dbf mentions exact <stem>.dbf
+    archive(tmp_path)
+    buf = BytesIO()
+    with zipfile.ZipFile(buf, 'w') as out:
+        for ext in ('.shp', '.shx', '.prj'):
+            out.write(tmp_path / f'districts{ext}', f'districts{ext}')
+    no_dbf = client.post('/api/upload-map', files={'file': ('nodbf.zip', buf.getvalue(), 'application/zip')}, data={'region_name': 'Без DBF'})
+    assert no_dbf.status_code == 400
+    assert 'districts.dbf' in no_dbf.json()['detail']
+    assert 'temp' not in no_dbf.json()['detail'].lower() and 'traceback' not in no_dbf.json()['detail'].lower()
+
+    # 2. Mismatched stems
+    buf_mismatch = BytesIO()
+    with zipfile.ZipFile(buf_mismatch, 'w') as out:
+        out.write(tmp_path / 'districts.shp', 'districts.shp')
+        out.write(tmp_path / 'districts.shx', 'regions.shx')
+        out.write(tmp_path / 'districts.dbf', 'data.dbf')
+    mismatch = client.post('/api/upload-map', files={'file': ('mismatch.zip', buf_mismatch.getvalue(), 'application/zip')}, data={'region_name': 'Разные имена'})
+    assert mismatch.status_code == 400
+    assert 'одинаковое базовое имя' in mismatch.json()['detail']
+
+    # 3. Nested folder in ZIP explicitly rejected
+    buf_nested = BytesIO()
+    with zipfile.ZipFile(buf_nested, 'w') as out:
+        out.write(tmp_path / 'districts.shp', 'nested/districts.shp')
+        out.write(tmp_path / 'districts.shx', 'nested/districts.shx')
+        out.write(tmp_path / 'districts.dbf', 'nested/districts.dbf')
+    nested = client.post('/api/upload-map', files={'file': ('nested.zip', buf_nested.getvalue(), 'application/zip')}, data={'region_name': 'С папкой'})
+    assert nested.status_code == 400
+    assert 'Вложенные папки в ZIP не поддерживаются' in nested.json()['detail']
+
+    # 4. Multiple .shp layers explicitly rejected
+    buf_multi = BytesIO()
+    with zipfile.ZipFile(buf_multi, 'w') as out:
+        for stem in ('layer_a', 'layer_b'):
+            for ext in ('.shp', '.shx', '.dbf'):
+                out.write(tmp_path / f'districts{ext}', f'{stem}{ext}')
+    multi = client.post('/api/upload-map', files={'file': ('multi.zip', buf_multi.getvalue(), 'application/zip')}, data={'region_name': 'Два слоя'})
+    assert multi.status_code == 400
+    assert 'несколько полигональных слоёв' in multi.json()['detail']
+
+    # 5. Duplicate ID attribute error mentions the selected column
+    dup_gj = {
+        'type': 'FeatureCollection',
+        'features': [
+            {'type': 'Feature', 'properties': {'code': 'SAME', 'title': 'Один'}, 'geometry': {'type': 'Polygon', 'coordinates': [[[40, 46], [40.1, 46], [40.1, 46.1], [40, 46.1], [40, 46]]]}},
+            {'type': 'Feature', 'properties': {'code': 'SAME', 'title': 'Два'}, 'geometry': {'type': 'Polygon', 'coordinates': [[[40.2, 46], [40.3, 46], [40.3, 46.1], [40.2, 46.1], [40.2, 46]]]}},
+        ],
+    }
+    dup_res = client.post('/api/upload-map', files={'file': ('dup.geojson', json.dumps(dup_gj).encode(), 'application/geo+json')}, data={'region_name': 'Дубли ID'})
+    assert dup_res.status_code == 200
+    dup_id = dup_res.json()['id']
+    assert client.patch(f'/api/admin/user-maps/{dup_id}/versions/1/configure', json={
+        'name_field': 'title', 'id_field': 'code', 'source': 'Тест', 'license': 'Тест'
+    }).status_code == 200
+    ver_dup = client.post(f'/api/admin/user-maps/{dup_id}/versions/1/verify')
+    assert ver_dup.status_code == 400
+    assert 'code' in ver_dup.json()['detail'] and 'повторяющиеся' in ver_dup.json()['detail']
