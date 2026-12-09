@@ -273,10 +273,24 @@
         empty(box, state.groups.length ? '' : 'Учебных групп пока нет. Создайте первую группу в форме выше, чтобы пригласить студентов и выдавать задания.');
         state.groups.forEach((group) => {
             const row = item(group.name, `${group.discipline} · ${group.member_count} участников · ${group.archived ? 'архив' : 'активна'}`);
+            row.dataset.groupId = group.id;
             if (state.groupId === group.id) row.classList.add('is-highlight');
             actions(row, button(state.groupId === group.id ? 'Выбрана' : 'Открыть', () => selectGroup(group.id)));
             box.append(row);
         });
+
+        const groupSel = $('edu-asg-group');
+        if (groupSel) {
+            const prevG = groupSel.value || state.groupId || '';
+            groupSel.replaceChildren();
+            if (!state.groups.length) {
+                groupSel.add(new Option('Сначала создайте группу', ''));
+            } else {
+                state.groups.forEach((g) => groupSel.add(new Option(`${g.name} (${g.discipline})`, g.id)));
+                if (prevG && state.groups.some((g) => g.id === prevG)) groupSel.value = prevG;
+                else if (state.groups[0]) groupSel.value = state.groups[0].id;
+            }
+        }
 
         const template = $('edu-template');
         const tplVal = template.value;
@@ -318,7 +332,26 @@
     }
 
     async function selectGroup(groupId) {
+        if (state.groupId !== groupId) {
+            state.lastInviteToken = '';
+            const tokenBox = $('edu-invite-token');
+            if (tokenBox) { tokenBox.hidden = true; tokenBox.textContent = ''; }
+            const copyRow = $('edu-invite-copy-row');
+            if (copyRow) copyRow.hidden = true;
+            const copyStatus = $('edu-invite-copy-status');
+            if (copyStatus) copyStatus.textContent = '';
+        }
         state.groupId = groupId;
+        document.querySelectorAll('#edu-teacher-groups [data-group-id]').forEach((row) => {
+            const active = row.dataset.groupId === groupId;
+            row.classList.toggle('is-highlight', active);
+            const btn = row.querySelector('button');
+            if (btn) btn.textContent = active ? 'Выбрана' : 'Открыть';
+        });
+        const groupSel = $('edu-asg-group');
+        if (groupSel && Array.from(groupSel.options).some((o) => o.value === groupId)) {
+            groupSel.value = groupId;
+        }
         const group = (await api(`/api/education/groups/${groupId}`)).group;
         $('edu-selected-group').textContent = `${group.name} · ${group.discipline}${group.archived ? ' · архив' : ''}`;
         $('edu-group-management').hidden = false;
@@ -346,7 +379,7 @@
 
         const invites = (await api(`/api/education/groups/${groupId}/invites`)).invites;
         const inviteBox = $('edu-invites');
-        empty(inviteBox, invites.length ? '' : 'Приглашений пока нет. Создайте одноразовый код выше.');
+        empty(inviteBox, invites.length ? '' : 'Приглашений пока нет. Нажмите «Создать приглашение на 72 часа» выше.');
         invites.forEach((invite) => {
             const row = item(invite.revoked ? 'Отозвано' : `Действует до ${date(invite.expires_at)}`, `ID: ${invite.id}`);
             if (!invite.revoked) {
@@ -864,20 +897,29 @@
         $('edu-detail-title').textContent = `${snap.assignment_specification.title} · попытка ${submission.attempt}`;
         const body = $('edu-detail-body');
         empty(body);
+        const objCount = (snap.state.objects || []).length;
+        const cmpCount = (snap.state.compareItems || []).length;
         const summary = document.createElement('div');
         summary.className = 'edu-review-summary';
         summary.append(
             statusPill(submission.status),
-            text('strong', snap.project_title),
+            text('strong', `${snap.project_title}${submission.student_name ? ` · ${submission.student_name}` : ''}`),
             text('p', snap.description || snap.project_description || 'Без описания'),
-            text('p', `Версия задания: ${submission.assignment_version}; регион: ${regionName(snap.region)}`),
+            text('p', `Версия задания: ${submission.assignment_version}; регион: ${regionName(snap.region)}; макс. балл: ${snap.assignment_specification.max_score ?? '—'}`),
             text('p', `Слои: ${(snap.state.layers || []).filter((layer) => layer.visible).map((layer) => layer.id).join(', ') || 'не указаны'}`),
-            text('p', `Пользовательские объекты: ${(snap.state.objects || []).length}`),
+            text('p', `Пользовательские объекты: ${objCount}${cmpCount ? `; сравнений территорий: ${cmpCount}` : ''}`),
             text('p', `Критерии: ${snap.assignment_specification.rubric}`),
         );
-        const results = document.createElement('pre');
-        results.textContent = JSON.stringify({ objects: snap.state.objects || [], compareItems: snap.state.compareItems || [] }, null, 2);
-        summary.append(results);
+        if (objCount || cmpCount) {
+            const techDetails = document.createElement('details');
+            const techSum = document.createElement('summary');
+            techSum.textContent = 'Технические данные снимка (JSON)';
+            techSum.style.cursor = 'pointer';
+            const results = document.createElement('pre');
+            results.textContent = JSON.stringify({ objects: snap.state.objects || [], compareItems: snap.state.compareItems || [] }, null, 2);
+            techDetails.append(techSum, results);
+            summary.append(techDetails);
+        }
         body.append(summary);
 
         if (snap.state.analysisResults?.sentinel) {
@@ -965,22 +1007,39 @@
     }
 
     function renderNotificationsData(data) {
-        $('notifications').hidden = false;
+        const sec = $('notifications');
+        sec.hidden = false;
         $('edu-unread-count').textContent = data.unread ? `(${data.unread} новых)` : '';
         const box = $('edu-notifications-list');
         empty(box, data.items.length ? '' : 'Новых уведомлений нет.');
         data.items.forEach((entry) => {
-            const row = item(entry.message, date(entry.created_at));
+            const kindLabels = {
+                submission_new: 'Получена работа',
+                review_done: 'Работа проверена',
+                assignment_new: 'Новое задание',
+                assignment_updated: 'Задание обновлено',
+                assignment_due: 'Срок сдачи скоро истекает',
+                atlas_assigned: 'Назначен учебный атлас',
+            };
+            const headLabel = kindLabels[entry.kind] ? `${kindLabels[entry.kind]} — ${entry.message}` : entry.message;
+            const row = item(headLabel, date(entry.created_at));
             if (!entry.read_at) {
                 actions(row, button('Отметить прочитанным', async () => {
                     await api(`/api/education/notifications/${entry.id}/read`, { method: 'POST' });
                     const updated = await api('/api/education/notifications');
                     state.notifications = updated;
                     renderNotificationsData(updated);
+                    if (typeof window.refreshGeoAtlasNotifications === 'function') {
+                        window.refreshGeoAtlasNotifications();
+                    }
                 }));
             }
             box.append(row);
         });
+        if (location.hash === '#notifications' && !sec._scrolled) {
+            sec._scrolled = true;
+            setTimeout(() => sec.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+        }
     }
 
     async function copyInviteToken() {
@@ -1038,7 +1097,7 @@
             state.lastInviteToken = data.invite.token;
             const box = $('edu-invite-token');
             box.hidden = false;
-            box.textContent = `Код приглашения (показывается один раз): ${data.invite.token}`;
+            box.textContent = `Код приглашения на 72 часа (передайте группе; отображается в этом окне): ${data.invite.token}`;
             if ($('edu-invite-copy-row')) $('edu-invite-copy-row').hidden = false;
             if ($('edu-invite-copy-status')) $('edu-invite-copy-status').textContent = '';
             await selectGroup(state.groupId);
@@ -1070,8 +1129,10 @@
         $('edu-assignment-form').addEventListener('submit', (event) => {
             event.preventDefault();
             run(async () => {
-                if (!state.groupId) throw new Error('Сначала выберите учебную группу');
-                const url = state.assignmentId ? `/api/education/assignments/${state.assignmentId}` : `/api/education/groups/${state.groupId}/assignments`;
+                const chosenGroup = formValue(event.target, 'group_id') || state.groupId;
+                if (!chosenGroup) throw new Error('Сначала создайте или выберите учебную группу');
+                state.groupId = chosenGroup;
+                const url = state.assignmentId ? `/api/education/assignments/${state.assignmentId}` : `/api/education/groups/${chosenGroup}/assignments`;
                 await api(url, { method: state.assignmentId ? 'PUT' : 'POST', body: JSON.stringify(assignmentBody()) });
                 resetAssignment();
                 await refresh();
@@ -1085,7 +1146,9 @@
         $('edu-join-form').addEventListener('submit', (event) => {
             event.preventDefault();
             run(async () => {
-                await api('/api/education/join', { method: 'POST', body: JSON.stringify({ token: formValue(event.target, 'token') }) });
+                const tok = formValue(event.target, 'token');
+                if (!tok) throw new Error('Введите код приглашения преподавателя.');
+                await api('/api/education/join', { method: 'POST', body: JSON.stringify({ token: tok }) });
                 event.target.reset();
                 await refresh();
             });

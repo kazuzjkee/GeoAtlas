@@ -4466,7 +4466,7 @@ function showHint() {
         const ht = document.getElementById('hint-text');
         const hc = document.getElementById('hint-container');
         if (ht) ht.textContent = question.hint;
-        if (hc) ht.style.display = 'block';
+        if (hc) hc.style.display = 'block';
     }
 }
 
@@ -4874,7 +4874,10 @@ function showDistrictInfoCard(districtName, explicitOktmo) {
         </div>
     `;
     card.style.display = 'block';
-    setTimeout(() => renderDistrictMetricChart('pop'), 40);
+    setTimeout(() => {
+        try { card.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (_) {}
+        renderDistrictMetricChart('pop');
+    }, 40);
 }
 
 function closeInfoCard() {
@@ -4914,6 +4917,19 @@ function setupDistrictClickListeners() {
             }
         }
     });
+
+    if (!map._gaCenterPopupBound) {
+        map._gaCenterPopupBound = true;
+        map.on('popupopen', (ev) => {
+            if (currentQuiz !== null) return;
+            const el = ev?.popup?.getElement?.();
+            if (!el) return;
+            const txt = (el.textContent || '').trim();
+            if (!txt) return;
+            const hit = (EMBEDDED_NEIGHBORS || []).find((d) => d.center && txt.includes(d.center));
+            if (hit) showDistrictInfoCard(hit.name);
+        });
+    }
 }
 
 function generateExamToken(studentInfo, sc, maxSc, st, violations) {
@@ -5129,7 +5145,25 @@ function showResults() {
         else if (accuracy >= 45) { message = 'Удовлетворительно.'; emoji = '📚'; }
         else { message = 'Попробуйте ещё раз!'; emoji = '💪'; }
 
-        const studentLine = studentInfo ? `<p style="margin: 4px 0; font-size: 13px; color: #0284C7;">Студент: <strong>${escapeHtml(studentInfo.name)}</strong> (${escapeHtml(studentInfo.group)})</p>` : '';
+        const studentLine = studentInfo ? `<p style="margin: 4px 0; font-size: 13px; color: #0284C7;">Студент: <strong>${escapeHtml(studentInfo.name)}</strong>${studentInfo.group ? ` (${escapeHtml(studentInfo.group)})` : ''}</p>` : '';
+        const mistakes = Array.isArray(currentSessionMistakesDetails) ? currentSessionMistakesDetails : [];
+        const uniqueMistakes = [];
+        const seenMistakes = new Set();
+        mistakes.forEach((m) => {
+            const key = m.targetName || m.correctAnswer || m.districtName;
+            if (!key || seenMistakes.has(key)) return;
+            seenMistakes.add(key);
+            uniqueMistakes.push(m);
+        });
+        const mistakesHtml = uniqueMistakes.length
+            ? `<div style="margin-top:12px;text-align:left;background:rgba(239,68,68,0.06);border:1px solid rgba(239,68,68,0.22);border-radius:10px;padding:10px;">
+                    <div style="font-size:12px;font-weight:700;color:#DC2626;margin-bottom:6px;">Объекты для повторения (${uniqueMistakes.length}):</div>
+                    <ul style="margin:0;padding-left:16px;font-size:11.5px;color:#334155;max-height:140px;overflow-y:auto;">
+                        ${uniqueMistakes.slice(0, 8).map((m) => `<li><strong>${escapeHtml(m.targetName || m.correctAnswer)}</strong>${m.studentAnswer ? ` — ответ: ${escapeHtml(m.studentAnswer)}` : ''}</li>`).join('')}
+                    </ul>
+                    <button type="button" onclick="openWeaknessHeatmapModal()" style="margin-top:8px;width:100%;padding:7px 10px;border-radius:8px;border:1px solid #F59E0B;background:#FFFBEB;color:#B45309;font-size:12px;font-weight:700;cursor:pointer;">🔥 Открыть слабые места и повторить</button>
+               </div>`
+            : '';
 
         rc.innerHTML = `
             <div style="font-size: 42px; margin: 10px 0;">${emoji}</div>
@@ -5137,6 +5171,7 @@ function showResults() {
             <h3 style="margin: 6px 0; color: #1E293B;">${score} из ${maxPossibleScore} баллов</h3>
             <p style="margin: 4px 0; font-size: 13px; color: #475569;">Результативность: <strong>${accuracy}%</strong></p>
             <p style="margin-top: 6px; font-size: 12px; color: #64748B;">${message}</p>
+            ${mistakesHtml}
         `;
     }
 
@@ -5522,20 +5557,19 @@ async function logoutStudent() {
 
 async function syncQuizAuthSession() {
     try {
-        const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
+        const res = await fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store' });
         if (res.ok) {
             const data = await res.json();
             if (data && data.user) {
                 localStorage.setItem('sfeduStudent', JSON.stringify(data.user));
                 updateStudentHeader();
-                return;
+                return data.user;
             }
         }
-        if (res.status === 401) {
-            localStorage.removeItem('sfeduStudent');
-            updateStudentHeader();
-        }
+        localStorage.removeItem('sfeduStudent');
+        updateStudentHeader();
     } catch (e) {}
+    return getCurrentStudentInfo();
 }
 
 function getCurrentStudentInfo() {
@@ -5590,6 +5624,28 @@ function updateStudentHeader() {
         }
     }
 
+    const adminButtons = Array.from(document.querySelectorAll('.admin-btn, .mobile-nav-item[onclick*="/admin"], .mobile-nav-item[data-role-admin]'));
+    const role = student && student.role ? String(student.role) : '';
+    const isStaff = ['admin', 'teacher', 'dean'].includes(role);
+    const cabinetHref = role === 'teacher' ? '/education' : '/admin';
+    adminButtons.forEach((btn) => {
+        if (!isStaff) {
+            btn.style.setProperty('display', 'none', 'important');
+            btn.hidden = true;
+        } else {
+            btn.hidden = false;
+            btn.style.removeProperty('display');
+            if (btn.classList.contains('mobile-nav-item')) {
+                btn.onclick = () => { window.location.href = cabinetHref; };
+                const text = role === 'teacher' ? 'Кабинет преподавателя' : 'Панель администратора';
+                btn.innerHTML = `<span class="nav-icon">👨‍🏫</span> ${text}`;
+            } else {
+                btn.onclick = () => window.open(cabinetHref, '_blank');
+                btn.title = role === 'teacher' ? 'Кабинет преподавателя (/education)' : 'Панель администратора (/admin)';
+            }
+        }
+    });
+
     // Синхронизируем мобильное меню
     const mobileProfile = document.getElementById('mobile-nav-profile-container');
     const mobileAuth = document.getElementById('mobile-nav-auth-btn');
@@ -5609,16 +5665,43 @@ function updateStudentHeader() {
 }
 window.updateStudentHeader = updateStudentHeader;
 
+function ensureQuizMapTitleAndEsc() {
+    if (typeof document === 'undefined') return;
+    if (!document.title || document.title.includes('.html') || document.title.includes('127.0.0.1')) {
+        const reg = (window.currentRegionKey || (location.pathname.includes('krasnodar') ? 'krasnodar' : location.pathname.includes('rostov') ? 'rostov' : ''));
+        const mapNames = { rostov: 'Ростовская область', krasnodar: 'Краснодарский край' };
+        document.title = mapNames[reg] ? `${mapNames[reg]} — Учебный атлас | GeoAtlas` : 'Региональный атлас | GeoAtlas';
+    }
+    if (!document._gaQuizEscBound) {
+        document._gaQuizEscBound = true;
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape') return;
+            const wm = document.getElementById('welcome-modal');
+            if (wm && wm.style.display !== 'none' && typeof closeWelcomeModal === 'function') closeWelcomeModal();
+            const am = document.getElementById('adaptive-modal');
+            if (am && am.style.display !== 'none' && typeof closeAdaptiveModal === 'function') closeAdaptiveModal();
+            const pm = document.getElementById('student-dashboard-modal') || document.getElementById('student-achievements-modal');
+            if (pm && pm.style.display !== 'none' && typeof closeStudentProfileModal === 'function') closeStudentProfileModal();
+            const hm = document.getElementById('weakness-heatmap-modal');
+            if (hm) hm.remove();
+            const lbm = document.getElementById('quiz-leaderboard-modal');
+            if (lbm && lbm.style.display !== 'none') lbm.style.display = 'none';
+        });
+    }
+}
+
 if (typeof document !== 'undefined') {
     if (document.readyState === 'loading') {
         if (typeof document.addEventListener === 'function') {
             document.addEventListener('DOMContentLoaded', () => {
                 updateStudentHeader();
+                ensureQuizMapTitleAndEsc();
                 syncQuizAuthSession();
             });
         }
     } else {
         updateStudentHeader();
+        ensureQuizMapTitleAndEsc();
         syncQuizAuthSession();
     }
 }
@@ -6168,6 +6251,7 @@ function startSyncHeartbeat(sessionId) {
 }
 
 async function checkAndApplySyncExamSession() {
+    if (!getCurrentStudentInfo()) return;
     const urlParams = new URLSearchParams(window.location.search);
     const qSessionId = urlParams.get('session_id');
     const qGroup = urlParams.get('group');
@@ -6392,14 +6476,20 @@ function showAchievementToast(ach) {
 }
 
 async function openStudentProfileModal() {
+    await syncQuizAuthSession();
+    const student = getCurrentStudentInfo();
+    if (!student || !student.email) {
+        goToMainAuth();
+        return;
+    }
+
     document.body.classList.add('modal-open');
     document.body.style.overflow = 'hidden';
 
-    const student = getCurrentStudentInfo();
     const brand = window.GEOATLAS_BRANDING || { university_short: 'ЮФУ', allowed_email_domain: 'sfedu.ru' };
-    const studentName = student ? student.name : `Студент ${brand.university_short || 'ВУЗ'}`;
-    const studentGroup = student ? student.group : 'Группа не выбрана';
-    const studentEmail = student ? student.email : `student@${brand.allowed_email_domain || 'sfedu.ru'}`;
+    const studentName = student.name || student.full_name || 'Пользователь';
+    const studentGroup = student.group || '';
+    const studentEmail = student.email;
 
     let modal = document.getElementById('student-dashboard-modal') || document.getElementById('student-achievements-modal');
     if (!modal) {
@@ -6417,6 +6507,37 @@ async function openStudentProfileModal() {
     }
 
     modal.style.display = 'flex';
+
+    if (['teacher', 'admin', 'dean'].includes(student.role)) {
+        const roleLabels = { teacher: 'Преподаватель', admin: 'Администратор', dean: 'Руководитель / Деканат' };
+        const roleLabel = roleLabels[student.role] || student.role;
+        const canAdmin = student.role === 'admin' || student.role === 'dean';
+        modal.innerHTML = `
+            <div style="background: #0B1120; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 24px; max-width: 620px; width: 100%; padding: 26px; box-shadow: 0 25px 60px rgba(0, 0, 0, 0.85); color: #F8FAFC; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
+                <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid rgba(255,255,255,0.1);padding-bottom:16px;margin-bottom:18px;gap:12px;">
+                    <div>
+                        <div style="font-size:20px;font-weight:800;color:#FFFFFF;">${escapeHtml(studentName)}</div>
+                        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;font-size:12px;">
+                            <span style="background:rgba(37,99,235,0.2);border:1px solid rgba(37,99,235,0.45);color:#93C5FD;padding:2px 8px;border-radius:6px;">🏛️ ${escapeHtml(roleLabel)}</span>
+                            <span style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);color:#CBD5E1;padding:2px 8px;border-radius:6px;">✉️ ${escapeHtml(studentEmail)}</span>
+                        </div>
+                    </div>
+                    <button onclick="closeStudentProfileModal()" style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);color:#94A3B8;font-size:22px;width:34px;height:34px;border-radius:8px;cursor:pointer;">&times;</button>
+                </div>
+                <p style="color:#CBD5E1;font-size:13.5px;line-height:1.5;margin:0 0 18px;">Управление группами, заданиями и проверкой работ доступно в кабинете преподавателя.</p>
+                <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px;">
+                    <a href="/education" class="btn btn-primary" style="text-decoration:none;">🎓 Учебные группы и задания</a>
+                    <a href="/atlases" class="btn btn-secondary" style="text-decoration:none;color:#E2E8F0;">📚 Учебные атласы</a>
+                    ${canAdmin ? '<a href="/admin" class="btn btn-secondary" style="text-decoration:none;color:#E2E8F0;">⚙️ Панель администратора</a>' : ''}
+                </div>
+                <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid rgba(255,255,255,0.1);padding-top:14px;">
+                    <button onclick="logoutStudent(); closeStudentProfileModal();" class="btn btn-secondary" style="border-color:rgba(239,68,68,0.4);color:#FCA5A5;font-size:12.5px;padding:8px 16px;">🚪 Выйти из аккаунта</button>
+                    <button onclick="closeStudentProfileModal()" class="btn btn-secondary" style="font-size:13px;padding:8px 20px;">Закрыть</button>
+                </div>
+            </div>
+        `;
+        return;
+    }
 
     const isRussiaEnabled = Boolean(window.GEOATLAS_FEATURES && window.GEOATLAS_FEATURES.russia_map_enabled);
     const loadingRegions = {
@@ -6785,8 +6906,8 @@ function renderWeaknessModal(modal, data, student) {
                         </div>
                     </div>
                     <div style="text-align:right;flex-shrink:0;">
-                        <div style="font-size:18px;font-weight:800;color:${accColor};">${obj.accuracy}%</div>
-                        <div style="font-size:10.5px;color:#64748B;">точность</div>
+                        <div style="font-size:18px;font-weight:800;color:${accColor};">${obj.accuracy != null ? `${obj.accuracy}%` : '—'}</div>
+                        <div style="font-size:10.5px;color:#64748B;">${obj.accuracy != null ? 'точность' : 'по ошибкам'}</div>
                     </div>
                 </div>
             `;
@@ -6809,10 +6930,10 @@ function renderWeaknessModal(modal, data, student) {
         const barColor = errRate > 30 ? '#EF4444' : errRate > 15 ? '#F59E0B' : '#10B981';
         typeStatsHtml += `
             <div style="background:rgba(255,255,255,0.03);border:1px solid rgba(255,255,255,0.08);border-radius:10px;padding:10px 12px;">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
-                    <span style="font-size:12px;font-weight:700;color:#CBD5E1;">${typeNames[type] || type}</span>
-                    <span style="font-size:11.5px;color:${barColor};font-weight:700;">${errs} ошибок / ${tests} тестов</span>
-                </div>
+                    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+                        <span style="font-size:12px;font-weight:700;color:#CBD5E1;">${typeNames[type] || type}</span>
+                        <span style="font-size:11.5px;color:${barColor};font-weight:700;">${errs} ${errs % 10 === 1 && errs % 100 !== 11 ? 'ошибка' : (errs % 10 >= 2 && errs % 10 <= 4 && (errs % 100 < 10 || errs % 100 >= 20) ? 'ошибки' : 'ошибок')} / ${tests} ${tests % 10 === 1 && tests % 100 !== 11 ? 'тест' : (tests % 10 >= 2 && tests % 10 <= 4 && (tests % 100 < 10 || tests % 100 >= 20) ? 'теста' : 'тестов')}</span>
+                    </div>
                 <div style="width:100%;height:5px;background:rgba(255,255,255,0.08);border-radius:999px;overflow:hidden;">
                     <div style="width:${Math.min(100, errRate)}%;height:100%;background:${barColor};border-radius:999px;"></div>
                 </div>
@@ -9536,7 +9657,7 @@ function passportSummary(data, territory, profile) {
     const population = passportAdjacentChange(territory, 'population_avg');
     if (population) statements.push(`Среднегодовая численность населения ${population.absolute >= 0 ? 'увеличилась' : 'сократилась'} на ${formatPassportVal(Math.abs(population.absolute), 'чел.')} между ${population.previous} и ${population.latest} гг. (БД ПМО).`);
     const growth = territory.indicators && territory.indicators.natural_growth;
-    if (growth && growth.latest_value != null) statements.push(`Естественный ${Number(growth.latest_value) >= 0 ? 'прирост' : 'убыль'} в ${growth.latest_year} г.: ${formatPassportVal(growth.latest_value, 'чел.', true)}; расчёт: родившиеся минус умершие.`);
+    if (growth && growth.latest_value != null) statements.push(`${Number(growth.latest_value) >= 0 ? 'Естественный прирост' : 'Естественная убыль'} в ${growth.latest_year} г.: ${formatPassportVal(growth.latest_value, 'чел.', true)}; расчёт: родившиеся минус умершие.`);
     const wage = passportComparison(data, territory, 'average_wage');
     if (wage && wage.relative != null) statements.push(`Номинальная зарплата работников крупных и средних предприятий и НКО в ${wage.year} г. ${wage.difference >= 0 ? 'выше' : 'ниже'} простого среднего по ${wage.covered} МО на ${formatPassportVal(Math.abs(wage.relative), '%')}.`);
     const land = profile && profile.land_cover && profile.land_cover.years && profile.land_cover.years['2021'];
@@ -9555,9 +9676,15 @@ function renderPassportMiniMap(profile) {
     const map = L.map(container, { zoomControl: true, scrollWheelZoom: false, attributionControl: true, preferCanvas: true });
     window._passportMiniMap = map;
     const tileStyle = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark_all' : 'voyager';
-    L.tileLayer(`/tiles/carto/${tileStyle}/{z}/{x}/{y}.png`, {
+    let miniUsingFallback = false;
+    const miniLayer = L.tileLayer(`/tiles/carto/${tileStyle}/{z}/{x}/{y}.png`, {
         attribution: '&copy; OpenStreetMap contributors &copy; CARTO', maxZoom: 18,
     }).addTo(map);
+    miniLayer.on('tileerror', () => {
+        if (miniUsingFallback) return;
+        miniUsingFallback = true;
+        miniLayer.setUrl('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}');
+    });
     const selected = L.geoJSON(profile.feature.geojson, { style: { color: '#1D4ED8', weight: 2, fillColor: '#3B82F6', fillOpacity: 0.23 } });
     map.fitBounds(selected.getBounds().pad(0.1));
     (profile.neighbors || []).forEach((neighbor) => {

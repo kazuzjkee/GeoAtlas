@@ -638,3 +638,10 @@
 - **Проверки (Python 3.11.18)**:
   - `node --check` (`public/map-manager-admin.js`, `public/admin.js`, `sw.js`) — OK; изолированный `import server` — OK; `scripts/check_geodata_quality.py` — `total=9, pass=8, warn=1, fail=0`; `docker compose config -q` — OK; `git diff --check` — OK.
   - Playwright на изолированном `:8157` (`tests/test_map_manager_browser.py`, `tests/test_admin_316_browser.py`) — **`4 passed`** (обе темы, 390/768/1366/1920/2560 px, ZIP + GeoJSON, ошибки, шаги 1–5 и реестр), плюс живая приёмка `browser` subagent (0 ошибок консоли/HTTP). Полный `pytest -v --tb=short`: **`266 passed, 120 skipped, 2 warnings`**. Далее — commit, `git push origin main` и `scripts/watch_ci.ps1` (включая Docker build + `docker_smoke.py`).
+
+## GeoAtlas 3.2.0 — Final Integration & Acceptance (09.12.2026)
+
+- Сохранён незакоммиченный набор исправлений на `main` от `1c035165`; повторный глобальный аудит не проводился. Исходный AI-исследовательский реестр: 6 P0, 12 P1, 7 групп P2 и 3 группы P3. Статусы P0/P1 проставлены в `docs/ux/user-journey-audit.md`.
+- Первый браузерный прогон 24 сценариев дал массовые 403 из-за подхваченных локальным сервером production-настроек CSRF. На новой временной SQLite с явными `ENVIRONMENT=development` и локальным `CSRF_TRUSTED_ORIGINS` прошли 22/24; два старых Education-теста ожидали мгновенный переход после отправки работы. Теперь они принимают и проверяют новый диалог подтверждения; повторный прогон обоих — 2 passed.
+- Браузерно подтверждены краткий путь новичка, fallback CARTO→Esri с правильной атрибуцией на главной, в практикуме и аналитике, а также начальная загрузка рек и водоёмов на обеих пересобранных региональных картах (desktop и 390 px). Целевые проверки — 2 passed.
+- Версия синхронизирована до 3.2.0 в `server.py`, `Dockerfile`, `sw.js` и пользовательской документации. Далее — финальные локальные проверки, commit/push и ожидание CI/Docker/GHCR.

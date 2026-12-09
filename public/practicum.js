@@ -14,8 +14,10 @@
     let selectedAnswer = '';
     let selectedName = '';
     let currentSubmissionId = '';
+    const answeredMap = new Map();
     const MUNICIPAL_COLOR = '#93C5FD';
     const SELECTED_COLOR = '#2563EB';
+    const ESRI_ATTR = 'Tiles &copy; <a href="https://www.esri.com/" target="_blank" rel="noopener noreferrer">Esri</a>';
 
     function escapeHtml(s) {
         return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -25,10 +27,31 @@
         return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark_all' : 'light_all';
     }
 
+    function esriFallbackUrl(theme) {
+        const variant = theme === 'dark' ? 'World_Dark_Gray_Base' : 'World_Light_Gray_Base';
+        return `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${variant}/MapServer/tile/{z}/{y}/{x}`;
+    }
+
+    function attachCartoFallback(layer) {
+        if (!layer || layer._cartoFallbackBound) return;
+        layer._cartoFallbackBound = true;
+        layer.on('tileerror', () => {
+            if (layer._useEsriFallback) return;
+            layer._useEsriFallback = true;
+            const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+            const control = layer._map?.attributionControl;
+            if (control) control.removeAttribution(layer.options.attribution);
+            layer.options.attribution = ESRI_ATTR;
+            if (control) control.addAttribution(ESRI_ATTR);
+            layer.setUrl(esriFallbackUrl(theme));
+        });
+    }
+
     window.addEventListener('geoatlas:theme-change', (e) => {
         if (pracTileLayer && typeof pracTileLayer.setUrl === 'function') {
-            const st = (e.detail && e.detail.theme === 'dark') ? 'dark_all' : 'light_all';
-            pracTileLayer.setUrl(`/tiles/carto/${st}/{z}/{x}/{y}.png`);
+            const theme = (e.detail && e.detail.theme === 'dark') ? 'dark' : 'light';
+            const st = theme === 'dark' ? 'dark_all' : 'light_all';
+            pracTileLayer.setUrl(pracTileLayer._useEsriFallback ? esriFallbackUrl(theme) : `/tiles/carto/${st}/{z}/{x}/{y}.png`);
         }
     });
 
@@ -81,6 +104,7 @@
             return;
         }
         pracIdx = 0;
+        answeredMap.clear();
         renderPracticumMap();
         renderCurrentTask();
     }
@@ -94,6 +118,7 @@
                 maxZoom: 14,
                 attribution: '&copy; OpenStreetMap contributors &copy; CARTO',
             }).addTo(pracMap);
+            attachCartoFallback(pracTileLayer);
             setGeoAtlasMapLegend(pracMap, [
                 { color: MUNICIPAL_COLOR, label: 'Муниципалитет' },
                 { color: SELECTED_COLOR, label: 'Выбранный муниципалитет' },
@@ -185,7 +210,7 @@
             }
         } else {
             if (choicesEl) choicesEl.style.display = 'none';
-            if (infoEl) infoEl.textContent = 'Нажмите на подходящий муниципалитет на карте слева.';
+            if (infoEl) infoEl.textContent = 'Нажмите на подходящий муниципалитет на карте.';
         }
     }
 
@@ -220,6 +245,7 @@
         });
         if (!res.ok) return;
         const data = await res.json();
+        answeredMap.set(t.task_id ?? pracIdx, !!data.is_correct);
         const ex = data.explanation || {};
         const expEl = document.getElementById('prac-explanation');
         if (expEl) {
@@ -241,8 +267,34 @@
 
     window.nextPracticumTask = function () {
         if (!pracTasks.length) return;
-        pracIdx = (pracIdx + 1) % pracTasks.length;
-        renderCurrentTask();
+        if (pracIdx < pracTasks.length - 1) {
+            pracIdx += 1;
+            renderCurrentTask();
+            return;
+        }
+        const total = pracTasks.length;
+        const answered = answeredMap.size;
+        const correct = Array.from(answeredMap.values()).filter(Boolean).length;
+        const pct = answered ? Math.round((correct / answered) * 100) : 0;
+        const expEl = document.getElementById('prac-explanation');
+        if (expEl) {
+            expEl.innerHTML = `
+                <div class="explain-box explain-ok" id="prac-session-summary">
+                    <div style="font-weight:800;font-size:15px;">🏁 Серия заданий завершена</div>
+                    <div>Всего заданий в серии: <strong>${total}</strong> · Выполнено с проверкой: <strong>${answered}</strong></div>
+                    <div>Верных ответов: <strong>${correct} из ${answered || total}</strong> (${pct}%)</div>
+                    <div style="margin-top:4px;">
+                        <button type="button" class="btn btn-primary" id="prac-restart-btn">Пройти заново</button>
+                    </div>
+                </div>
+            `;
+            document.getElementById('prac-restart-btn')?.addEventListener('click', () => {
+                pracIdx = 0;
+                answeredMap.clear();
+                renderCurrentTask();
+            });
+            document.getElementById('prac-session-summary')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
     };
 
     document.addEventListener('DOMContentLoaded', () => {

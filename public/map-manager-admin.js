@@ -206,13 +206,22 @@ function mmCreateKpiCard(label, value) {
     return card;
 }
 
+function mmPlural(n, one, few, many) {
+    const k = Math.abs(Number(n) || 0) % 100;
+    const d = k % 10;
+    if (k >= 11 && k <= 19) return many;
+    if (d === 1) return one;
+    if (d >= 2 && d <= 4) return few;
+    return many;
+}
+
 function mmRenderStructure(draft) {
     const geomTypes = (draft.geometry_types && draft.geometry_types.length) ? draft.geometry_types.join(', ') : 'Polygon / MultiPolygon';
     const sizeText = mmFormatBytes(draft.upload_size_bytes || draft.size_bytes || 0);
     const files = draft.source_files || [];
     mm('mm-step-title').textContent = '2. Структура данных';
     mm('mm-draft-badge').textContent = `Версия v${draft.version} · ${mmStatusLabel(draft.version_status || draft.status)}`;
-    mm('mm-structure').textContent = `${draft.object_count} полигонов (${geomTypes}) · CRS: ${draft.crs || 'не определена — укажите на шаге 3'} · поля: ${(draft.fields || []).join(', ')}`;
+    mm('mm-structure').textContent = `${draft.object_count} ${mmPlural(draft.object_count, 'полигон', 'полигона', 'полигонов')} (${geomTypes}) · CRS: ${draft.crs || 'не определена — укажите на шаге 3'} · поля: ${(draft.fields || []).join(', ')}`;
 
     const cardsBox = mm('mm-structure-cards');
     if (cardsBox) {
@@ -301,6 +310,9 @@ function mmPopulateDraftForm(draft) {
     mm('mm-preview-panel').hidden = true;
     mm('mm-publish-panel').hidden = true;
     mmRenderAttrPreview();
+    setTimeout(() => {
+        try { mm('mm-step-2-card')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (_) {}
+    }, 60);
 }
 
 async function handleMapUploadSubmit(event) {
@@ -419,9 +431,12 @@ async function mmConfigure() {
                 mmPreviewMap.fitBounds(mmPreviewMap.featureLayer.getBounds(), { padding: [18, 18] });
             }
         }, 60);
-        mm('mm-preview-summary').textContent = `Показано ${data.features.length} объектов. Проверьте положение на карте, кликнув по полигонам, и запустите проверку.`;
+        mm('mm-preview-summary').textContent = `Показано ${data.features.length} ${mmPlural(data.features.length, 'объект', 'объекта', 'объектов')}. Проверьте положение на карте, кликнув по полигонам, и запустите проверку.`;
         mmStep(4);
         mmNote('Предпросмотр готов. Если границы и подписи корректны, выполните финальную проверку.', 'success');
+        setTimeout(() => {
+            try { mm('mm-preview-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (_) {}
+        }, 60);
     } catch (error) {
         mmNote(`Ошибка настройки или предпросмотра: ${error.message}`, 'error');
     }
@@ -461,7 +476,10 @@ async function mmVerify() {
 
         mm('mm-publish-panel').hidden = false;
         mmStep(5);
-        mmNote(`Проверено ${mmDraft.object_count} объектов. SHA-256: ${mmDraft.sha256}`, 'success');
+        mmNote(`Проверено ${mmDraft.object_count} ${mmPlural(mmDraft.object_count, 'объект', 'объекта', 'объектов')}. SHA-256: ${mmDraft.sha256}`, 'success');
+        setTimeout(() => {
+            try { mm('mm-publish-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } catch (_) {}
+        }, 60);
         loadMapsList();
     } catch (error) {
         mmNote(`Проверка не пройдена: ${error.message}`, 'error');
@@ -494,6 +512,9 @@ async function mmPublish() {
         mmDraft = await mmRequest(`/api/admin/user-maps/${mmDraft.id}/versions/${mmDraft.version}/publish`, { method: 'POST' });
         mmNote(`Карта опубликована: /map/${mmDraft.slug}`, 'success');
         mm('mm-publish-panel').hidden = true;
+        setTimeout(() => {
+            try { mm('upload-status')?.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
+        }, 60);
         loadMapsList();
     } catch (error) {
         mmNote(`Публикация не выполнена: ${error.message}`, 'error');

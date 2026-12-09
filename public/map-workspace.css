@@ -168,6 +168,14 @@
     flex-direction: column;
     gap: 2px;
 }
+.ga-ws-export-menu.ga-ws-export-menu-fixed {
+    position: fixed;
+    right: auto;
+    z-index: 2500;
+    max-width: calc(100vw - 16px);
+    max-height: calc(100vh - 16px);
+    overflow-y: auto;
+}
 .ga-ws-export-menu[hidden] { display: none; }
 .ga-ws-export-item {
     border: none;
@@ -287,7 +295,7 @@
     inset: 0 !important;
     width: 100vw !important;
     height: 100dvh !important;
-    z-index: 1500 !important;
+    z-index: 2200 !important;
     background: var(--ws-surface);
     margin: 0 !important;
     border-radius: 0 !important;

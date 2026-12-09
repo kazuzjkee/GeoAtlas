@@ -103,10 +103,92 @@
                     <button type="button" class="nav-drawer-link ga-account-link">🎓 Вход</button>
                 </div>
             </div>`;
+        const setRoleAdminLinks = (user) => {
+            const role = user && user.role ? String(user.role) : '';
+            const isStaff = ['admin', 'teacher', 'dean'].includes(role);
+            const targetHref = role === 'teacher' ? '/education' : '/admin';
+            header.querySelectorAll('.ga-role-admin').forEach((item) => {
+                item.hidden = !isStaff;
+                if (item.tagName === 'A') {
+                    item.href = targetHref;
+                    if (role === 'teacher') {
+                        item.textContent = item.classList.contains('nav-drawer-link') ? '👨‍🏫 Кабинет преподавателя' : '👨‍🏫 Кабинет';
+                    } else if (role === 'admin' || role === 'dean') {
+                        item.textContent = item.classList.contains('nav-drawer-link') ? '⚙️ Панель администратора' : '⚙️ Админка';
+                    }
+                }
+            });
+        };
+
+        const refreshNotifications = () => {
+            const count = header.querySelector('#ga-notification-count');
+            const mobileCount = header.querySelector('#ga-mobile-notification-count');
+            const mobileToggle = header.querySelector('#ga-mobile-toggle');
+            if (header.dataset.authenticated !== 'true') {
+                if (count) { count.textContent = ''; count.hidden = true; }
+                if (mobileCount) { mobileCount.textContent = ''; mobileCount.hidden = true; }
+                if (mobileToggle) delete mobileToggle.dataset.unread;
+                return Promise.resolve();
+            }
+            return fetch('/api/education/notifications', { credentials: 'same-origin', cache: 'no-store' })
+                .then((response) => response.ok ? response.json() : null)
+                .then((data) => {
+                    const unread = Number(data && data.unread || 0);
+                    if (!unread) {
+                        if (count) { count.textContent = ''; count.hidden = true; }
+                        if (mobileCount) { mobileCount.textContent = ''; mobileCount.hidden = true; }
+                        if (mobileToggle) delete mobileToggle.dataset.unread;
+                        return;
+                    }
+                    const badgeTxt = unread > 99 ? '99+' : String(unread);
+                    if (count) { count.textContent = badgeTxt; count.hidden = false; }
+                    if (mobileCount) { mobileCount.textContent = badgeTxt; mobileCount.hidden = false; }
+                    if (mobileToggle) mobileToggle.dataset.unread = badgeTxt;
+                }).catch(() => {});
+        };
+
+        const syncHeaderAuth = (user) => {
+            const authBtn = header.querySelector('#auth-top-btn');
+            const profileBadge = header.querySelector('#student-profile-badge');
+            const badgeName = header.querySelector('#student-badge-name');
+            const badgeGroup = header.querySelector('#student-badge-group');
+            const accountLink = header.querySelector('.ga-account-link');
+            const notifLink = header.querySelector('#ga-notification-link');
+            if (user && (user.email || user.name || user.full_name)) {
+                header.dataset.authenticated = 'true';
+                header.dataset.role = user.role || '';
+                if (authBtn) { authBtn.hidden = true; authBtn.style.removeProperty('display'); }
+                if (profileBadge) { profileBadge.hidden = false; profileBadge.style.removeProperty('display'); }
+                if (badgeName) badgeName.textContent = user.name || user.full_name || 'Пользователь';
+                if (badgeGroup) badgeGroup.textContent = user.group || '';
+                if (accountLink) accountLink.textContent = '🎓 Личный кабинет';
+                setRoleAdminLinks(user);
+                if (notifLink) notifLink.hidden = false;
+                refreshNotifications();
+            } else {
+                header.dataset.authenticated = 'false';
+                header.dataset.role = '';
+                if (authBtn) { authBtn.hidden = false; authBtn.style.removeProperty('display'); }
+                if (profileBadge) { profileBadge.hidden = true; profileBadge.style.removeProperty('display'); }
+                if (badgeName) badgeName.textContent = 'Войти';
+                if (badgeGroup) badgeGroup.textContent = '';
+                if (accountLink) accountLink.textContent = '🎓 Вход';
+                setRoleAdminLinks(null);
+                if (notifLink) notifLink.hidden = true;
+                refreshNotifications();
+            }
+        };
+
+        window.syncGeoAtlasHeaderAuth = syncHeaderAuth;
+        window.refreshGeoAtlasNotifications = refreshNotifications;
+
         const openAccount = () => {
-            if (path === '/' && typeof window.openStudentProfileModal === 'function' && header.dataset.authenticated === 'true') window.openStudentProfileModal();
-            else if (path === '/' && typeof window.openAuthModal === 'function' && header.dataset.authenticated !== 'true') window.openAuthModal();
-            else location.href = header.dataset.authenticated === 'true' ? '/?open_profile=1' : '/login';
+            if (header.dataset.authenticated !== 'true') {
+                location.href = '/login';
+                return;
+            }
+            if (path === '/' && typeof window.openStudentProfileModal === 'function') window.openStudentProfileModal();
+            else location.href = '/?open_profile=1';
         };
         header.querySelector('#auth-top-btn').addEventListener('click', openAccount);
         header.querySelector('#student-profile-badge').addEventListener('click', openAccount);
@@ -125,34 +207,18 @@
         });
         const themeIcon = header.querySelector('#theme-toggle-icon');
         themeIcon.textContent = document.documentElement.dataset.theme === 'dark' ? '☀️' : '🌙';
-        if (path === '/' && new URLSearchParams(location.search).has('open_profile')) {
-            window.addEventListener('load', () => setTimeout(() => { if (typeof window.openStudentProfileModal === 'function') window.openStudentProfileModal(); }, 600), { once: true });
-        }
         fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store' }).then((response) => response.ok ? response.json() : null)
             .then((result) => {
                 const user = result && result.user;
-                if (!user) return;
-                header.dataset.authenticated = 'true';
-                header.querySelector('#auth-top-btn').hidden = true;
-                header.querySelector('#student-profile-badge').hidden = false;
-                header.querySelector('#student-badge-name').textContent = user.name || user.full_name || 'Студент';
-                header.querySelector('#student-badge-group').textContent = user.group || '';
-                header.querySelector('.ga-account-link').textContent = '🎓 Личный кабинет';
-                if (['admin', 'teacher', 'dean'].includes(user.role)) header.querySelectorAll('.ga-role-admin').forEach((item) => { item.hidden = false; });
-                header.querySelector('#ga-notification-link').hidden = false;
-                fetch('/api/education/notifications', { credentials: 'same-origin', cache: 'no-store' })
-                    .then((response) => response.ok ? response.json() : null)
-                    .then((data) => {
-                        if (!data || !data.unread) return;
-                        const count = header.querySelector('#ga-notification-count');
-                        count.textContent = data.unread > 99 ? '99+' : String(data.unread);
-                        count.hidden = false;
-                        const mobileCount = header.querySelector('#ga-mobile-notification-count');
-                        mobileCount.textContent = count.textContent;
-                        mobileCount.hidden = false;
-                        header.querySelector('#ga-mobile-toggle').dataset.unread = count.textContent;
-                    }).catch(() => {});
-            }).catch(() => {});
+                syncHeaderAuth(user || null);
+                if (user && path === '/' && new URLSearchParams(location.search).has('open_profile')) {
+                    const openWhenReady = () => {
+                        if (typeof window.openStudentProfileModal === 'function') window.openStudentProfileModal();
+                    };
+                    if (document.readyState === 'complete') setTimeout(openWhenReady, 150);
+                    else window.addEventListener('load', () => setTimeout(openWhenReady, 150), { once: true });
+                }
+            }).catch(() => { syncHeaderAuth(null); });
     }
 
     function renderSharedFooter() {

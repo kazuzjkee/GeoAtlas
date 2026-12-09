@@ -1,12 +1,30 @@
 # GeoAtlas Session Checkpoint
 
-- **Текущая задача:** GeoAtlas 3.1.7 — Geodata Diagnostics & Map Manager UX (фиксация, push в `main` и ожидание удалённых проверок CI / Docker).
+## GeoAtlas 3.2.0 — текущее состояние, 09.12.2026
+
+- Ветка `main`, исходный HEAD `1c035165`; все полезные изменения 3.2 сохранены, `.vscode/` не включать в коммит. Не создавать ветки/worktree и не запускать Swarm.
+- Изолированный браузерный стенд `127.0.0.1:8162`, временные каталоги `%TEMP%/geoatlas-ux32-final2/data` и `duel`; запускать только с `ENVIRONMENT=development` и `CSRF_TRUSTED_ORIGINS=http://127.0.0.1:8162`. Локальные настройки без явного override приводили к ложным CSRF 403. Содержимое `.env` не читалось.
+- Браузерная приёмка: из 24 сценариев 22 прошли сразу; два старых Education-теста обновлены для подтверждения отправки и затем прошли. Дополнительно 2 теста подтвердили быстрый старт, fallback CARTO→Esri с атрибуцией и автогидрографию обеих пересобранных карт.
+- Реестр статусов: все 6 P0 исправлены; 9 P1 исправлены и 3 частично. Исходные оценки AI-аудита не являются исследованием с реальными людьми; измерений удобства после правок нет.
+- Версия обновлена до 3.2.0 в `server.py`, `Dockerfile`, `sw.js`, `README.md`; создан `docs/release/geoatlas-3.2.0.md`. Следующее действие: один финальный полный pytest на Python 3.11.18, JS/inline syntax, geodata quality, изолированный import, Compose/diff, staged review, commit/push и `scripts/watch_ci.ps1`; production не развёртывать.
+
+## Архивный checkpoint начала 3.2
+
+- **Текущая задача:** GeoAtlas 3.2 — Real User Experience & Exploratory Testing (завершены этапы 1–3: изолированное UX-исследование и оформление отчёта `docs/ux/user-journey-audit.md`; переход к планированию точечных исправлений Фазы 4).
 - **Выполненные пункты:**
-  - Диагностика муниципальных паспортов разделена на build-time (`Py_Geo/shape/...`) и runtime (`public/maps/{rostov,krasnodar}_meta.json`): добавлена проверка валидности полигонов, ID, ОКТМО и покрытия `55`/`44` МО в `geodata_monitor.py`, обновлены `public/admin.js`, `scripts/docker_smoke.py`, `tests/test_geodata_quality.py`. Истинное предупреждение `preschool_places` за 2025 г. (1 МО Ростова) сохранено.
-  - Созданы синтетические примеры `public/samples/example_region.zip` и `public/samples/example_region.geojson`; улучшены сообщения валидации и метаданные предпросмотра в `map_manager.py`.
-  - Полностью обновлён мастер импорта и реестр регионов (`admin.html`, `public/map-manager-admin.css`, `public/map-manager-admin.js`, `public/admin.js`): 5 шагов, dropzone, руководства SHP/GeoJSON/QGIS, скачиваемые примеры, предпросмотр атрибутов/карты, светлая/тёмная темы, адаптивность `390–2560 px`. Версия обновлена до `3.1.7` (`server.py`, `Dockerfile`, `sw.js` `geoatlas-public-v17`), обновлена документация (`docs/map-manager.md`, `docs/release/geoatlas-3.1.7.md`, `README.md`, `docs/task-progress.md`).
-- **Незавершённые пункты:** commit (`fix: resolve passport geometry diagnostics and redesign map import wizard`), `git push origin main` и подтверждение удалённых GitHub Actions через `scripts/watch_ci.ps1`.
-- **Изменённые файлы:** `geodata_monitor.py`, `map_manager.py`, `server.py`, `Dockerfile`, `sw.js`, `admin.html`, `public/admin.js`, `public/map-manager-admin.css`, `public/map-manager-admin.js`, `public/samples/example_region.zip`, `public/samples/example_region.geojson`, `scripts/docker_smoke.py`, `tests/test_geodata_quality.py`, `tests/test_ux_map_upload.py`, `tests/test_map_manager_browser.py`, `docs/map-manager.md`, `docs/release/geoatlas-3.1.7.md`, `README.md`, `docs/task-progress.md`, `docs/development/checkpoint.md`.
-- **Результаты проверок:** Python 3.11.18 — `node --check` (3 JS) OK, `import server` OK, `check_geodata_quality.py` (`total=9, pass=8, warn=1, fail=0`), `docker compose config -q` OK, `git diff --check` OK; Playwright (`test_map_manager_browser.py` + `test_admin_316_browser.py` на `:8157`) `4/4 passed`; полный `pytest -v --tb=short` (`266 passed, 120 skipped, 2 warnings`).
-- **Последний коммит:** `6ebdc3f9444a3b702027dad3f96e6f9be92bfa65` (`main`; далее создаётся коммит `3.1.7`).
-- **Следующее необходимое действие:** выполнить commit/push в `main` и дождаться зелёного завершения `CI` и `Build and Publish Docker Image` через `scripts/watch_ci.ps1 -Sha <SHA>`.
+  - База для аудита: GeoAtlas 3.1.7 (`1c03516`), обе удалённые проверки CI/Docker зелёные; ветка `main`.
+  - Поднят и затем корректно остановлен/очищен изолированный UX-стенд (`127.0.0.1:8160` + тестовая почта `127.0.0.1:8169` на временной БД без затрагивания рабочей БД или volume).
+  - Проведено 7 независимых UI-only исследовательских прогонов (без чтения кода и без подсказок URL):
+    1. Новый пользователь (`novice.ux`, оценка **6.0 / 10**)
+    2. Студент-географ (`student.ux`, оценка **6.2 / 10**)
+    3. Преподаватель географии (`teacher.ux`, оценка **5.0 / 10**)
+    4. Исследователь-географ (`researcher.ux`, оценка **6.5 / 10**)
+    5. Новый администратор (`admin.ux`, оценка **5.0 / 10**)
+    6. Мобильный пользователь (`320×740`, `390×844`, `430×932`, оценка **5.0 / 10**)
+    7. Стресс- и edge-case тестирование (оценка **6.5 / 10**)
+  - Подготовлен консолидированный аудит [docs/ux/user-journey-audit.md](file:///c:/Users/nevex/Desktop/%D0%B4%D0%B8%D0%BF%D0%BB%D0%BE%D0%BC/docs/ux/user-journey-audit.md) с выделением подтверждённых P0 (6 шт.), P1 (12 шт.), P2 (7 шт.) и P3 проблем, проверкой скриншотов и разделением багов продукта от особенностей тестовой среды.
+- **Ключевые подтверждённые P0/P1 проблемы для плана Фазы 4:**
+  - P0: подмена данных студента (`Анна Новикова` / `null%`) на `rostov_quiz_map.html`; видимая студенту кнопка `Кабинет` → `/admin` (403 JSON) и неправильная маршрутизация/доступ преподавателя на `/admin`; `GET /api/student/dashboard` (403) + фиктивные метрики в профиле преподавателя и демо-модалке до входа; `HTTP 405` при загрузке связанных заданий в `/atlases`; сырой `HTTP 409` JSON на кнопке экспорта Moodle/1C; перекрытие боковых панелей без `✕` в мобильном `/laboratory`.
+  - P1: сломанное состояние шапки после logout/потери сессии (нет «Войти», остаётся `🔔`); обрезка тулбара и меню `Экспорт ▾` в `/laboratory`; неработающие `Подписи МО` (`glyphs`) и обрезка A4-предпросмотра в `/studio`; сброс карты в zoom 0 в `/analytics`; отсутствие итогового экрана 10/10 и обрезка фильтров в `/practicum`; дубликаты проектов при double-click в `/laboratory` и `/studio` + отсутствие `beforeunload`; проблемы карты РО (`quiz` подсказка, автоскролл геосправки, поиск); баги `/education` (утечка баннера инвайта, выбор группы, уведомления); контраст графиков и таблица качества геоданных на `/admin`; мобильные горизонтальные переполнения.
+- **Изменённые файлы (текущий этап):** `docs/ux/user-journey-audit.md`, `docs/development/checkpoint.md` (исходный код приложения ещё не менялся).
+- **Следующее необходимое действие:** вернуться в режим планирования (`enter_plan_mode`), изучить конкретные затронутые файлы исходного кода и составить точечный план исправлений Фазы 4 и целевой верификации (Playwright + pytest на Python 3.11).

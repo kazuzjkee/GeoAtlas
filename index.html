@@ -798,8 +798,24 @@
             justify-content: center;
             gap: 14px;
             flex-wrap: wrap;
-            margin-bottom: 34px;
+            margin-bottom: 16px;
         }
+
+        .hero-quick-start {
+            max-width: 740px;
+            margin: 0 auto 18px;
+            padding: 10px 16px;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            background: var(--bg-card);
+            color: var(--text-main);
+            text-align: left;
+            font-size: 13px;
+            line-height: 1.5;
+        }
+        .hero-quick-start summary { cursor: pointer; font-weight: 700; }
+        .hero-quick-start p { margin: 8px 0 0; }
+        .hero-quick-start a { color: var(--primary, #2563eb); text-decoration: underline; }
 
         .hero-btn-main {
             padding: 12px 24px;
@@ -2208,6 +2224,10 @@
             display: flex;
             align-items: center;
             gap: 14px;
+            min-width: 0;
+        }
+        .arch-card-header > div {
+            min-width: 0;
         }
 
         .arch-icon-box {
@@ -2231,6 +2251,7 @@
             font-weight: 800;
             color: var(--text-main, #0F172A);
             line-height: 1.3;
+            overflow-wrap: anywhere;
         }
 
         .arch-subtitle {
@@ -3297,6 +3318,9 @@
             #index-duel-modal div[style*="grid-template-columns: 1fr 1fr"] {
                 grid-template-columns: 1fr !important;
             }
+            .passport-showcase-card > div { min-width: 0; }
+            .dash-modal-footer { flex-wrap: wrap; gap: 10px; }
+            .dash-modal-footer > * { flex: 1 1 auto; text-align: center; }
         }
         @media (max-height: 540px) {
             #index-duel-modal > div,
@@ -4329,7 +4353,7 @@
             </h1>
             
             <p class="hero-description">
-                Образовательная веб-ГИС ЮФУ (GeoAtlas 3.0): интерактивные учебные атласы, региональные карты, муниципальные паспорта, 3D-рельеф Copernicus DEM и пространственная лаборатория для самостоятельного исследования территорий.
+                Образовательная веб-ГИС ЮФУ (GeoAtlas 3.2.0): интерактивные учебные атласы, региональные карты, муниципальные паспорта, 3D-рельеф Copernicus DEM и пространственная лаборатория для самостоятельного исследования территорий.
             </p>
             
             <div class="hero-actions">
@@ -4347,6 +4371,13 @@
                     <span>Источники и методология</span>
                 </a>
             </div>
+
+            <details class="hero-quick-start" id="quick-start">
+                <summary>Впервые в GeoAtlas? С чего начать и как получить задание</summary>
+                <p>1. <a href="/rostov_quiz_map.html">Откройте карту региона</a> и выберите учебный режим. Для карт нужен вход в аккаунт.</p>
+                <p>2. Если преподаватель выдал код группы, откройте <a href="/education">«Мои исследования и задания»</a> и введите код в разделе учебной группы. Без кода учебное задание не появится.</p>
+                <p>3. Для самостоятельной работы используйте <a href="/practicum">практикум</a> или <a href="/dictionary">словарь</a>. <a href="/methodology">Источники и методология</a> объясняют происхождение данных.</p>
+            </details>
 
             <!-- ПЛАВАЮЩИЙ БЛОК KPI МЕТРИК -->
             <div class="hero-kpi-bar">
@@ -4433,7 +4464,7 @@
             </h3>
             <div class="search-box">
                 <span class="search-icon" aria-hidden="true">🔍</span>
-                <input type="text" id="searchInput" aria-label="Поиск региона или района" placeholder="Поиск региона или района..." autocomplete="off">
+                <input type="text" id="searchInput" aria-label="Поиск региона или карты" placeholder="Поиск региона или карты..." autocomplete="off">
             </div>
         </div>
 
@@ -5427,17 +5458,35 @@
                     keyboard: false
                 });
 
-                // Подложка CartoDB с поддержкой темной/светлой темы
+                // Подложка CartoDB с поддержкой темной/светлой темы и fallback на Esri при недоступности
                 const isDarkTheme = (document.documentElement.getAttribute('data-theme') || 'light') === 'dark';
                 const initialTileStyle = isDarkTheme ? 'dark_all' : 'light_all';
+                let heroUsingFallback = false;
+                const heroEsriUrl = (dark) => dark
+                    ? 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/{z}/{y}/{x}'
+                    : 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}';
                 const heroTileLayer = L.tileLayer(`/tiles/carto/${initialTileStyle}/{z}/{x}/{y}.png`, {
                     maxZoom: 19,
                     attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
                 }).addTo(heroMap);
+                heroTileLayer.on('tileerror', () => {
+                    if (heroUsingFallback) return;
+                    heroUsingFallback = true;
+                    const darkNow = (document.documentElement.getAttribute('data-theme') || 'light') === 'dark';
+                    const control = heroTileLayer._map?.attributionControl;
+                    if (control) control.removeAttribution(heroTileLayer.options.attribution);
+                    heroTileLayer.options.attribution = 'Tiles &copy; <a href="https://www.esri.com/" target="_blank" rel="noopener noreferrer">Esri</a>';
+                    if (control) control.addAttribution(heroTileLayer.options.attribution);
+                    heroTileLayer.setUrl(heroEsriUrl(darkNow));
+                });
 
                 window.addEventListener('geoatlas:theme-change', (e) => {
                     const isDark = e.detail && e.detail.theme === 'dark';
                     if (heroTileLayer) {
+                        if (heroUsingFallback) {
+                            heroTileLayer.setUrl(heroEsriUrl(isDark));
+                            return;
+                        }
                         const curUrl = heroTileLayer._url || '';
                         if (isDark && curUrl.includes('light_all')) {
                             heroTileLayer.setUrl(curUrl.replace('light_all', 'dark_all'));
@@ -5818,6 +5867,7 @@
             }
             navigator.serviceWorker?.controller?.postMessage({ type: 'GEOATLAS_LOGOUT' });
             updateStudentHeader();
+            window.syncGeoAtlasHeaderAuth?.(null);
         }
 
         async function syncAuthSession() {
@@ -5983,15 +6033,86 @@
             }
         }
 
+        function _formatWeakSpotType(type) {
+            const labels = {
+                district: 'Район',
+                river: 'Река',
+                center: 'Центр',
+                neighbor: 'Топология',
+                puzzle: 'Пазл',
+                search_indicator: 'Поиск по показателю',
+                nomenclature: 'Номенклатура',
+                land_cover: 'Земной покров',
+                interpretation: 'Интерпретация карты'
+            };
+            return labels[type] || type || 'Объект';
+        }
+
+        function _profileVerifyBadge(email, brand) {
+            const dom = (brand && brand.allowed_email_domain || 'sfedu.ru').toLowerCase();
+            if (email && String(email).toLowerCase().endsWith('@' + dom)) {
+                return `🛡️ Верифицирован (${escapeHtml(brand.university_short || 'ЮФУ')})`;
+            }
+            return '✉️ Почта подтверждена';
+        }
+
+        function _renderStaffProfileContent(modal, user, brand) {
+            const roleLabels = { teacher: 'Преподаватель', admin: 'Администратор', dean: 'Руководитель / Деканат' };
+            const roleLabel = roleLabels[user.role] || user.role;
+            const canAdmin = user.role === 'admin' || user.role === 'dean';
+            modal.innerHTML = `
+                <div class="dash-modal-card" role="dialog" aria-modal="true" aria-label="Профиль пользователя">
+                    <div class="dash-modal-header">
+                        <div class="dash-profile-row">
+                            <div class="dash-avatar">${user.role === 'admin' ? '⚙️' : '👨‍🏫'}</div>
+                            <div class="dash-profile-meta">
+                                <div class="dash-student-name">${escapeHtml(user.name || user.full_name || 'Сотрудник')}</div>
+                                <div class="dash-badges-row">
+                                    <span class="dash-pill dash-pill-group">🏛️ ${escapeHtml(roleLabel)}</span>
+                                    ${user.group ? `<span class="dash-pill dash-pill-group">👥 ${escapeHtml(user.group)}</span>` : ''}
+                                    <span class="dash-pill dash-pill-email">✉️ ${escapeHtml(user.email || '')}</span>
+                                    <span class="dash-pill dash-pill-verified">${_profileVerifyBadge(user.email, brand)}</span>
+                                </div>
+                            </div>
+                        </div>
+                        <button onclick="closeStudentDashboardModal()" class="dash-close-btn" title="Закрыть">&times;</button>
+                    </div>
+                    <p style="color:#CBD5E1;font-size:13.5px;line-height:1.5;margin:0 0 18px;">
+                        Вы авторизованы с ролью <strong>${escapeHtml(roleLabel)}</strong>. Управление учебными группами, заданиями и проверкой работ находится в рабочем пространстве преподавателя.
+                    </p>
+                    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:20px;">
+                        <a href="/education" class="btn btn-primary" style="text-decoration:none;">🎓 Учебные группы и задания</a>
+                        <a href="/atlases" class="btn btn-primary" style="text-decoration:none;">📚 Учебные атласы</a>
+                        ${canAdmin ? '<a href="/admin" class="btn btn-secondary" style="text-decoration:none;">⚙️ Панель администратора</a>' : ''}
+                        <a href="/account/privacy" class="btn btn-secondary" style="text-decoration:none;">🔒 Конфиденциальность и ПДн</a>
+                    </div>
+                    <div class="dash-modal-footer" style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid rgba(255,255,255,0.1);padding-top:16px;margin-top:12px;">
+                        <button onclick="logoutStudent(); closeStudentDashboardModal();" class="btn btn-secondary" style="border-color:rgba(239,68,68,0.4);color:#FCA5A5;font-size:12.5px;padding:8px 16px;">
+                            🚪 Выйти из аккаунта
+                        </button>
+                        <button onclick="closeStudentDashboardModal()" class="btn btn-secondary" style="font-size:13px;padding:8px 22px;">
+                            Закрыть
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
         async function openStudentDashboardModal() {
+            await syncAuthSession();
+            const student = getCurrentStudentInfo();
+            if (!student || !student.email) {
+                window.location.href = '/login';
+                return;
+            }
+
             document.body.classList.add('modal-open');
             document.body.style.overflow = 'hidden';
 
-            const student = getCurrentStudentInfo();
             const brand = window.GEOATLAS_BRANDING || { university_short: 'ЮФУ', allowed_email_domain: 'sfedu.ru' };
-            const studentName = student ? student.name : `Студент ${brand.university_short || 'ВУЗ'}`;
-            const studentGroup = student ? student.group : 'Группа не выбрана';
-            const studentEmail = student ? student.email : `student@${brand.allowed_email_domain || 'sfedu.ru'}`;
+            const studentName = student.name || student.full_name || 'Пользователь';
+            const studentGroup = student.group || '';
+            const studentEmail = student.email;
 
             let modal = document.getElementById('student-dashboard-modal');
             if (!modal) {
@@ -6010,53 +6131,65 @@
 
             modal.style.display = 'flex';
 
-            // Первичный быстрый рендер
+            if (['teacher', 'admin', 'dean'].includes(student.role)) {
+                _renderStaffProfileContent(modal, student, brand);
+                return;
+            }
+
+            // Первичный рендер (без фиктивных значений)
             const isRussiaEnabled = Boolean(window.GEOATLAS_FEATURES && window.GEOATLAS_FEATURES.russia_map_enabled);
             const initialRegions = {
-                rostov: { name: 'Ростовская область', tag: 'Пилотный полигон ЮФО • 55 районов', icon: '🌻', avg_accuracy: 85, tests_count: 1, status: 'Загрузка...' },
-                krasnodar: { name: 'Краснодарский край', tag: 'Кубань и Черноморье • 44 округа', icon: '🍇', avg_accuracy: 92, tests_count: 1, status: 'Загрузка...' }
+                rostov: { name: 'Ростовская область', tag: 'Пилотный полигон ЮФО • 55 районов', icon: '🌻', avg_accuracy: null, tests_count: 0, status: 'Загрузка...' },
+                krasnodar: { name: 'Краснодарский край', tag: 'Кубань и Черноморье • 44 округа', icon: '🍇', avg_accuracy: null, tests_count: 0, status: 'Загрузка...' }
             };
             /* RUSSIA_MAP_FEATURE_START */
             if (isRussiaEnabled) {
-                initialRegions.russia = { name: 'Российская Федерация', tag: 'Общероссийский срез • 89 субъектов', icon: '🇷🇺', avg_accuracy: 78, tests_count: 0, status: 'Загрузка...' };
+                initialRegions.russia = { name: 'Российская Федерация', tag: 'Общероссийский срез • 89 субъектов', icon: '🇷🇺', avg_accuracy: null, tests_count: 0, status: 'Загрузка...' };
             }
             /* RUSSIA_MAP_FEATURE_END */
             renderDashboardContent(modal, {
                 student: { name: studentName, group: studentGroup, email: studentEmail },
-                stats: { total_tests: '...', avg_accuracy: '...', total_score: '...', integrity: 100 },
+                stats: { total_tests: '…', avg_accuracy: null, total_score: 0, integrity: 100 },
                 regions: initialRegions,
                 recent_history: [],
                 loading: true
             });
 
             // Загрузка детальных данных с бэкенда
+            let dashError = '';
             try {
-                const res = await fetch(`/api/student/dashboard?email=${encodeURIComponent(studentEmail)}&name=${encodeURIComponent(studentName)}`);
+                const res = await fetch(`/api/student/dashboard?email=${encodeURIComponent(studentEmail)}&name=${encodeURIComponent(studentName)}`, { credentials: 'same-origin' });
                 if (res.ok) {
                     const data = await res.json();
                     renderDashboardContent(modal, { ...data, loading: false });
                     return;
                 }
+                if (res.status === 401) {
+                    closeStudentDashboardModal();
+                    window.location.href = '/login';
+                    return;
+                }
+                dashError = `Не удалось загрузить учебную статистику (HTTP ${res.status}).`;
             } catch(e) {
-                console.warn('Dashboard fetch fallback to local:', e);
+                dashError = 'Ошибка сети при загрузке учебной статистики.';
             }
 
-            // Фоллбэк
-            const fallbackRegions = {
-                rostov: { name: 'Ростовская область', tag: 'Пилотный полигон ЮФО • 55 районов', icon: '🌻', avg_accuracy: 85, tests_count: 1, status: 'Освоено (Хорошо)' },
-                krasnodar: { name: 'Краснодарский край', tag: 'Кубань и Черноморье • 44 округа', icon: '🍇', avg_accuracy: 92, tests_count: 1, status: 'Освоено (Отлично)' }
+            const emptyRegions = {
+                rostov: { name: 'Ростовская область', tag: 'Пилотный полигон ЮФО • 55 районов', icon: '🌻', avg_accuracy: null, tests_count: 0, status: 'Нет данных' },
+                krasnodar: { name: 'Краснодарский край', tag: 'Кубань и Черноморье • 44 округа', icon: '🍇', avg_accuracy: null, tests_count: 0, status: 'Нет данных' }
             };
             /* RUSSIA_MAP_FEATURE_START */
             if (isRussiaEnabled) {
-                fallbackRegions.russia = { name: 'Российская Федерация', tag: 'Общероссийский срез • 89 субъектов', icon: '🇷🇺', avg_accuracy: 78, tests_count: 0, status: 'В процессе изучения' };
+                emptyRegions.russia = { name: 'Российская Федерация', tag: 'Общероссийский срез • 89 субъектов', icon: '🇷🇺', avg_accuracy: null, tests_count: 0, status: 'Нет данных' };
             }
             /* RUSSIA_MAP_FEATURE_END */
             renderDashboardContent(modal, {
                 student: { name: studentName, group: studentGroup, email: studentEmail },
-                stats: { total_tests: 1, avg_accuracy: 92, total_score: 55, integrity: 100 },
-                regions: fallbackRegions,
+                stats: { total_tests: 0, avg_accuracy: null, total_score: 0, integrity: null },
+                regions: emptyRegions,
                 recent_history: [],
-                loading: false
+                loading: false,
+                error: dashError
             });
         }
 
@@ -6109,7 +6242,7 @@
                     icon: '🌻',
                     url: 'public/maps/rostov_quiz_map.html',
                     gradient: 'linear-gradient(90deg, #2563EB, #10B981)',
-                    data: regionsData.rostov || { avg_accuracy: 85, tests_count: 1, status: 'Освоено (Отлично)' }
+                    data: regionsData.rostov || { avg_accuracy: null, tests_count: 0, status: 'Нет завершённых тестов' }
                 },
                 {
                     key: 'krasnodar',
@@ -6118,7 +6251,7 @@
                     icon: '🍇',
                     url: 'public/maps/krasnodar_quiz_map.html',
                     gradient: 'linear-gradient(90deg, #F59E0B, #10B981)',
-                    data: regionsData.krasnodar || { avg_accuracy: 92, tests_count: 1, status: 'Освоено (Отлично)' }
+                    data: regionsData.krasnodar || { avg_accuracy: null, tests_count: 0, status: 'Нет завершённых тестов' }
                 }
             ];
             /* RUSSIA_MAP_FEATURE_START */
@@ -6130,7 +6263,7 @@
                     icon: '🇷🇺',
                     url: 'public/maps/russia_quiz_map.html',
                     gradient: 'linear-gradient(90deg, #6366F1, #38BDF8)',
-                    data: regionsData.russia || { avg_accuracy: 78, tests_count: 0, status: 'В процессе изучения' }
+                    data: regionsData.russia || { avg_accuracy: null, tests_count: 0, status: 'Нет завершённых тестов' }
                 });
             }
             /* RUSSIA_MAP_FEATURE_END */
@@ -6175,7 +6308,7 @@
                     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 10px;border-radius:8px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.08);">
                         <div>
                             <strong style="color:#F8FAFC;font-size:13px;">${escapeHtml(w.name)}</strong>
-                            <div style="font-size:11.5px;color:#94A3B8;">Ошибок: ${w.errors} · Тип: ${escapeHtml(w.type)} · ${w.has_valid_accuracy && w.accuracy !== null ? `Точность: ${w.accuracy}%` : 'Без расчёта % (лог ошибок)'} · ${escapeHtml(w.last_date || '—')}</div>
+                            <div style="font-size:11.5px;color:#94A3B8;">Ошибок: ${w.errors} · ${escapeHtml(_formatWeakSpotType(w.type))} · ${w.has_valid_accuracy && w.accuracy !== null ? `Точность: ${w.accuracy}%` : 'По журналу ошибок'} · ${escapeHtml(w.last_date || '—')}</div>
                         </div>
                         <a href="${w.term_slug ? `/dictionary/${encodeURIComponent(w.term_slug)}` : '/practicum'}" class="btn btn-secondary" style="font-size:11px;padding:4px 9px;text-decoration:none;">Повторить →</a>
                     </div>
@@ -6221,7 +6354,7 @@
             }
 
             modal.innerHTML = `
-                <div class="dash-modal-card">
+                <div class="dash-modal-card" role="dialog" aria-modal="true" aria-label="Личный кабинет">
                     <!-- ШАПКА ПРОФИЛЯ -->
                     <div class="dash-modal-header">
                         <div class="dash-profile-row">
@@ -6231,12 +6364,14 @@
                                 <div class="dash-badges-row">
                                     <span class="dash-pill dash-pill-group">👥 ${escapeHtml(data.student.group || 'Группа не указана')}</span>
                                     <span class="dash-pill dash-pill-email">✉️ ${escapeHtml(data.student.email || '')}</span>
-                                    <span class="dash-pill dash-pill-verified">🛡️ Верифицирован (${escapeHtml(brand.university_short || 'ВУЗ')})</span>
+                                    <span class="dash-pill dash-pill-verified">${_profileVerifyBadge(data.student.email, brand)}</span>
                                 </div>
                             </div>
                         </div>
                         <button onclick="closeStudentDashboardModal()" class="dash-close-btn" title="Закрыть">&times;</button>
                     </div>
+
+                    ${data.error ? `<div role="alert" style="padding:10px 12px;margin-bottom:16px;border:1px solid rgba(248,113,113,0.5);border-radius:10px;background:rgba(239,68,68,0.12);color:#FCA5A5;font-size:12.5px;display:flex;justify-content:space-between;align-items:center;gap:10px;"><span>${escapeHtml(data.error)}</span><button type="button" onclick="openStudentDashboardModal()" class="btn btn-secondary" style="padding:4px 10px;font-size:11.5px;">Повторить</button></div>` : ''}
 
                     <!-- МИНИ-KPI КАРТОЧКИ -->
                     <div class="dash-kpi-grid">
@@ -6258,7 +6393,7 @@
                         <div class="dash-kpi-card">
                             <span class="dash-kpi-label">📖 Термины</span>
                             <span class="dash-kpi-val" style="color: #A78BFA;">${termsSt.viewed_count ?? 0} / ${termsSt.repeating_count ?? 0} / ${termsSt.verified_count ?? 0}</span>
-                            <span class="dash-kpi-sub">Просм. / Повт. / Пров.</span>
+                            <span class="dash-kpi-sub">Изучено / Повтор / Пров.</span>
                         </div>
                     </div>
 
@@ -6282,7 +6417,7 @@
                     <div style="margin-bottom: 24px;">
                         <div class="dash-section-title">
                             <span>🗺️ Освоение учебных регионов</span>
-                            <span style="font-size: 12px; font-weight: 500; color: #94A3B8;">3 ключевых полигона РФ</span>
+                            <span style="font-size: 12px; font-weight: 500; color: #94A3B8;">${regionList.length} ${regionList.length === 2 ? 'учебных региона' : 'учебных регионов'}</span>
                         </div>
                         <div class="dash-regions-list">
                             ${regionsHtml}
@@ -6328,7 +6463,7 @@
                     </div>
 
                     <!-- ПОДВАЛ МОДАЛКИ -->
-                    <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid rgba(255, 255, 255, 0.1); padding-top: 16px; margin-top: 20px;">
+                    <div class="dash-modal-footer" style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid rgba(255, 255, 255, 0.1); padding-top: 16px; margin-top: 20px;">
                         <button onclick="logoutStudent(); closeStudentDashboardModal();" class="btn btn-secondary" style="border-color: rgba(239, 68, 68, 0.4); color: #FCA5A5; font-size: 12.5px; padding: 8px 16px;">
                             🚪 Выйти из аккаунта
                         </button>
@@ -6360,6 +6495,13 @@
         window.openStudentProfileModal = openStudentDashboardModal;
         window.closeStudentDashboardModal = closeStudentDashboardModal;
         window.closeStudentProfileModal = closeStudentDashboardModal;
+        document.addEventListener('keydown', (e) => {
+            if (e.key !== 'Escape') return;
+            const dashModal = document.getElementById('student-dashboard-modal');
+            if (dashModal && dashModal.style.display === 'flex') closeStudentDashboardModal();
+            const weakModal = document.getElementById('weakness-heatmap-modal');
+            if (weakModal) weakModal.remove();
+        });
 
         async function openWeaknessHeatmapModal() {
             const student = getCurrentStudentInfo();
@@ -6578,13 +6720,20 @@
 
         function updateStudentHeader() {
             const student = getCurrentStudentInfo();
+            if (typeof window.syncGeoAtlasHeaderAuth === 'function') {
+                window.syncGeoAtlasHeaderAuth(student);
+            }
             const authBtn = document.getElementById('auth-top-btn');
             const profileBadge = document.getElementById('student-profile-badge');
 
             if (student) {
-                if (authBtn) authBtn.style.display = 'none';
+                if (authBtn) {
+                    authBtn.hidden = true;
+                    authBtn.style.removeProperty('display');
+                }
                 if (profileBadge) {
-                    profileBadge.style.display = 'flex';
+                    profileBadge.hidden = false;
+                    profileBadge.style.removeProperty('display');
                     const nameEl = document.getElementById('student-badge-name');
                     const groupEl = document.getElementById('student-badge-group');
                     if (nameEl) {
@@ -6599,8 +6748,14 @@
                     }
                 }
             } else {
-                if (authBtn) authBtn.style.display = 'inline-flex';
-                if (profileBadge) profileBadge.style.display = 'none';
+                if (authBtn) {
+                    authBtn.hidden = false;
+                    authBtn.style.removeProperty('display');
+                }
+                if (profileBadge) {
+                    profileBadge.hidden = true;
+                    profileBadge.style.removeProperty('display');
+                }
             }
         }
 
@@ -7327,6 +7482,12 @@
         }
 
         async function checkActiveExamSession() {
+            const student = getCurrentStudentInfo();
+            if (!student || !student.email) {
+                const banner = document.getElementById('student-active-exam-banner');
+                if (banner) banner.style.display = 'none';
+                return;
+            }
             let session = null;
             let serverNow = Date.now();
 
@@ -7368,7 +7529,6 @@
 
             if (isExamBannerDismissed) return;
 
-            const student = getCurrentStudentInfo();
             const groupTitleEl = document.getElementById('bannerGroupTitle');
             const detailsTextEl = document.getElementById('bannerDetailsText');
             const countdownEl = document.getElementById('bannerCountdown');

@@ -434,11 +434,12 @@ docker run -p 8000:8000 geoatlas
 
 ---
 
-## 📦 Технический комплект к релизу и защите (GeoAtlas 3.0 RC — 3.1.7)
+## 📦 Технический комплект к релизу и защите (GeoAtlas 3.0 RC — 3.2.0)
 
 - [Релиз GeoAtlas 3.1.5 (UX, Education и доступность WCAG 2.2 AA)](docs/release/geoatlas-3.1.5.md)
 - [Релиз GeoAtlas 3.1.6 (административная панель, телеметрия, диагностика и резервирование)](docs/release/geoatlas-3.1.6.md)
 - [Релиз GeoAtlas 3.1.7 (диагностика паспортов и редизайн Map Manager)](docs/release/geoatlas-3.1.7.md)
+- [Релиз GeoAtlas 3.2.0 (исправления по исследованию пользовательских сценариев)](docs/release/geoatlas-3.2.0.md)
 - [Руководство по импорту карт Map Manager](docs/map-manager.md)
 - [Отчёт по доступности WCAG 2.2 AA и ограничения карт](docs/development/accessibility-report.md)
 - [Архитектура платформы](docs/release/architecture.md)

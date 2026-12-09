@@ -196,6 +196,9 @@ def register_education_routes(app: FastAPI, *, base_dir: str,
     def assignments(group_id: str | None = None, user: dict[str, Any] = auth) -> dict[str, Any]:
         return {"assignments": store.list_assignments(_account(user), user.get("role") in TEACHER_ROLES, group_id)}
 
+    def group_assignments(group_id: str, user: dict[str, Any] = auth) -> dict[str, Any]:
+        return assignments(group_id=group_id, user=user)
+
     def create_assignment(group_id: str, req: AssignmentSpecification,
                           user: dict[str, Any] = auth) -> dict[str, Any]:
         return {"assignment": _call(store.create_assignment, group_id, _teacher(user), req.model_dump())}
@@ -275,6 +278,7 @@ def register_education_routes(app: FastAPI, *, base_dir: str,
     app.add_api_route("/api/education/notifications", my_notifications, methods=["GET"])
     app.add_api_route("/api/education/notifications/{notification_id}/read", read_notification, methods=["POST"])
     app.add_api_route("/api/education/assignments", assignments, methods=["GET"])
+    app.add_api_route("/api/education/groups/{group_id}/assignments", group_assignments, methods=["GET"])
     app.add_api_route("/api/education/groups/{group_id}/assignments", create_assignment, methods=["POST"])
     app.add_api_route("/api/education/assignments/{assignment_id}", assignment, methods=["GET"])
     app.add_api_route("/api/education/assignments/{assignment_id}", update_assignment, methods=["PUT"])

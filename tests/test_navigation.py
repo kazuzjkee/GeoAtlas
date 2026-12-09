@@ -31,8 +31,8 @@ def test_unified_header_and_branding_across_pages(anon_client):
     nav_js = (BASE_DIR / "public" / "nav.js").read_text(encoding="utf-8")
     for token in ('logo-sfedu-on-dark.png', 'logo-sfedu-on-light.png', 'ИНоЗ ЮФУ',
                   'ga-more-btn', 'ga-mobile-toggle', 'ga-mobile-drawer', 'theme-toggle',
-                  "fetch('/api/auth/me'", "['admin', 'teacher', 'dean'].includes(user.role)",
-                  "'/education'", "'/api/education/notifications'"):
+                  "fetch('/api/auth/me'", "['admin', 'teacher', 'dean'].includes(role)",
+                  "role === 'teacher' ? '/education' : '/admin'", "'/api/education/notifications'"):
         assert token in nav_js
 
 

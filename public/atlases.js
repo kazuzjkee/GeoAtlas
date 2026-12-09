@@ -237,7 +237,7 @@
       $('at-reader-sub').textContent = `${c.discipline} · ${REGION_NAMES[c.region] || c.region} · ${vdata.version === 0 ? 'Черновик (v0)' : `Версия v${vdata.version}`} · Автор: ${vdata.author_name}`;
       $('at-edit-atlas-btn').hidden = !detail.can_edit;
       if ($('at-preview-banner')) $('at-preview-banner').hidden = !(detail.can_edit && vdata.version === 0);
-      if ($('at-report-btn')) $('at-report-btn').hidden = !(state.user && !detail.is_system);
+      if ($('at-report-btn')) $('at-report-btn').hidden = !(state.user && !detail.is_system && !detail.can_edit);
       $('at-open-assign-btn').hidden = !(state.isTeacher && detail.current_version > 0);
       $('at-assign-panel').hidden = true;
 
@@ -264,6 +264,12 @@
     } catch (e) { status(`Ошибка открытия атласа: ${e.message}`); }
   }
 
+  function formatChapterTitle(idx, title) {
+    const clean = String(title || '').trim();
+    if (!clean) return `Глава ${idx + 1}`;
+    return /^(?:глава\s*)?\d+\b/i.test(clean) ? clean : `${idx + 1}. ${clean}`;
+  }
+
   function renderChapterList() {
     const vdata = state.currentVersionData;
     const chs = vdata?.content?.chapters || [];
@@ -277,7 +283,7 @@
       const btn = el('button', `at-ch-btn${idx === state.activeChapterIdx ? ' active' : ''}`);
       btn.type = 'button';
       if (idx === state.activeChapterIdx) btn.setAttribute('aria-current', 'step');
-      btn.append(el('span', '', `${idx + 1}. ${ch.title}`));
+      btn.append(el('span', '', formatChapterTitle(idx, ch.title)));
       const pillTxt = pr?.self_completed_at ? '✓ Пройдено' : pr?.viewed_at ? '👁 Просмотрено' : '○ Не открыто';
       const assignMark = (vdata.assigned_chapters || []).includes(ch.id) ? ' · 📌 Назначено' : '';
       btn.append(el('span', `at-ch-pill${pr?.self_completed_at ? ' done' : ''}`, `${pillTxt}${assignMark}`));
@@ -331,7 +337,7 @@
     const body = $('at-chapter-body');
     body.replaceChildren();
     const hdr = el('header', 'at-chapter-header');
-    hdr.append(el('h2', '', `${idx + 1}. ${ch.title}`));
+    hdr.append(el('h2', '', formatChapterTitle(idx, ch.title)));
     if (ch.goal) hdr.append(el('p', 'at-muted', `Учебная цель: ${ch.goal}`));
     if (ch.sources?.length) hdr.append(el('p', 'at-muted', `Источники: ${ch.sources.join('; ')}`));
     body.append(hdr);
@@ -536,6 +542,7 @@
       for (const ch of state.currentVersionData?.content?.chapters || []) cSel.add(new Option(ch.title, ch.id));
       await loadGroupTasksForAssign();
       renderGroupProgressTable(prog.groups || []);
+      panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (e) { status(e.message); }
   }
 
@@ -545,7 +552,7 @@
     tSel.replaceChildren();
     if (!gid) return;
     try {
-      const data = await api(`/api/education/groups/${encodeURIComponent(gid)}/assignments`);
+      const data = await api(`/api/education/assignments?group_id=${encodeURIComponent(gid)}`);
       for (const a of data.assignments || []) tSel.add(new Option(a.specification?.title || a.id, a.id));
     } catch (_) {}
   }
@@ -647,7 +654,7 @@
     const chs = state.draft?.chapters || [];
     chs.forEach((ch, idx) => {
       const row = el('div', `at-b-row${idx === state.builderChapterIdx ? ' active' : ''}`);
-      const lbl = el('button', 'at-ch-btn', `${idx + 1}. ${ch.title}`);
+      const lbl = el('button', 'at-ch-btn', formatChapterTitle(idx, ch.title));
       lbl.type = 'button';
       lbl.style.flex = '1';
       lbl.style.border = '0';

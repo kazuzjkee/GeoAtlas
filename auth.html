@@ -486,7 +486,9 @@
                 document.getElementById(id).style.display = 'none';
             });
             document.getElementById('tab-login').classList.toggle('active', mode === 'login');
+            document.getElementById('tab-login').setAttribute('aria-selected', String(mode === 'login'));
             document.getElementById('tab-register').classList.toggle('active', mode === 'register' || mode === 'verify');
+            document.getElementById('tab-register').setAttribute('aria-selected', String(mode === 'register' || mode === 'verify'));
             document.getElementById('auth-tabs').style.display = (mode === 'forgot' || mode === 'reset') ? 'none' : 'grid';
 
             const map = {

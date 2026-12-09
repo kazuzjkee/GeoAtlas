@@ -5,6 +5,7 @@
     const DIFF_POS = ['#d1fae5', '#6ee7b7', '#10b981', '#047857'];
     const DIFF_NEG = ['#fee2e2', '#fca5a5', '#ef4444', '#b91c1c'];
     const CARTO_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener noreferrer">CARTO</a>';
+    const ESRI_ATTR = 'Tiles &copy; <a href="https://www.esri.com/" target="_blank" rel="noopener noreferrer">Esri</a>';
 
     const WORLDCOVER_ATTR = '© ESA WorldCover (CC BY 4.0)';
     const NO_DATA = { color: '#94a3b8', label: 'Нет данных' };
@@ -112,11 +113,31 @@
         return document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark_all' : 'light_all';
     }
 
+    function esriFallbackUrl(theme) {
+        const variant = theme === 'dark' ? 'World_Dark_Gray_Base' : 'World_Light_Gray_Base';
+        return `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/${variant}/MapServer/tile/{z}/{y}/{x}`;
+    }
+
+    function attachCartoFallback(layer) {
+        if (!layer || layer._cartoFallbackBound) return;
+        layer._cartoFallbackBound = true;
+        layer.on('tileerror', () => {
+            if (layer._useEsriFallback) return;
+            layer._useEsriFallback = true;
+            const theme = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+            const control = layer._map?.attributionControl;
+            if (control) control.removeAttribution(layer.options.attribution);
+            layer.options.attribution = ESRI_ATTR;
+            if (control) control.addAttribution(ESRI_ATTR);
+            layer.setUrl(esriFallbackUrl(theme));
+        });
+    }
+
     function updateMapTileThemes(theme) {
         const style = theme === 'dark' ? 'dark_all' : 'light_all';
         [histTileLayer, lcTileLayer].forEach(layer => {
             if (layer && typeof layer.setUrl === 'function') {
-                layer.setUrl(`/tiles/carto/${style}/{z}/{x}/{y}.png`);
+                layer.setUrl(layer._useEsriFallback ? esriFallbackUrl(theme) : `/tiles/carto/${style}/{z}/{x}/{y}.png`);
             }
         });
     }
@@ -151,10 +172,24 @@
                 body: JSON.stringify({ event_type: 'analytics_mode', target: modeKey }),
             }).catch(() => {});
         }
-        if (tabId === 'tab-historical' && histMap) setTimeout(() => histMap.invalidateSize(), 60);
+        if (tabId === 'tab-historical' && histMap) {
+            setTimeout(() => {
+                histMap.invalidateSize();
+                if (histData?.bounds && (!Number.isFinite(histMap.getZoom()) || histMap.getZoom() < 4)) {
+                    histMap.fitBounds(histData.bounds);
+                }
+            }, 80);
+        }
         if (tabId === 'tab-land-cover') {
             if (!lcData) loadLandCoverRegion();
-            else if (lcMap) setTimeout(() => lcMap.invalidateSize(), 60);
+            else if (lcMap) {
+                setTimeout(() => {
+                    lcMap.invalidateSize();
+                    if (lcData?.bounds && (!Number.isFinite(lcMap.getZoom()) || lcMap.getZoom() < 4)) {
+                        lcMap.fitBounds(lcData.bounds);
+                    }
+                }, 80);
+            }
         }
         if (tabId === 'tab-compare' && !compareLoaded) initCompareTab();
     };
@@ -436,6 +471,7 @@
                 maxZoom: 14,
                 attribution: CARTO_ATTR,
             }).addTo(histMap);
+            attachCartoFallback(histTileLayer);
         }
         if (histGeoLayer) histMap.removeLayer(histGeoLayer);
 
@@ -734,6 +770,7 @@
                 maxZoom: 15,
                 attribution: CARTO_ATTR,
             }).addTo(lcMap);
+            attachCartoFallback(lcTileLayer);
             lcMap.on('click', (e) => {
                 if (lcMode === 'satellite') inspectRasterPoint(e.latlng.lat, e.latlng.lng);
             });

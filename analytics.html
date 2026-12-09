@@ -198,16 +198,18 @@
             .container { padding: 6px 10px 24px; }
             .section-header { margin-bottom: 6px; }
             .eyebrow, .page-desc { display: none; }
-            .page-title { font-size: 17px !important; line-height: 1.2 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-            .tabs-bar { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-bottom: 6px; padding-bottom: 0; }
-            .tabs-bar::-webkit-scrollbar { display: none; }
-            .tab-btn { flex: 0 0 auto; white-space: nowrap; padding: 6px 10px; font-size: 12px; }
+            .page-title { font-size: 18px !important; line-height: 1.25 !important; white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+            .tabs-bar { flex-wrap: wrap; gap: 6px; margin-bottom: 10px; overflow: visible; }
+            .tab-btn { flex: 1 1 auto; white-space: normal; text-align: center; min-height: 36px; padding: 6px 10px; font-size: 12px; }
             .card { padding: 8px !important; }
             .workspace-grid { grid-template-columns: 1fr; }
             .territory-detail-grid { grid-template-columns: 1fr; }
             .map-box { height: 370px; }
             .mobile-filter-toggle { display: inline-flex; margin-bottom: 5px; padding: 5px 10px; font-size: 12px; }
             .params-panel.collapsed-mobile { display: none; }
+        }
+        @media (max-width: 480px) {
+            #tab-compare .controls-row > .ctrl-group { width: 100%; flex: 1 1 100%; }
         }
         .an-ws-stage { display: flex; flex-direction: column; gap: 8px; position: relative; }
         .an-ws-stage.ga-ws-fullscreen-active { background: var(--bg-card); padding: 12px; gap: 8px; }

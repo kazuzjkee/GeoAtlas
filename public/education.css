@@ -16,6 +16,7 @@ body { margin: 0; background: var(--ga-bg); color: var(--ga-text); font-family: 
 #edu-teacher-submissions, #edu-assignment-form, #edu-teacher-groups,
 #edu-student-assignments, #edu-projects, #edu-student-submissions, #edu-results-history { scroll-margin-top: 90px; }
 .edu-overview { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 175px), 1fr)); gap: 12px; margin-bottom: 18px; }
+@media (min-width: 960px) { .edu-overview { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .edu-metric { background: var(--ga-surface); border: 1px solid var(--ga-border); border-radius: var(--ga-radius-md); padding: 14px; box-shadow: var(--ga-shadow-sm); }
 .edu-metric strong { display: block; font-size: 22px; margin-top: 4px; color: var(--ga-text); }
 .edu-metric span { color: var(--ga-text-muted); font-size: 12px; font-weight: 600; }

@@ -85,16 +85,20 @@
 
             <!-- Right Analysis, Objects, Comparison, Projects, Scenarios Panel -->
             <aside id="lab-results-panel" class="lab-sidebar lab-results-panel" aria-label="Результаты и инструменты лаборатории">
-                <div class="lab-tabs" role="tablist">
-                    <button type="button" class="lab-tab active" data-tab="objects" role="tab" aria-selected="true">Объекты</button>
-                    <button type="button" class="lab-tab" data-tab="analysis" role="tab" aria-selected="false">Анализ</button>
-                    <button type="button" class="lab-tab" data-tab="compare" role="tab" aria-selected="false">Сравнение</button>
-                    <button type="button" class="lab-tab" data-tab="projects" role="tab" aria-selected="false">Мои иссл.</button>
-                    <button type="button" class="lab-tab" data-tab="scenarios" role="tab" aria-selected="false">Сценарии</button>
+                <div class="lab-results-top">
+                    <div class="lab-tabs" role="tablist">
+                        <button type="button" class="lab-tab active" data-tab="objects" role="tab" aria-selected="true">Объекты</button>
+                        <button type="button" class="lab-tab" data-tab="analysis" role="tab" aria-selected="false">Анализ</button>
+                        <button type="button" class="lab-tab" data-tab="compare" role="tab" aria-selected="false">Сравнение</button>
+                        <button type="button" class="lab-tab" data-tab="projects" role="tab" aria-selected="false">Мои иссл.</button>
+                        <button type="button" class="lab-tab" data-tab="scenarios" role="tab" aria-selected="false">Сценарии</button>
+                    </div>
+                    <button type="button" id="lab-results-close" class="lab-icon-btn lab-results-close" aria-label="Свернуть панель">✕</button>
                 </div>
 
                 <!-- Tab: Objects & GeoJSON -->
                 <section id="lab-tab-objects" class="lab-tab-pane">
+                    <div id="lab-objects-notice" class="lab-notice" hidden role="status"></div>
                     <div class="lab-row-actions">
                         <label class="lab-btn lab-file-btn">📥 Импорт GeoJSON<input id="lab-import-geojson" type="file" accept=".geojson,.json" hidden></label>
                         <button type="button" id="lab-export-geojson" class="lab-btn">📤 GeoJSON</button>
@@ -156,6 +160,7 @@
                 <section id="lab-tab-projects" class="lab-tab-pane" hidden>
                     <div id="lab-projects-auth-note" class="lab-notice" hidden>Войдите в аккаунт для сохранения и повторного открытия исследований.</div>
                     <div id="lab-projects-controls" class="lab-card-sub">
+                        <div id="lab-proj-notice" class="lab-notice" hidden role="status"></div>
                         <label>Название исследования <input id="lab-proj-title" type="text" maxlength="120" class="lab-input" placeholder="Например: Анализ бассейна р. Миус"></label>
                         <label>Описание <textarea id="lab-proj-desc" rows="2" maxlength="500" class="lab-input" placeholder="Цель и параметры исследования"></textarea></label>
                         <div class="lab-row-actions" style="margin-top:6px;">

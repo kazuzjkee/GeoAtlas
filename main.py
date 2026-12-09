@@ -1196,7 +1196,7 @@ window.serverMapZoom = {self.zoom};
             <button class="btn btn-secondary nav-top-btn duel-top-btn" onclick="openDuelModal()" title="Мультиплеер 1 на 1 в реальном времени">
                 <span>⚔️</span> <span>Дуэль</span>
             </button>
-            <button class="btn btn-secondary nav-top-btn admin-btn" onclick="window.open('/admin', '_blank')" title="Панель преподавателя">
+            <button class="btn btn-secondary nav-top-btn admin-btn" hidden onclick="window.open('/admin', '_blank')" title="Панель управления">
                 <span>👨‍🏫</span> <span>Кабинет</span>
             </button>
             <button id="auth-top-btn" class="btn btn-primary nav-top-btn auth-btn" onclick="goToMainAuth()" title="Авторизация через главное меню">
@@ -1240,8 +1240,8 @@ window.serverMapZoom = {self.zoom};
                     <button onclick="openDuelModal(); toggleMobileMenu();" class="mobile-nav-item">
                         <span class="nav-icon">⚔️</span> Дуэль
                     </button>
-                    <button onclick="window.open('/admin', '_blank')" class="mobile-nav-item">
-                        <span class="nav-icon">👨‍🏫</span> Кабинет преподавателя
+                    <button onclick="window.open('/admin', '_blank')" class="mobile-nav-item" data-role-admin="1" hidden>
+                        <span class="nav-icon">👨‍🏫</span> Кабинет
                     </button>
                     
                     <div id="mobile-nav-auth-btn" class="mobile-nav-item" style="cursor:pointer;" onclick="goToMainAuth()">

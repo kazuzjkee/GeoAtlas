@@ -55,7 +55,13 @@ let allResults = [];
                 teacherOrgEl.textContent = currentTeacher.organization;
             }
             if (orgTitle && currentTeacher.organization) {
-                orgTitle.textContent = `${currentTeacher.organization} — Панель преподавателя`;
+                const isAdminRole = currentTeacher.role === 'admin' || currentTeacher.role === 'dean';
+                orgTitle.textContent = `${currentTeacher.organization} — ${isAdminRole ? 'Панель администратора' : 'Панель преподавателя'}`;
+                if (isAdminRole) {
+                    document.title = `Панель администратора | ${currentTeacher.organization}`;
+                    const subEl = document.querySelector('.portal-subtitle');
+                    if (subEl) subEl.textContent = 'Обзор платформы, аналитика, диагностика геоданных, управление картами и аудит';
+                }
             }
             if (teacherIdBadge) {
                 teacherIdBadge.textContent = currentTeacher.teacher_id || currentTeacher.username;
@@ -1026,6 +1032,11 @@ let allResults = [];
                 execGradesChartInstance = null;
             }
 
+            const isDarkExec = document.documentElement.getAttribute('data-theme') === 'dark' || document.body.classList.contains('dark-theme');
+            const execLegendColor = isDarkExec ? '#E2E8F0' : '#334155';
+            const execGridColor = isDarkExec ? 'rgba(148,163,184,0.18)' : '#F1F5F9';
+            const execTickColor = isDarkExec ? '#CBD5E1' : '#64748B';
+
             const pieCtx = pieCanvas.getContext('2d');
             execGradesChartInstance = new Chart(pieCtx, {
                 type: 'doughnut',
@@ -1039,7 +1050,7 @@ let allResults = [];
                             '#F59E0B', // Янтарный (Удовл.)
                             '#EF4444'  // Красный (Не сдали)
                         ],
-                        borderColor: '#FFFFFF',
+                        borderColor: isDarkExec ? '#0F172A' : '#FFFFFF',
                         borderWidth: 2.5,
                         hoverOffset: 6
                     }]
@@ -1051,7 +1062,7 @@ let allResults = [];
                         legend: {
                             position: 'bottom',
                             labels: {
-                                color: '#334155',
+                                color: execLegendColor,
                                 font: { family: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif', size: 12, weight: '600' },
                                 padding: 12,
                                 usePointStyle: true,
@@ -1151,6 +1162,9 @@ let allResults = [];
                 execActivityChartInstance = null;
             }
 
+            const isDarkLine = document.documentElement.getAttribute('data-theme') === 'dark' || document.body.classList.contains('dark-theme');
+            const execGridColor = isDarkLine ? 'rgba(148,163,184,0.18)' : '#F1F5F9';
+            const execTickColor = isDarkLine ? '#CBD5E1' : '#64748B';
             const lineCtx = lineCanvas.getContext('2d');
             const gradient = lineCtx.createLinearGradient(0, 0, 0, 260);
             gradient.addColorStop(0, 'rgba(37, 99, 235, 0.28)');
@@ -1195,14 +1209,14 @@ let allResults = [];
                     },
                     scales: {
                         x: {
-                            grid: { color: '#F1F5F9' },
-                            ticks: { color: '#64748B', font: { size: 11.5, weight: '600' } }
+                            grid: { color: execGridColor },
+                            ticks: { color: execTickColor, font: { size: 11.5, weight: '600' } }
                         },
                         y: {
                             beginAtZero: true,
-                            grid: { color: '#F1F5F9' },
+                            grid: { color: execGridColor },
                             ticks: {
-                                color: '#64748B',
+                                color: execTickColor,
                                 font: { size: 11.5, weight: '600' },
                                 stepSize: 1,
                                 precision: 0
@@ -1410,7 +1424,7 @@ let allResults = [];
     }
 
     function switchAdminTab(tabId) {
-        if (!ADMIN_VALID_TABS.includes(tabId)) {
+        if (!ADMIN_VALID_TABS.includes(tabId) || (!_isStrictAdminRole() && ['tab-home-overview', 'tab-user-analytics', 'tab-login-analytics', 'tab-usage-maps', 'tab-usage-learning', 'tab-usage-duels', 'tab-monitoring', 'tab-data-quality', 'tab-backups', 'tab-audit-log', 'tab-legal-compliance', 'tab-maps', 'tab-branding'].includes(tabId))) {
             tabId = _isStrictAdminRole() ? 'tab-home-overview' : 'tab-testing';
         }
 
@@ -1457,6 +1471,12 @@ let allResults = [];
     async function loadAdminOverview() {
         try {
             const res = await fetch('/api/admin/overview', { credentials: 'same-origin' });
+            if (res.status === 401) {
+                window.syncGeoAtlasHeaderAuth?.(null);
+                showToast('Сессия администратора истекла. Войдите заново.', true);
+                _renderMiniCardGrid('ov-users-grid', [{ label: 'ТРЕБУЕТСЯ ВХОД', value: 'Сессия завершена', sub: 'Перейдите на страницу входа', color: '#D97706' }]);
+                return;
+            }
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
             const d = await res.json();
             const genEl = document.getElementById('ov-generated-at');
@@ -1487,7 +1507,7 @@ let allResults = [];
             _renderMiniCardGrid('ov-system-grid', [
                 { label: 'ПРИЛОЖЕНИЕ И ВЕРСИЯ', value: `${s.app_status === 'ok' ? 'OK' : 'Деградация'} (${s.app_version || '2.3.1'})`, sub: `SQLite: ${s.sqlite_ok ? 'OK' : 'Ошибка'} • Проверка: ${s.checked_at_msk || '—'}`, color: s.app_status === 'ok' && s.sqlite_ok ? '#059669' : '#DC2626' },
                 { label: 'ГЕОДАННЫЕ И РЕЛЬЕФ', value: s.geodata_available ? 'Доступны' : 'Внимание', sub: `WorldCover: ${s.worldcover_available ? 'OK' : 'нет'} • Слоёв рельефа: ${terrainCount}/${terrainTotal || 0}`, color: s.geodata_available ? '#059669' : '#D97706' },
-                { label: 'ПРОИЗВОДИТЕЛЬНОСТЬ И ОШИБКИ', value: `${s.avg_api_response_ms ?? 0} мс`, sub: `24ч ошибки: ${s.errors_24h ?? 0} • 4xx/5xx: ${s.http_4xx ?? 0}/${s.http_5xx ?? 0}`, color: (s.http_5xx || 0) > 0 || (s.errors_24h || 0) > 0 ? '#DC2626' : '#2563EB' },
+                { label: 'ОТКЛИК API И ОШИБКИ', value: `${s.avg_api_response_ms ?? 0} мс`, sub: `24ч ошибки: ${s.errors_24h ?? 0} • 4xx/5xx: ${s.http_4xx ?? 0}/${s.http_5xx ?? 0}`, color: (s.avg_api_response_ms || 0) >= 1000 ? '#DC2626' : (s.avg_api_response_ms || 0) >= 250 ? '#D97706' : '#059669' },
                 { label: 'РЕЗЕРВНЫЕ КОПИИ', value: s.backup_status === 'verified_copy' ? 'Проверены' : 'Не подтверждены', sub: backupSub, color: s.backup_status === 'verified_copy' ? '#059669' : '#D97706' },
             ]);
 
@@ -1620,6 +1640,7 @@ let allResults = [];
             ${indsHtml}
         `;
         panel.style.display = 'block';
+        try { panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (_) {}
     }
     window.showDataQualityDetails = showDataQualityDetails;
 
@@ -1685,7 +1706,8 @@ let allResults = [];
             if (typeof Chart !== 'undefined') {
                 const isDark = document.documentElement.getAttribute('data-theme') === 'dark' || document.body.classList.contains('dark-theme');
                 const gridColor = isDark ? 'rgba(148,163,184,0.18)' : 'rgba(15,23,42,0.08)';
-                const tickColor = isDark ? '#94A3B8' : '#64748B';
+                const tickColor = isDark ? '#CBD5E1' : '#64748B';
+                const mapLabelMap = { district: 'Районы и округа', river: 'Реки и водоёмы', center: 'Адм. центры', neighbor: 'Топология', puzzle: 'Пазл', rostov: 'Ростовская область', krasnodar: 'Краснодарский край' };
 
                 const regSeries = charts.registrations_by_day || [];
                 const actSeries = charts.active_users_by_day || [];
@@ -1744,7 +1766,7 @@ let allResults = [];
                         uaMapsChartInstance = new Chart(mapsCanvas.getContext('2d'), {
                             type: 'bar',
                             data: {
-                                labels: mapUsage.map(m => m.region),
+                                labels: mapUsage.map(m => mapLabelMap[m.region] || m.region),
                                 datasets: [{
                                     label: 'Завершённых тестов',
                                     data: mapUsage.map(m => m.count),
@@ -1829,7 +1851,8 @@ let allResults = [];
             if (typeof Chart !== 'undefined') {
                 const isDark = document.documentElement.getAttribute('data-theme') === 'dark' || document.body.classList.contains('dark-theme');
                 const gridColor = isDark ? 'rgba(148,163,184,0.18)' : 'rgba(15,23,42,0.08)';
-                const tickColor = isDark ? '#94A3B8' : '#64748B';
+                const tickColor = isDark ? '#CBD5E1' : '#64748B';
+                const mapLabelMap = { district: 'Районы и округа', river: 'Реки и водоёмы', center: 'Адм. центры', neighbor: 'Топология', puzzle: 'Пазл', rostov: 'Ростовская область', krasnodar: 'Краснодарский край' };
 
                 const hourly = data.hourly || [];
                 const hourlyCanvas = document.getElementById('la-hourly-chart');
@@ -2111,12 +2134,13 @@ let allResults = [];
             const tl = h.terrain_layers || {};
             const tlCount = Object.values(tl).filter(Boolean).length;
             const tlTotal = Object.keys(tl).length;
+            const geoQualityText = { pass: 'Проверено', warn: 'Предупреждение', fail: 'Ошибка', ok: 'Доступны', not_checked: 'Не проверено', not_run: 'Не запускалась', unknown: 'Неизвестно' }[geo.quality_status] || geo.quality_status || 'Не проверено';
             _renderMiniCardGrid('mon-kpi-grid', [
                 { label: 'ПРИЛОЖЕНИЕ', value: h.app_status === 'ok' ? 'Доступно (OK)' : 'Деградация', sub: `Релиз: ${h.app_version || '2.3.1'} • Commit: ${h.git_commit || 'неизвестен'} • Сборка: ${h.image_build_date || 'неизвестна'} • Запуск: ${h.app_started_at_msk || 'неизвестен'} МСК • Uptime: ${h.uptime_seconds ?? 0} с • ${memSub}`, color: h.app_status === 'ok' ? '#059669' : '#DC2626' },
                 { label: 'СРЕДНЕЕ ВРЕМЯ API', value: `${h.avg_api_response_ms ?? 0} мс`, sub: `API-запросов: ${h.api_requests_count ?? 0} • Проектов лаборатории: ${h.lab_projects_count ?? 0}`, color: '#2563EB' },
                 { label: 'HTTP 4XX / 5XX', value: `${h.http_4xx ?? 0} / ${h.http_5xx ?? 0}`, sub: `Ошибок 24ч в БД: ${errs.total_errors ?? 0}`, color: (h.http_5xx || 0) > 0 ? '#DC2626' : '#D97706' },
-                { label: 'БАЗА SQLITE', value: h.sqlite_ok ? `${sizeMb} МБ` : 'Ошибка', sub: `WAL: ${walKb} КБ • Таблиц: ${h.sqlite_tables_count ?? 0} • Индексов: ${h.sqlite_indexes_count ?? 0} • Целостность: ${h.sqlite_integrity || '—'}`, color: h.sqlite_ok ? '#059669' : '#DC2626' },
-                { label: 'ГЕОДАННЫЕ И РЕЛЬЕФ', value: h.geodata_available ? 'Доступны' : 'Ошибка', sub: `WorldCover: ${h.worldcover_available ? `${geo.worldcover_mbtiles_size_mb} МБ` : 'нет'} • Слоёв рельефа: ${tlCount}/${tlTotal || 0} • Качество: ${geo.quality_status || 'unknown'}`, color: h.geodata_available ? '#059669' : '#DC2626' },
+                { label: 'БАЗА SQLITE', value: h.sqlite_ok ? `${sizeMb} МБ` : 'Ошибка', sub: `Журнал изменений: ${walKb} КБ • Таблиц: ${h.sqlite_tables_count ?? 0} • Индексов: ${h.sqlite_indexes_count ?? 0} • Целостность: ${h.sqlite_integrity || '—'}`, color: h.sqlite_ok ? '#059669' : '#DC2626' },
+                { label: 'ГЕОДАННЫЕ И РЕЛЬЕФ', value: h.geodata_available ? 'Доступны' : 'Ошибка', sub: `WorldCover: ${h.worldcover_available ? `${geo.worldcover_mbtiles_size_mb} МБ` : 'нет'} • Слоёв рельефа: ${tlCount}/${tlTotal || 0} • Качество: ${geoQualityText}`, color: h.geodata_available ? '#059669' : '#DC2626' },
                 { label: 'РЕЗЕРВНЫЕ КОПИИ', value: h.backup_status === 'verified_copy' ? 'Копия проверена' : 'Не подтверждены', sub: `Последняя: ${escapeHtml(h.latest_backup_at || 'нет')} • Целостность: ${escapeHtml(h.backup_integrity_status || 'не проверена')} • Восстановление: ${escapeHtml(h.last_restore_verified_at || 'не проверено')} • Расписание: ${h.backups_configured ? 'заявлено в конфигурации' : 'не настроено'}`, color: h.backup_status === 'verified_copy' ? '#059669' : '#D97706' },
             ]);
 
@@ -2184,7 +2208,43 @@ let allResults = [];
             if (button) button.disabled = false;
         }
     }
-    window.createAdminBackup = createAdminBackup;
+    async function verifyAdminBackups() {
+        const button = document.getElementById('backup-verify-btn');
+        if (button) button.disabled = true;
+        try {
+            await loadSystemHealth(true);
+            showToast('Проверка целостности и резервных копий выполнена');
+        } catch (error) {
+            showToast(`Ошибка проверки: ${error.message}`, true);
+        } finally {
+            if (button) button.disabled = false;
+        }
+    }
+    window.verifyAdminBackups = verifyAdminBackups;
+
+    async function exportMoodleGrades() {
+        try {
+            const res = await fetch('/api/admin/export-moodle', { credentials: 'same-origin' });
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({}));
+                showToast(err.detail || `Экспорт недоступен (HTTP ${res.status})`, true);
+                return;
+            }
+            const blob = await res.blob();
+            const link = document.createElement('a');
+            const url = URL.createObjectURL(blob);
+            link.href = url;
+            link.download = 'geoatlas_moodle_export.csv';
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 1500);
+            showToast('Ведомость для Moodle/1C выгружена');
+        } catch (error) {
+            showToast(`Ошибка экспорта: ${error.message}`, true);
+        }
+    }
+    window.exportMoodleGrades = exportMoodleGrades;
 
     window.auditPage = 0;
     const auditLabels = { login_success: 'Успешный вход', user_register: 'Регистрация',
@@ -2264,7 +2324,7 @@ let allResults = [];
                 }
             } catch (e) {}
         }
-        if (!isStrictAdmin && ['tab-home-overview', 'tab-user-analytics', 'tab-login-analytics', 'tab-usage-maps', 'tab-usage-learning', 'tab-usage-duels', 'tab-monitoring', 'tab-data-quality', 'tab-backups', 'tab-audit-log'].includes(targetTab)) {
+        if (!isStrictAdmin && ['tab-home-overview', 'tab-user-analytics', 'tab-login-analytics', 'tab-usage-maps', 'tab-usage-learning', 'tab-usage-duels', 'tab-monitoring', 'tab-data-quality', 'tab-backups', 'tab-audit-log', 'tab-legal-compliance', 'tab-maps', 'tab-branding'].includes(targetTab)) {
             targetTab = 'tab-testing';
         }
 
@@ -2367,7 +2427,7 @@ let allResults = [];
 
         const titleEl = document.getElementById('portal-org-title');
         if (titleEl && brand.org_name) {
-            titleEl.textContent = `${brand.org_name} — Панель преподавателя`;
+            titleEl.textContent = `${brand.org_name} — ${_isStrictAdminRole() ? 'Панель администратора' : 'Панель преподавателя'}`;
         }
         const orgEl = document.getElementById('teacher-org');
         if (orgEl && brand.org_name) {

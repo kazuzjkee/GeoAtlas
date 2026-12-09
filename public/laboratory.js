@@ -94,10 +94,27 @@
         cmpAbort: null,
         cmpSeq: 0,
         bufferBusy: false,
+        saving: false,
+        dirty: false,
     };
     const pageAbort = new AbortController();
 
     const $ = (id) => document.getElementById(id);
+
+    function setTabNotice(id, msg) {
+        const box = $(id);
+        if (!box) return;
+        box.textContent = msg || '';
+        box.hidden = !msg;
+    }
+
+    function clampNumericInput(el, min, max, fallback) {
+        if (!el) return fallback;
+        const raw = Number(el.value);
+        const clamped = Number.isFinite(raw) ? Math.max(min, Math.min(max, raw)) : fallback;
+        el.value = String(clamped);
+        return clamped;
+    }
 
     function escapeHtml(v) {
         return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -605,11 +622,13 @@
                 `;
                 row.querySelector(`input[data-lid="${lyr.id}"]`).addEventListener('change', (e) => {
                     lyr.visible = !!e.target.checked;
+                    state.dirty = true;
                     syncActiveLayers();
                     saveWsState();
                 });
                 row.querySelector(`input[data-op="${lyr.id}"]`).addEventListener('input', (e) => {
                     lyr.opacity = Number(e.target.value) / 100;
+                    state.dirty = true;
                     syncActiveLayers();
                 });
                 row.querySelector(`button[data-up="${idx}"]`).addEventListener('click', () => moveLayerOrder(idx, -1));
@@ -685,6 +704,7 @@
             geometry,
         });
         state.selectedObjId = id;
+        state.dirty = true;
         renderUserObjects();
         switchTab('objects');
     }
@@ -705,7 +725,7 @@
             return;
         }
         if (state.drawTool === 'circle') {
-            const rad = Math.max(100, Math.min(50000, Number($('lab-circle-radius')?.value || 5000)));
+            const rad = clampNumericInput($('lab-circle-radius'), 100, 50000, 5000);
             addObject(makeCirclePolygon(pt[0], pt[1], rad), `Окружность (${(rad / 1000).toFixed(1)} км)`);
             setDrawTool(null);
             return;
@@ -791,6 +811,7 @@
                     if (idx === 0) sel.geometry.coordinates[0][sel.geometry.coordinates[0].length - 1] = np;
                 }
                 state.map.getSource('lab-user-data')?.setData({ type: 'FeatureCollection', features: state.objects });
+                state.dirty = true;
             });
             state.vertexMarkers.push(marker);
         });
@@ -800,8 +821,12 @@
     async function runBuffer() {
         if (state.bufferBusy) return;
         const sel = state.objects.find((o) => o.id === state.selectedObjId);
-        if (!sel) { alert('Сначала выберите или нарисуйте объект.'); return; }
-        const radius = Number($('lab-buffer-radius')?.value || 3000);
+        if (!sel) {
+            setTabNotice('lab-objects-notice', 'Сначала выберите или нарисуйте объект для построения буфера.');
+            switchTab('objects');
+            return;
+        }
+        const radius = clampNumericInput($('lab-buffer-radius'), 10, 50000, 3000);
         state.bufferBusy = true;
         try {
             const res = await fetch('/api/laboratory/spatial/buffer', {
@@ -809,7 +834,11 @@
                 body: JSON.stringify({ geometry: sel.geometry, radius_m: radius }),
             });
             const data = await res.json();
-            if (!res.ok) { alert(data.detail || 'Ошибка построения буфера'); return; }
+            if (!res.ok) {
+                setTabNotice('lab-objects-notice', data.detail || 'Ошибка построения буфера.');
+                return;
+            }
+            setTabNotice('lab-objects-notice', '');
             addObject(data.geometry, `Буфер ${Math.round(radius)} м (${sel.properties.name})`, '#0EA5E9', data.crs_note);
         } finally {
             state.bufferBusy = false;
@@ -818,7 +847,11 @@
 
     async function runTerritoryAnalysis() {
         const sel = state.objects.find((o) => o.id === state.selectedObjId);
-        if (!sel) { alert('Сначала выберите или нарисуйте объект для анализа.'); return; }
+        if (!sel) {
+            switchTab('analysis');
+            $('lab-analysis-output').innerHTML = '<p class="lab-notice">Сначала выберите или нарисуйте объект на карте для анализа.</p>';
+            return;
+        }
         if (state.abortCtrl) state.abortCtrl.abort();
         const controller = state.abortCtrl = new AbortController();
         switchTab('analysis');
@@ -1121,29 +1154,58 @@
     }
 
     async function saveProject(isUpdate) {
-        const title = ($('lab-proj-title')?.value || '').trim();
-        if (!title) { alert('Введите название исследования.'); return; }
-        const body = {
-            title,
-            description: ($('lab-proj-desc')?.value || '').trim(),
-            region: state.region,
-            state: serializeWorkspaceState(),
-        };
-        const url = isUpdate && state.activeProjectId ? `/api/laboratory/projects/${state.activeProjectId}` : '/api/laboratory/projects';
-        const method = isUpdate && state.activeProjectId ? 'PUT' : 'POST';
-        const res = await fetch(url, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-        const d = await res.json();
-        if (!res.ok) { alert(d.detail || 'Ошибка сохранения'); return; }
-        state.activeProjectId = d.project.id;
-        $('lab-proj-update').hidden = false;
-        if (state.assignmentContext) {
-            const linked = await fetch(`/api/education/assignments/${encodeURIComponent(state.assignmentContext.id)}/work`, {
-                method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ project_id: state.activeProjectId }),
-            });
-            if (!linked.ok) setNotice('Исследование сохранено, но задание больше не принимает работу.');
+        if (state.saving) return;
+        const titleInput = $('lab-proj-title');
+        const title = (titleInput?.value || '').trim();
+        if (!title) {
+            setTabNotice('lab-proj-notice', 'Введите название исследования.');
+            titleInput?.focus();
+            return;
         }
-        await refreshProjectsList();
+        setTabNotice('lab-proj-notice', '');
+        state.saving = true;
+        const saveBtn = $('lab-proj-save');
+        const updateBtn = $('lab-proj-update');
+        if (saveBtn) saveBtn.disabled = true;
+        if (updateBtn) updateBtn.disabled = true;
+        try {
+            const body = {
+                title,
+                description: ($('lab-proj-desc')?.value || '').trim(),
+                region: state.region,
+                state: serializeWorkspaceState(),
+            };
+            const url = isUpdate && state.activeProjectId ? `/api/laboratory/projects/${state.activeProjectId}` : '/api/laboratory/projects';
+            const method = isUpdate && state.activeProjectId ? 'PUT' : 'POST';
+            const res = await fetch(url, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                setTabNotice('lab-proj-notice', d.detail || 'Ошибка сохранения исследования.');
+                return;
+            }
+            state.activeProjectId = d.project.id;
+            state.dirty = false;
+            if (updateBtn) updateBtn.hidden = false;
+            if (state.assignmentContext) {
+                const linked = await fetch(`/api/education/assignments/${encodeURIComponent(state.assignmentContext.id)}/work`, {
+                    method: 'PUT', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ project_id: state.activeProjectId }),
+                });
+                if (!linked.ok) {
+                    setNotice('Исследование сохранено, но задание больше не принимает работу.');
+                    setTabNotice('lab-proj-notice', 'Исследование сохранено, но задание больше не принимает работу.');
+                } else {
+                    setTabNotice('lab-proj-notice', 'Исследование сохранено и привязано к заданию.');
+                }
+            } else {
+                setTabNotice('lab-proj-notice', 'Исследование сохранено.');
+            }
+            await refreshProjectsList();
+        } finally {
+            state.saving = false;
+            if (saveBtn) saveBtn.disabled = false;
+            if (updateBtn) updateBtn.disabled = false;
+        }
     }
 
     async function openProject(id) {
@@ -1179,6 +1241,8 @@
                 oktmo: analysis.selected?.[0] || '' })}`;
         }
         if (st.center && st.zoom) state.map.jumpTo({ center: st.center, zoom: st.zoom });
+        state.dirty = false;
+        setTabNotice('lab-proj-notice', '');
         await refreshProjectsList();
     }
 
@@ -1335,6 +1399,10 @@
         $('lab-toggle-layers')?.addEventListener('click', () => {
             const collapsed = $('lab-layers-panel').classList.toggle('collapsed');
             $('lab-toggle-layers').setAttribute('aria-expanded', String(!collapsed));
+            if (!collapsed && window.innerWidth <= 960) {
+                $('lab-results-panel')?.classList.add('collapsed');
+                $('lab-toggle-results')?.setAttribute('aria-expanded', 'false');
+            }
             window.setTimeout(() => state.map && state.map.resize(), 120);
         });
         $('lab-layers-close')?.addEventListener('click', () => {
@@ -1345,8 +1413,24 @@
         $('lab-toggle-results')?.addEventListener('click', () => {
             const collapsed = $('lab-results-panel').classList.toggle('collapsed');
             $('lab-toggle-results').setAttribute('aria-expanded', String(!collapsed));
+            if (!collapsed && window.innerWidth <= 960) {
+                $('lab-layers-panel')?.classList.add('collapsed');
+                $('lab-toggle-layers')?.setAttribute('aria-expanded', 'false');
+            }
             window.setTimeout(() => state.map && state.map.resize(), 120);
         });
+        $('lab-results-close')?.addEventListener('click', () => {
+            $('lab-results-panel')?.classList.add('collapsed');
+            $('lab-toggle-results')?.setAttribute('aria-expanded', 'false');
+            $('lab-toggle-results')?.focus();
+            window.setTimeout(() => state.map && state.map.resize(), 120);
+        });
+        ['change', 'blur'].forEach((ev) => {
+            $('lab-circle-radius')?.addEventListener(ev, (e) => clampNumericInput(e.target, 100, 50000, 5000));
+            $('lab-buffer-radius')?.addEventListener(ev, (e) => clampNumericInput(e.target, 10, 50000, 3000));
+        });
+        $('lab-proj-title')?.addEventListener('input', () => { state.dirty = true; });
+        $('lab-proj-desc')?.addEventListener('input', () => { state.dirty = true; });
         $('lab-region')?.addEventListener('change', (e) => loadRegion(e.target.value));
         document.querySelectorAll('.lab-tool-btn').forEach((b) => b.addEventListener('click', () => setDrawTool(b.getAttribute('data-tool'))));
         $('lab-draw-finish')?.addEventListener('click', finishDraw);
@@ -1365,15 +1449,17 @@
             sel.properties.name = ($('lab-obj-name').value || '').trim() || sel.properties.name;
             sel.properties.description = ($('lab-obj-desc').value || '').trim();
             sel.properties.color = $('lab-obj-color').value || '#2563EB';
+            state.dirty = true;
             renderUserObjects();
         });
         $('lab-obj-delete')?.addEventListener('click', () => {
             pushHistory();
             state.objects = state.objects.filter((o) => o.id !== state.selectedObjId);
             state.selectedObjId = null;
+            state.dirty = true;
             renderUserObjects();
         });
-        $('lab-clear-objects')?.addEventListener('click', () => { pushHistory(); state.objects = []; state.selectedObjId = null; renderUserObjects(); });
+        $('lab-clear-objects')?.addEventListener('click', () => { pushHistory(); state.objects = []; state.selectedObjId = null; state.dirty = true; renderUserObjects(); });
         $('lab-export-geojson')?.addEventListener('click', () => {
             const blob = new Blob([JSON.stringify({ type: 'FeatureCollection', features: state.objects }, null, 2)], { type: 'application/geo+json;charset=utf-8' });
             const url = URL.createObjectURL(blob);
@@ -1383,19 +1469,32 @@
         $('lab-import-geojson')?.addEventListener('change', async (e) => {
             const file = e.target.files && e.target.files[0];
             if (!file) return;
-            if (file.size > 512 * 1024) { alert('Файл GeoJSON превышает 512 КБ.'); return; }
+            if (file.size > 512 * 1024) {
+                setTabNotice('lab-objects-notice', 'Файл GeoJSON превышает 512 КБ.');
+                e.target.value = '';
+                return;
+            }
             try {
                 const parsed = JSON.parse(await file.text());
                 const feats = parsed.type === 'FeatureCollection' ? parsed.features : (parsed.type === 'Feature' ? [parsed] : []);
-                if (!Array.isArray(feats) || feats.length > 200) { alert('Некорректный GeoJSON или > 200 объектов.'); return; }
+                if (!Array.isArray(feats) || feats.length > 200) {
+                    setTabNotice('lab-objects-notice', 'Некорректный GeoJSON или более 200 объектов.');
+                    e.target.value = '';
+                    return;
+                }
                 pushHistory();
+                let added = 0;
                 feats.forEach((f) => {
                     if (!f || !f.geometry || !['Point', 'LineString', 'Polygon', 'MultiPolygon'].includes(f.geometry.type)) return;
                     const name = String(f.properties?.name || 'Импортированный объект').replace(/<[^>]+>/g, '').slice(0, 120);
                     const desc = String(f.properties?.description || '').replace(/<[^>]+>/g, '').slice(0, 400);
                     addObject(f.geometry, name, '#10B981', desc);
+                    added += 1;
                 });
-            } catch (_) { alert('Ошибка чтения JSON.'); }
+                setTabNotice('lab-objects-notice', added ? `Импортировано объектов: ${added}.` : 'Подходящих объектов в GeoJSON не найдено.');
+            } catch (_) {
+                setTabNotice('lab-objects-notice', 'Ошибка чтения JSON. Проверьте формат файла.');
+            }
             e.target.value = '';
         });
 
@@ -1456,14 +1555,39 @@
         $('lab-proj-update')?.addEventListener('click', () => saveProject(true));
         $('lab-assignment-submit')?.addEventListener('click', async () => {
             if (!state.assignmentContext) return;
-            if (!state.activeProjectId) { alert('Сначала сохраните исследование.'); switchTab('projects'); return; }
-            const response = await fetch(`/api/education/assignments/${encodeURIComponent(state.assignmentContext.id)}/submissions`, {
-                method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ project_id: state.activeProjectId, description: $('lab-proj-desc').value.trim() }),
-            });
-            if (!response.ok) { const data = await response.json().catch(() => ({})); alert(data.detail || 'Не удалось отправить работу'); return; }
-            location.href = '/education';
+            if (!state.activeProjectId) {
+                $('lab-results-panel')?.classList.remove('collapsed');
+                $('lab-toggle-results')?.setAttribute('aria-expanded', 'true');
+                switchTab('projects');
+                setTabNotice('lab-proj-notice', 'Сначала сохраните исследование перед отправкой преподавателю.');
+                $('lab-proj-title')?.focus();
+                return;
+            }
+            if (!window.confirm('Отправить сохранённое исследование на проверку преподавателю?')) return;
+            const btn = $('lab-assignment-submit');
+            if (btn) btn.disabled = true;
+            try {
+                const response = await fetch(`/api/education/assignments/${encodeURIComponent(state.assignmentContext.id)}/submissions`, {
+                    method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ project_id: state.activeProjectId, description: $('lab-proj-desc').value.trim() }),
+                });
+                if (!response.ok) {
+                    const data = await response.json().catch(() => ({}));
+                    setNotice(data.detail || 'Не удалось отправить работу');
+                    return;
+                }
+                state.dirty = false;
+                location.href = '/education';
+            } finally {
+                if (btn) btn.disabled = false;
+            }
         });
+        window.addEventListener('beforeunload', (e) => {
+            if (state.dirty && (state.objects.length > 0 || state.activeProjectId !== null)) {
+                e.preventDefault();
+                e.returnValue = '';
+            }
+        }, { signal: pageAbort.signal });
         $('lab-report-png')?.addEventListener('click', () => exportReport('png'));
         $('lab-report-pdf')?.addEventListener('click', () => exportReport('pdf'));
         $('lab-report-csv')?.addEventListener('click', () => exportReport('csv'));

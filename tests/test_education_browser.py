@@ -103,7 +103,10 @@ def test_education_group_research_review_and_responsive(monkeypatch):
         student.locator("#lab-proj-desc").fill("Measured foothill site")
         student.locator("#lab-proj-save").click()
         student.locator("#lab-proj-update").wait_for(state="visible")
+        submit_confirmations = []
+        student.once("dialog", lambda dialog: (submit_confirmations.append(dialog.message), dialog.accept()))
         student.locator("#lab-assignment-submit").click()
+        assert submit_confirmations and "Отправить" in submit_confirmations[0]
         student.wait_for_url("**/education")
         student.locator("#edu-student-submissions .edu-item").first.wait_for()
 

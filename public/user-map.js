@@ -88,6 +88,11 @@
 
   function startPracticum() {
     if (!order.length) return;
+    const labelsToggle = $('um-layer-labels');
+    if (labelsToggle && labelsToggle.checked) {
+      labelsToggle.checked = false;
+      applyPolygonStyles();
+    }
     target = order[Math.floor(Math.random() * order.length)];
     $('um-target').textContent = `Найдите на карте: ${label(target.feature)}`;
     status('Выберите соответствующий полигон на карте.');

@@ -23,19 +23,41 @@
   const state = { region: regions.has(params.get('region')) ? params.get('region') : 'rostov',
     source: 'history', indicator: params.get('indicator') || 'population_density', year: params.get('year'), geometry: null, anchors: null, data: null,
     values: {}, secondaryValues: {}, landcover: null, map: null, mapReady: false, points: null,
-    limits: [], colors: [], chart: null, markers: [], selected: params.get('oktmo'), projectId: null,
+    limits: [], colors: [], chart: null, markers: [], labelMarkers: [], selected: params.get('oktmo'), projectId: null,
     assignment: null, returnUrl: params.get('return') || null, custom: null, customMeta: null, abort: null,
     classifyAbort: null, secondaryAbort: null, secondarySequence: 0, sequence: 0, classSequence: 0,
-    pendingSnapshot: null, pendingCamera: null, overlays: null, overlayRegion: null, historyCatalog: null };
+    pendingSnapshot: null, pendingCamera: null, overlays: null, overlayRegion: null, historyCatalog: null,
+    saving: false, dirty: false };
   const pageAbort = new AbortController();
   const request = async (url, options = {}) => {
     const response = await fetch(url, { credentials: 'same-origin', ...options });
-    if (!response.ok) { const error = await response.json().catch(() => ({})); throw new Error(error.detail || `HTTP ${response.status}`); }
+    if (!response.ok) {
+      const error = await response.json().catch(() => ({}));
+      if (response.status === 401) window.syncGeoAtlasHeaderAuth?.(null);
+      const msg = response.status === 401 ? 'Сессия истекла или требуется вход.' : (error.detail || `HTTP ${response.status}`);
+      const err = new Error(msg);
+      err.status = response.status;
+      throw err;
+    }
     return response;
   };
   const json = async (url, options) => (await request(url, options)).json();
   const api = (path, query) => `${path}?${new URLSearchParams(query)}`;
-  const status = (message, error = false) => { $('st-status').textContent = message; $('st-status').classList.toggle('error', error); };
+  const status = (message, error = false, withLoginLink = false) => {
+    const box = $('st-status');
+    if (!box) return;
+    box.classList.toggle('error', error);
+    if (withLoginLink) {
+      box.textContent = message ? `${message} ` : '';
+      const link = document.createElement('a');
+      link.href = `/login?next=${encodeURIComponent(location.pathname + location.search)}`;
+      link.textContent = 'Войти →';
+      link.style.fontWeight = '700';
+      box.appendChild(link);
+    } else {
+      box.textContent = message;
+    }
+  };
   const option = (select, value, text) => select.add(new Option(text, value));
   const setOptions = (select, entries, chosen) => { select.replaceChildren(); entries.forEach(([value, label]) => option(select, String(value), label));
     if (chosen != null && entries.some(([value]) => String(value) === String(chosen))) select.value = String(chosen); };
@@ -59,9 +81,6 @@
       map.addLayer({ id: 'st-symbols', type: 'circle', source: 'studio-points', layout: { visibility: 'none' },
         paint: { 'circle-color': '#2563eb', 'circle-opacity': .85, 'circle-radius': ['coalesce', ['feature-state', 'radius'], 0],
           'circle-stroke-color': '#ffffff', 'circle-stroke-width': 1 } });
-      map.addLayer({ id: 'st-labels', type: 'symbol', source: 'studio-points', layout: { visibility: 'none',
-        'text-field': ['get', 'label'], 'text-size': 11, 'text-allow-overlap': false },
-      paint: { 'text-color': '#102030', 'text-halo-color': '#ffffff', 'text-halo-width': 1.5 } });
       map.on('click', 'st-fill', event => { const code = event.features?.[0]?.properties?.oktmo;
         if (code) selectTerritory(code); });
       map.on('mouseenter', 'st-fill', () => { map.getCanvas().style.cursor = 'pointer'; });
@@ -105,6 +124,30 @@
   function fillExpression() { const expression = ['match', ['feature-state', 'bucket'], -1, noData()];
     state.colors.forEach((color, i) => expression.push(i, color)); expression.push(noData()); return expression; }
   function clearMarkers() { state.markers.forEach(item => item.marker.remove()); state.markers = []; }
+  function clearLabelMarkers() { state.labelMarkers.forEach(marker => marker.remove()); state.labelMarkers = []; }
+  function renderLabelMarkers() {
+    clearLabelMarkers();
+    const showNames = $('st-names')?.checked;
+    const showValues = $('st-values')?.checked;
+    if (!state.mapReady || !state.points || (!showNames && !showValues)) return;
+    const values = state.values || {};
+    const isDark = document.documentElement.dataset.theme === 'dark';
+    for (const point of state.points.features || []) {
+      const text = [
+        showNames ? point.properties?.name : '',
+        showValues ? format(values[point.properties?.oktmo]) : ''
+      ].filter(Boolean).join(' · ');
+      if (!text) continue;
+      const node = document.createElement('span');
+      node.className = `st-map-label${isDark ? ' is-dark' : ''}`;
+      node.textContent = text;
+      state.labelMarkers.push(
+        new maplibregl.Marker({ element: node, anchor: 'center' })
+          .setLngLat(point.geometry.coordinates)
+          .addTo(state.map)
+      );
+    }
+  }
   function paint() {
     if (!state.mapReady || !state.geometry || !state.data) return;
     const map = state.map, method = $('st-method').value, symbolMode = method === 'symbols';
@@ -117,7 +160,6 @@
     map.setPaintProperty('st-fill', 'fill-color', method === 'choropleth' ? fillExpression() : 'rgba(255,255,255,0.06)');
     map.setLayoutProperty('st-symbols', 'visibility', symbolMode ? 'visible' : 'none');
     map.setPaintProperty('st-symbols', 'circle-color', state.colors.at(-2) || state.colors.at(-1));
-    map.setLayoutProperty('st-labels', 'visibility', $('st-names').checked || $('st-values').checked ? 'visible' : 'none');
     const values = state.values, maximum = Math.max(0, ...Object.values(values).filter(v => finite(v) !== null && v > 0));
     for (const feature of validFeatures()) {
       const code = feature.oktmo, value = values[code];
@@ -125,10 +167,10 @@
       const radius = finite(value) !== null && value > 0 && maximum > 0 ? Number($('st-radius').value) * Math.sqrt(value / maximum) : 0;
       map.setFeatureState({ source: 'studio-points', id: code }, { radius: radius >= 3 ? radius : 0 });
     }
-    if (state.points) { const points = structuredClone(state.points); points.features.forEach(point => {
-      const value = values[point.properties.oktmo]; point.properties.label = [ $('st-names').checked ? point.properties.name : '',
-        $('st-values').checked ? format(value) : '' ].filter(Boolean).join(' · '); });
-      map.getSource('studio-points').setData(points); }
+    if (state.points) {
+      map.getSource('studio-points').setData(state.points);
+    }
+    renderLabelMarkers();
     legend(); clearMarkers(); if (['pie', 'bars', 'stacked'].includes(method)) renderDiagrams(method);
     updateSelection();
     const isExtensive = state.source === 'history' && extensive.has(state.indicator) || state.source === 'landcover' && state.indicator.endsWith(':area');
@@ -268,6 +310,7 @@
     state.classifyAbort?.abort(); const controller = state.classifyAbort = new AbortController();
     const sequence = ++state.classSequence;
     const values = Object.values(state.values), bins = Math.max(2, Math.min(9, Number($('st-bins').value) || 5));
+    if ($('st-bins')) $('st-bins').value = String(bins);
     const method = $('st-class-method').value;
     const manual = method === 'manual' ? $('st-manual').value.split(',').map(item => Number(item.trim())) : null;
     const valid = values.filter(v => finite(v) !== null), centered = valid.some(v => v < 0) && valid.some(v => v > 0) && $('st-palette').value === 'diverging';
@@ -446,13 +489,17 @@
       limits: [...state.limits], unit: state.data?.unit, attribution: state.data?.source,
       note: state.data?.note, coverage: Object.values(state.values).filter(v => finite(v) !== null).length } };
   }
-  async function saveProject(duplicate = false) { if (!state.data) return;
+  async function saveProject(duplicate = false) { if (!state.data || state.saving) return;
+    state.saving = true;
+    if ($('st-save')) $('st-save').disabled = true;
+    if ($('st-duplicate')) $('st-duplicate').disabled = true;
     const title = $('st-title').value.trim() || 'Тематическая карта';
     const payload = { title: `Map Studio · ${title}`, description: $('st-subtitle').value.trim(), region: state.region,
       state: { studio: projectState(), layers: [], objects: [] } };
     try { const update = state.projectId && !duplicate; const response = await json(update ? `/api/laboratory/projects/${state.projectId}` : '/api/laboratory/projects',
       { method: update ? 'PUT' : 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) });
       state.projectId = response.project.id;
+      state.dirty = false;
       if (state.assignment) { await json(`/api/education/assignments/${state.assignment.id}/work`, { method: 'PUT',
         headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ project_id: state.projectId }) });
         status(`Карта сохранена. Задание «${state.assignment.title}» готово к отправке.`);
@@ -461,7 +508,12 @@
       if (state.assignment) nextParams.set('assignment', state.assignment.id);
       if (state.returnUrl) nextParams.set('return', state.returnUrl);
       history.replaceState(null, '', `/studio?${nextParams}`);
-    } catch (error) { status(error.message, true); }
+    } catch (error) { status(error.message, true, error.status === 401); }
+    finally {
+      state.saving = false;
+      if ($('st-save')) $('st-save').disabled = false;
+      if ($('st-duplicate')) $('st-duplicate').disabled = false;
+    }
   }
   async function restore(saved, projectId = null) {
     if (!saved || saved.version !== 1 || !regions.has(saved.region) || !['history','terrain','landcover','custom'].includes(saved.source) ||
@@ -490,24 +542,39 @@
   async function openProject(id) { try { const project = (await json(`/api/laboratory/projects/${encodeURIComponent(id)}`)).project;
     const saved = project.state?.studio; if (!saved || saved.version !== 1) return status('Это проект лаборатории, а не Map Studio.', true);
     await restore(saved, project.id);
+    state.dirty = false;
     $('st-project-dialog').close(); status(`Открыта карта «${project.title}».`);
-  } catch (error) { status(error.message, true); } }
+  } catch (error) { status(error.message, true, error.status === 401); } }
   async function importProjectJson() { const file = $('st-json-file').files[0]; if (!file) return;
-    if (file.size > 512 * 1024) return status('JSON проекта превышает 512 КБ.', true);
-    try { const document = JSON.parse(await file.text());
-      if (document.type !== 'GeoAtlasMapStudio' || document.version !== 1) throw new Error('Неизвестный формат JSON проекта');
+    if (file.size > 512 * 1024) { $('st-json-file').value = ''; status('JSON проекта превышает 512 КБ.', true); $('st-status')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); return; }
+    try {
+      let document;
+      try { document = JSON.parse(await file.text()); } catch (_) { throw new Error('Некорректный JSON-файл проекта Map Studio.'); }
+      if (document.type !== 'GeoAtlasMapStudio' || document.version !== 1) throw new Error('Неизвестный формат JSON проекта Map Studio');
       await restore(document.project);
+      state.dirty = true;
       history.replaceState(null, '', '/studio'); status('JSON проекта открыт. Сохраните его в личных картах при необходимости.');
-    } catch (error) { status(error.message, true); } }
+    } catch (error) {
+      status(error.message || 'Ошибка чтения файла JSON.', true);
+      $('st-status')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    } finally {
+      $('st-json-file').value = '';
+    } }
   async function listProjects() { try { const projects = (await json('/api/laboratory/projects')).projects.filter(item => item.title.startsWith('Map Studio · '));
     const box = $('st-project-list'); box.replaceChildren(); if (!projects.length) box.textContent = 'Сохранённых карт пока нет.';
-    projects.forEach(project => { const row = document.createElement('div'), title = document.createElement('span'), button = document.createElement('button');
-      title.textContent = project.title; button.textContent = 'Открыть'; button.onclick = () => openProject(project.id); row.append(title, button); box.append(row); });
-    const dlg = $('st-project-dialog'); dlg.showModal(); window.GeoAtlasA11y?.trapFocus(dlg, $('st-projects')); } catch (error) { status(error.message, true); } }
+    projects.forEach(project => {
+      const row = document.createElement('div'), title = document.createElement('span'), button = document.createElement('button');
+      const regionLabel = project.region === 'krasnodar' ? 'Краснодарский край' : project.region === 'rostov' ? 'Ростовская обл.' : (project.region || '');
+      const rawDate = project.updated_at || project.created_at;
+      const dateLabel = rawDate ? new Date(rawDate).toLocaleDateString('ru-RU') : '';
+      title.textContent = [project.title, regionLabel, dateLabel].filter(Boolean).join(' · ');
+      button.textContent = 'Открыть'; button.onclick = () => openProject(project.id); row.append(title, button); box.append(row);
+    });
+    const dlg = $('st-project-dialog'); dlg.showModal(); window.GeoAtlasA11y?.trapFocus(dlg, $('st-projects')); } catch (error) { status(error.message, true, error.status === 401); } }
   async function removeProject() { if (!state.projectId) return status('Сначала откройте сохранённую карту.', true);
     if (!confirm('Удалить эту карту? Отправленные работы Education останутся в журнале.')) return;
-    try { await request(`/api/laboratory/projects/${state.projectId}`, { method: 'DELETE' }); state.projectId = null;
-      history.replaceState(null, '', '/studio'); status('Карта удалена.'); } catch (error) { status(error.message, true); } }
+    try { await request(`/api/laboratory/projects/${state.projectId}`, { method: 'DELETE' }); state.projectId = null; state.dirty = false;
+      history.replaceState(null, '', '/studio'); status('Карта удалена.'); } catch (error) { status(error.message, true, error.status === 401); } }
   function exportPayload() { return { region: state.region, title: state.data.name, indicator: state.indicator,
     unit: state.data.unit || '', year: String(state.year), source: state.data.source || '', values: state.values }; }
   function download(blob, name) { const link = document.createElement('a'), url = URL.createObjectURL(blob);
@@ -615,12 +682,12 @@
       try { await secondaryDataset(state.secondaryAbort.signal); paint(); }
       catch (err) { if (err.name !== 'AbortError') status(err.message, true); }
     };
-    ['bins','manual'].forEach(key => $(`st-${key}`).onchange = classify);
-    $('st-palette').onchange = async () => { $('st-colors-wrap').hidden = $('st-palette').value !== 'custom'; await classify(); };
-    $('st-colors').onchange = paint; $('st-class-method').onchange = () => { $('st-manual-wrap').hidden = $('st-class-method').value !== 'manual'; classify(); };
-    ['border','width','opacity','radius','basemap','names','values','legend-title'].forEach(key => $(`st-${key}`).oninput = paint);
-    ['hydro','centers'].forEach(key => $(`st-${key}`).onchange = () => updateOverlays().catch(error => status(error.message, true)));
-    ['title','subtitle'].forEach(key => $(`st-${key}`).oninput = updateDataMeta);
+    ['bins','manual'].forEach(key => $(`st-${key}`).onchange = () => { state.dirty = true; classify(); });
+    $('st-palette').onchange = async () => { state.dirty = true; $('st-colors-wrap').hidden = $('st-palette').value !== 'custom'; await classify(); };
+    $('st-colors').onchange = () => { state.dirty = true; paint(); }; $('st-class-method').onchange = () => { state.dirty = true; $('st-manual-wrap').hidden = $('st-class-method').value !== 'manual'; classify(); };
+    ['border','width','opacity','radius','basemap','names','values','legend-title'].forEach(key => $(`st-${key}`).oninput = () => { state.dirty = true; paint(); });
+    ['hydro','centers'].forEach(key => $(`st-${key}`).onchange = () => { state.dirty = true; updateOverlays().catch(error => status(error.message, true)); });
+    ['title','subtitle'].forEach(key => $(`st-${key}`).oninput = () => { state.dirty = true; updateDataMeta(); });
     $('st-file').onchange = () => previewFile().catch(error => status(error.message, true));
     $('st-import').onclick = importCsv;
     $('st-save').onclick = () => saveProject(); $('st-duplicate').onclick = () => saveProject(true);
@@ -686,12 +753,19 @@
     $('st-json-file').onchange = importProjectJson;
     const observer = new MutationObserver(() => { if (!state.mapReady) return; $('st-basemap').value = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light'; paint(); });
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+    window.addEventListener('beforeunload', (e) => {
+      if (state.dirty) {
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    }, { signal: pageAbort.signal });
     window.addEventListener('pagehide', () => {
       pageAbort.abort();
       state.abort?.abort();
       state.classifyAbort?.abort();
       state.secondaryAbort?.abort();
       clearMarkers();
+      clearLabelMarkers();
       state.chart?.destroy();
       state.selectionChart?.destroy();
       ws?.detachChartDataTable('st-histogram');

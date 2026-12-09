@@ -205,7 +205,10 @@ def test_release_315_scenario_1_teacher_student_education_flow(monkeypatch):
         student.fill("#lab-proj-desc", "Тестовый проект студента 3.1.5")
         student.click("#lab-proj-save")
         student.locator("#lab-proj-update").wait_for(state="visible", timeout=15000)
+        submit_confirmations = []
+        student.once("dialog", lambda dialog: (submit_confirmations.append(dialog.message), dialog.accept()))
         student.click("#lab-assignment-submit")
+        assert submit_confirmations and "Отправить" in submit_confirmations[0]
         student.wait_for_url("**/education", timeout=20000)
         student.wait_for_function(
             "() => document.getElementById('edu-student-submissions').textContent.includes('Отправлено')",
