@@ -455,8 +455,10 @@ def test_ux32_quick_start_and_basemap_fallback_attribution(monkeypatch):
         page.set_viewport_size({"width": 390, "height": 844})
         assert page.evaluate("document.documentElement.scrollWidth - innerWidth") <= 2
         page.set_viewport_size({"width": 1366, "height": 900})
-        page.locator("#hero-map .leaflet-control-attribution").get_by_text("Esri").wait_for(timeout=15000)
-        assert "CARTO" not in page.locator("#hero-map .leaflet-control-attribution").inner_text()
+        # The 3.3 landing scene renders the local Copernicus DEM, with a
+        # permanent source notice even when WebGL is unavailable.
+        page.locator("#hero-section .hero-map-credit").get_by_text("Copernicus DEM GLO-30").wait_for()
+        assert "CARTO" not in page.locator("#hero-section .hero-map-credit").inner_text()
 
         page.goto(f"{BASE}/practicum", wait_until="domcontentloaded")
         page.locator("#prac-map .leaflet-control-attribution").get_by_text("Esri").wait_for(timeout=15000)
