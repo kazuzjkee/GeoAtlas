@@ -6,7 +6,7 @@
 - Изолированный браузерный стенд `127.0.0.1:8162`, временные каталоги `%TEMP%/geoatlas-ux32-final2/data` и `duel`; запускать только с `ENVIRONMENT=development` и `CSRF_TRUSTED_ORIGINS=http://127.0.0.1:8162`. Локальные настройки без явного override приводили к ложным CSRF 403. Содержимое `.env` не читалось.
 - Браузерная приёмка: из 24 сценариев 22 прошли сразу; два старых Education-теста обновлены для подтверждения отправки и затем прошли. Дополнительно 2 теста подтвердили быстрый старт, fallback CARTO→Esri с атрибуцией и автогидрографию обеих пересобранных карт.
 - Реестр статусов: все 6 P0 исправлены; 9 P1 исправлены и 3 частично. Исходные оценки AI-аудита не являются исследованием с реальными людьми; измерений удобства после правок нет.
-- Версия обновлена до 3.2.0 в `server.py`, `Dockerfile`, `sw.js`, `README.md`; создан `docs/release/geoatlas-3.2.0.md`. Следующее действие: один финальный полный pytest на Python 3.11.18, JS/inline syntax, geodata quality, изолированный import, Compose/diff, staged review, commit/push и `scripts/watch_ci.ps1`; production не развёртывать.
+- Версия 3.2.0 опубликована коммитом `9dae6fa`; Python 3.11.18: **266 passed, 128 skipped**, JS/inline syntax, geodata quality, import server и Compose/diff прошли. CI и Docker Build со smoke/GHCR — success (run 48203353706 и 48203353645). Файл релиза, UX-аудит и браузерные тесты, оставшиеся вне первого коммита, добавляются отдельным коммитом. Production не развёртывать.
 
 ## Архивный checkpoint начала 3.2
 
