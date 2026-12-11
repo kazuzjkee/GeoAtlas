@@ -1,5 +1,13 @@
 # GeoAtlas Session Checkpoint
 
+## GeoAtlas 3.3.1 — Animated Geographic Experience, 12.12.2026
+
+- `main` начинала с чистого отслеживаемого дерева на `6c44225`; CI и удалённые Docker build/smoke/GHCR 3.3.0 завершились успешно (runs 48662947464, 48662947477). Посторонние untracked `.vscode/` и файл с выводом старой команды оставлены нетронутыми.
+- Одобренный HTML-прототип и два изображения изучены. Новый декоративный фон подготовлен по референсам инструментом imagegen и сохранён как 236 КБ desktop / 68 КБ mobile WebP; GIF не используется. Hero, тёмный header и каталог перенесены в `index.html` + `public/animated-home.css`. Превью двух регионов воспроизводимо созданы из 55/44 существующих муниципальных полигонов.
+- CSS-анимации камеры, облаков, света и воды, параллакс курсора и lifecycle по видимости/темам/reduced-motion/saveData добавлены в `public/cinematic.js`. Браузер показал разные кадры через 4,5 с, неподвижный заголовок и остановку при переходе на второй слайд; видео и снимки в `docs/screenshots/animated-3.3.1/`.
+- Целевые `test_cinematic_landing_browser.py` + `test_map_controls.py`: 18 passed. Расширенный landing-набор: 16 passed, 4 failed из-за desktop WebP на mobile; media-rule исправлено, узкие 7 кейсов повторно прошли. Контроль автозагрузки гидрографии обеих карт прошёл на изолированном стенде после согласования тестового каталога SQLite через `GEOATLAS_UX32_DATA_DIR`.
+- Полный pytest Python 3.11.18: 266 passed, 141 skipped, 2 warnings. Первоначальный прогон выявил частично установленный локальный `contourpy` (namespace без `__init__.py`); пакет переустановлен только во временном venv, 5 целевых тестов изолиний прошли, финальный полный прогон успешен. `node --check`, изолированный import, качество геоданных, Compose/diff успешны. Следующие действия: review/stage, commit/push, `watch_ci.ps1`; production не обновлять.
+
 ## GeoAtlas 3.3.0 — Cinematic Visual Experience, 11.12.2026
 
 - 3.2 завершён отдельным коммитом документации `2e3533a`; оба удалённых workflow CI и Docker Build/smoke/GHCR успешны (runs 48655497315 и 48655497370). Ветка `main`; посторонние `.vscode/` и файл с выводом старой команды не включать.

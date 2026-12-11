@@ -25,13 +25,13 @@ def test_leaflet_pages_load_shared_attribution_styles(anon_client, page):
     assert not re.search(r"\.leaflet-control-attribution\s*\{[^}]*display:\s*none", css.text)
 
 
-def test_cinematic_home_preserves_visible_dem_source_and_no_leaflet_dependency(anon_client):
+def test_cinematic_home_labels_artwork_and_no_leaflet_dependency(anon_client):
     source = anon_client.get("/").text
     assert 'src="https://cdn.jsdelivr.net/npm/leaflet' not in source
-    assert 'id="hero-terrain-map"' in source
+    assert 'class="geo-scene-image"' in source
     assert 'class="hero-map-credit"' in source
-    assert "Copernicus DEM GLO-30" in source
-    assert "DLR e.V." in source and "Airbus Defence and Space" in source
+    assert "Условная графика · не реальные данные DEM" in source
+    assert 'href="/public/animated-home.css"' in source
 
 
 @pytest.mark.parametrize("region", ["rostov", "krasnodar", "russia"])

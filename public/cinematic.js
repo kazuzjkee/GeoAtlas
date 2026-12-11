@@ -1,106 +1,42 @@
-/* GeoAtlas 3.3: one optional WebGL scene, backed by the existing terrain API. */
+/* GeoAtlas 3.3.1: decorative scene motion; geographic demos remain data-backed. */
 (() => {
     'use strict';
     const section = document.getElementById('hero-section');
-    const host = document.getElementById('hero-terrain-map');
-    if (!section || !host) return;
-    const region = 'krasnodar';
+    if (!section) return;
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const coarse = window.matchMedia('(max-width: 1023.98px)');
-    let map = null;
-    let pending = false;
     let visible = true;
-    let disposeTimer = null;
-    let libraryPromise = null;
-
+    let frame = 0;
+    let pointerX = 0;
+    let pointerY = 0;
     function eligible() {
-        return !coarse.matches && !reduceMotion.matches && !document.hidden &&
-            !navigator.connection?.saveData && visible;
-    }
-    function loadLibrary() {
-        if (window.maplibregl) return Promise.resolve(window.maplibregl);
-        if (libraryPromise) return libraryPromise;
-        libraryPromise = new Promise((resolve, reject) => {
-            const script = document.createElement('script');
-            script.src = 'https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js';
-            script.async = true;
-            script.onload = () => window.maplibregl ? resolve(window.maplibregl) : reject(new Error('MapLibre missing'));
-            script.onerror = () => reject(new Error('MapLibre unavailable'));
-            document.head.appendChild(script);
-        });
-        return libraryPromise;
-    }
-    function dispose() {
-        clearTimeout(disposeTimer);
-        if (map) { map.remove(); map = null; }
-        section.classList.remove('terrain-ready');
-        host.replaceChildren();
-    }
-    async function start() {
-        if (map || pending || !eligible()) return;
-        pending = true;
-        try {
-            const response = await fetch(`/api/terrain/${region}/metadata`, { cache: 'force-cache' });
-            if (!response.ok) return;
-            const meta = await response.json();
-            if (!eligible()) return;
-            const lib = await loadLibrary();
-            if (!eligible() || (lib.supported && !lib.supported())) return;
-            const version = encodeURIComponent(meta.version);
-            const source = `/api/terrain/${region}`;
-            map = new lib.Map({
-                container: host,
-                center: [40.55, 43.82],
-                zoom: 8.15,
-                pitch: 57,
-                bearing: -18,
-                maxPitch: 65,
-                interactive: false,
-                attributionControl: false,
-                antialias: false,
-                fadeDuration: 0,
-                pixelRatio: Math.min(devicePixelRatio || 1, 1.5),
-                style: {
-                    version: 8,
-                    sources: {
-                        dem: { type: 'raster-dem', encoding: 'terrarium', tileSize: 256,
-                            minzoom: Number(meta.minzoom), maxzoom: Number(meta.maxzoom),
-                            tiles: [`${source}/tiles/{z}/{x}/{y}.png?v=${version}`] },
-                        color: { type: 'raster', tileSize: 256,
-                            minzoom: Number(meta.minzoom), maxzoom: Number(meta.maxzoom),
-                            tiles: [`${source}/hypsometric/{z}/{x}/{y}.png?v=${version}`] },
-                    },
-                    layers: [
-                        { id: 'water-background', type: 'background', paint: { 'background-color': '#438ca9' } },
-                        { id: 'height-color', type: 'raster', source: 'color' },
-                        { id: 'terrain-light', type: 'hillshade', source: 'dem', paint: { 'hillshade-exaggeration': .45, 'hillshade-shadow-color': '#23374a' } },
-                    ],
-                    terrain: { source: 'dem', exaggeration: 1.4 },
-                },
-            });
-            map.once('idle', () => {
-                if (!map || !eligible()) return;
-                section.classList.add('terrain-ready');
-                map.easeTo({ center: [40.69, 43.89], bearing: -13, duration: 6000, essential: false });
-            });
-            map.on('error', () => { if (!section.classList.contains('terrain-ready')) dispose(); });
-        } catch (_error) {
-            dispose(); // Local DEM image and explicit source credit remain visible.
-        } finally {
-            pending = false;
-        }
+        return visible && !document.hidden && !coarse.matches &&
+            !reduceMotion.matches && !navigator.connection?.saveData;
     }
     function update() {
-        clearTimeout(disposeTimer);
-        if (eligible()) start();
-        else if (map) {
-            map.stop();
-            disposeTimer = setTimeout(dispose, 3500);
+        section.classList.toggle('scene-active', eligible());
+        if (!eligible()) {
+            cancelAnimationFrame(frame);
+            frame = 0;
+            section.style.setProperty('--scene-x', '0px');
+            section.style.setProperty('--scene-y', '0px');
         }
     }
+    section.addEventListener('pointermove', event => {
+        if (!eligible() || frame) return;
+        pointerX = (event.clientX / window.innerWidth - .5) * -12;
+        pointerY = (event.clientY / window.innerHeight - .5) * -8;
+        frame = requestAnimationFrame(() => {
+            section.style.setProperty('--scene-x', `${pointerX.toFixed(1)}px`);
+            section.style.setProperty('--scene-y', `${pointerY.toFixed(1)}px`);
+            frame = 0;
+        });
+    }, { passive: true });
+    section.addEventListener('pointerleave', () => {
+        section.style.setProperty('--scene-x', '0px');
+        section.style.setProperty('--scene-y', '0px');
+    });
     const observer = new IntersectionObserver(entries => {
-        // The sticky header can leave a thin hidden strip of the hero in the
-        // viewport at the next slide; that must not keep WebGL alive.
         visible = (entries[0]?.intersectionRatio || 0) > .15;
         update();
     }, { threshold: [0, .15] });
@@ -164,8 +100,9 @@
         }, { rootMargin: '250px' });
         sentinelObserver.observe(sentinelCard);
     }
-    window.GeoAtlasCinematic = { init: () => {
-        if ('requestIdleCallback' in window) requestIdleCallback(start, { timeout: 1800 });
-        else setTimeout(start, 900);
-    }, dispose };
+    window.GeoAtlasCinematic = { init: update, dispose: () => {
+        visible = false;
+        update();
+    } };
+    update();
 })();

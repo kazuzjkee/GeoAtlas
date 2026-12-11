@@ -455,9 +455,8 @@ def test_ux32_quick_start_and_basemap_fallback_attribution(monkeypatch):
         page.set_viewport_size({"width": 390, "height": 844})
         assert page.evaluate("document.documentElement.scrollWidth - innerWidth") <= 2
         page.set_viewport_size({"width": 1366, "height": 900})
-        # The 3.3 landing scene renders the local Copernicus DEM, with a
-        # permanent source notice even when WebGL is unavailable.
-        page.locator("#hero-section .hero-map-credit").get_by_text("Copernicus DEM GLO-30").wait_for()
+        # The decorative landing scene must never be presented as DEM data.
+        page.locator("#hero-section .hero-map-credit").get_by_text("не реальные данные DEM").wait_for()
         assert "CARTO" not in page.locator("#hero-section .hero-map-credit").inner_text()
 
         page.goto(f"{BASE}/practicum", wait_until="domcontentloaded")
@@ -485,11 +484,15 @@ def test_ux32_built_regional_maps_load_hydrography_by_default(monkeypatch):
             ctx.add_cookies([{"name": server.SESSION_COOKIE_NAME, "value": student_tok, "url": BASE}])
             page = ctx.new_page()
             page.goto(f"{BASE}/{region}_quiz_map.html", wait_until="load")
-            page.wait_for_function("""region => {
-                const names = performance.getEntriesByType('resource').map(e => e.name);
-                return names.some(n => n.includes(region + '_rivers_')) &&
-                       names.some(n => n.includes(region + '_water_bodies_'));
-            }""", arg=region, timeout=25000)
+            try:
+                page.wait_for_function("""region => {
+                    const names = performance.getEntriesByType('resource').map(e => e.name);
+                    return names.some(n => n.includes(region + '_rivers_')) &&
+                           names.some(n => n.includes(region + '_water_bodies_'));
+                }""", arg=region, timeout=25000)
+            except Exception as exc:
+                resources = page.evaluate("performance.getEntriesByType('resource').map(e => e.name).filter(n => n.includes('rivers') || n.includes('water_bodies'))")
+                raise AssertionError(f"{region}: {page.url}: hydrography resources {resources}") from exc
             assert page.locator(".leaflet-control-layers-overlays label").filter(has_text="Реки").locator("input").is_checked()
             assert page.locator(".leaflet-control-layers-overlays label").filter(has_text="Водоемы").locator("input").is_checked()
             ctx.close()

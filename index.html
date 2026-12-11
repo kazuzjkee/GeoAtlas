@@ -4300,6 +4300,7 @@
         }
     </style>
     <link rel="stylesheet" href="/public/cinematic.css">
+    <link rel="stylesheet" href="/public/animated-home.css">
     <script src="/public/cinematic.js" defer></script>
 </head>
 <body class="cinematic-home">
@@ -4339,19 +4340,25 @@
 
     <!-- HERO-СЕКЦИЯ С ЖИВЫМ КАРТОГРАФИЧЕСКИМ ФОНОМ -->
     <section class="hero-section snap-slide" id="hero-section">
-        <div id="hero-map" class="hero-bg-map" aria-hidden="true"><div id="hero-terrain-map"></div><div class="hero-scrim"></div></div>
+        <div id="hero-map" class="hero-bg-map" aria-hidden="true">
+            <div class="geo-scene-parallax"><div class="geo-scene-image"></div></div>
+            <div class="geo-scene-clouds"></div><div class="geo-scene-light"></div><div class="geo-scene-water"></div>
+            <div class="hero-scrim"></div>
+        </div>
         
         <div class="hero-content">
             <div class="academic-badge">
-                <span class="badge-dot"></span> ЮФУ · Институт наук о Земле · географический атлас
+                ЮФУ / Институт наук о Земле
             </div>
             
             <h1 class="hero-title">
-                Территория <span class="gradient-text">в деталях.</span>
+                GeoAtlas
             </h1>
+
+            <h2 class="hero-subtitle">География в новом измерении</h2>
             
             <p class="hero-description">
-                Исследуйте юг России через карты, рельеф, спутниковые наблюдения и проверенные данные. Учебная геоинформационная платформа ЮФУ.
+                Исследуйте юг России через интерактивные карты, природные процессы и муниципальные данные. От первого знакомства с территорией до собственного исследования.
             </p>
             
             <div class="hero-actions">
@@ -4360,13 +4367,7 @@
                     <span>→</span>
                 </a>
                 <a href="/atlases" class="btn btn-secondary hero-btn-secondary">
-                    <span>Учебные атласы</span>
-                </a>
-                <a href="/laboratory" class="btn btn-secondary hero-btn-secondary">
-                    <span>Пространственная лаборатория</span>
-                </a>
-                <a href="/methodology" class="btn btn-secondary hero-btn-secondary">
-                    <span>Источники и методология</span>
+                    <span>Учебные материалы</span>
                 </a>
             </div>
 
@@ -4375,30 +4376,28 @@
                 <p>1. <a href="/rostov_quiz_map.html">Откройте карту региона</a> и выберите учебный режим. Для карт нужен вход в аккаунт.</p>
                 <p>2. Если преподаватель выдал код группы, откройте <a href="/education">«Мои исследования и задания»</a> и введите код в разделе учебной группы. Без кода учебное задание не появится.</p>
                 <p>3. Для самостоятельной работы используйте <a href="/practicum">практикум</a> или <a href="/dictionary">словарь</a>. <a href="/methodology">Источники и методология</a> объясняют происхождение данных.</p>
+                <p>Для собственных исследований доступна <a href="/laboratory">пространственная лаборатория</a>.</p>
             </details>
 
-            <p class="hero-scene-source">Северо-Западный Кавказ · Краснодарский край · Copernicus DEM GLO-30, DSM · вертикальный масштаб 1,4×</p>
+            <p class="hero-scene-source">Рельеф / визуальная концепция · художественная иллюстрация, не реальные данные DEM</p>
             <!-- ПЛАВАЮЩИЙ БЛОК KPI МЕТРИК -->
             <div class="hero-kpi-bar">
                 <div class="kpi-item">
-                    <span class="kpi-icon">🇷🇺</span>
                     <div>
                         <div class="kpi-val" id="home-maps-count">—</div>
-                        <div class="kpi-lbl">Доступных карт</div>
+                        <div class="kpi-lbl">региона</div>
                     </div>
                 </div>
                 <div class="kpi-item">
-                    <span class="kpi-icon">🗺️</span>
                     <div>
                         <div class="kpi-val" id="home-passports-count">—</div>
-                        <div class="kpi-lbl">Муниципальных паспортов</div>
+                        <div class="kpi-lbl">муниципальных образований</div>
                     </div>
                 </div>
                 <div class="kpi-item">
-                    <span class="kpi-icon">📖</span>
                     <div>
                         <div class="kpi-val" id="home-terms-count">—</div>
-                        <div class="kpi-lbl">Терминов словаря</div>
+                        <div class="kpi-lbl">терминов словаря</div>
                     </div>
                 </div>
                 <div class="kpi-item" id="site-visits-badge" style="display: none;" aria-live="polite" title="Общее количество открытий главной страницы">
@@ -4411,7 +4410,8 @@
             </div>
         </div>
 
-        <div class="hero-map-credit"><a href="https://maplibre.org/" target="_blank" rel="noopener noreferrer">MapLibre</a> · Copernicus DEM GLO-30: produced using Copernicus WorldDEM-30 © DLR e.V. 2010–2014 and © Airbus Defence and Space GmbH 2014–2018, provided under COPERNICUS by the European Union and ESA; all rights reserved.</div>
+        <div class="hero-compass" aria-hidden="true">С<span>↑</span></div>
+        <div class="hero-map-credit">Рельеф / визуальная концепция<br><small>Условная графика · не реальные данные DEM</small></div>
         <a class="hero-scroll-cue" href="#regions-section">Листайте, чтобы исследовать <span aria-hidden="true">↓</span></a>
     </section>
 
@@ -4422,9 +4422,9 @@
         <section class="regions-catalog-section snap-slide" id="regions-section">
             <div class="section-header-block">
                 <span class="section-tag-pill">📍 Картографический каталог</span>
-                <h2 class="section-h2">Интерактивные карты комплексов</h2>
+                <h2 class="section-h2">Выберите регион</h2>
                 <p class="section-sub">
-                    Доступные карты Ростовской области и Краснодарского края, муниципальная статистика и учебные режимы
+                    Исследуйте территории, открывайте географические паспорта и проверяйте свои знания.
                 </p>
             </div>
 
@@ -4468,7 +4468,7 @@
 
             <!-- РОСТОВСКАЯ ОБЛАСТЬ -->
             <a href="rostov_quiz_map.html" class="region-card" data-name="ростовская область ростов дон" data-tags="ростовская юфо районы пилотный паспорт">
-                <div class="region-icon">🌻</div>
+                <div class="region-preview"><img src="/public/images/rostov-region-preview.webp" alt="Муниципальные границы Ростовской области" loading="lazy" width="1200" height="440"><span>Карта муниципалитетов</span></div>
                 <div class="region-info">
                     <h3>Ростовская область</h3>
                     <p>55 муниципальных территорий верхнего уровня: географические паспорта по ОКТМО (Росстат), гидрографическая сеть Дона, тематические слои и режим пазла.</p>
@@ -4478,13 +4478,14 @@
                         <span class="meta-pill">Choropleth</span>
                         <span class="meta-pill meta-pill-puzzle">🧩 Пазл</span>
                     </div>
+                    <small class="region-preview-credit">Границы: © участники OpenStreetMap · ODbL</small>
                 </div>
                 <div class="region-arrow">→</div>
             </a>
 
             <!-- КРАСНОДАРСКИЙ КРАЙ -->
             <a href="krasnodar_quiz_map.html" class="region-card" data-name="краснодарский край кубань краснодар" data-tags="краснодарский кубань сочи новороссийск паспорт">
-                <div class="region-icon">🍇</div>
+                <div class="region-preview"><img src="/public/images/krasnodar-region-preview.webp" alt="Муниципальные границы Краснодарского края" loading="lazy" width="1200" height="440"><span>Карта муниципалитетов</span></div>
                 <div class="region-info">
                     <h3>Краснодарский край</h3>
                     <p>44 муниципальные территории: речная сеть Кубани и Причерноморья, учёт муниципальной реформы ОКТМО, географические паспорта и пазл региона.</p>
@@ -4494,24 +4495,10 @@
                         <span class="meta-pill">Кубань</span>
                         <span class="meta-pill meta-pill-puzzle">🧩 Пазл</span>
                     </div>
+                    <small class="region-preview-credit">Границы: © участники OpenStreetMap · ODbL</small>
                 </div>
                 <div class="region-arrow">→</div>
             </a>
-
-            <!-- КАРТОЧКА ПЕРСПЕКТИВНОГО РАСШИРЕНИЯ (СКОРО) -->
-            <div class="region-card region-card-soon" role="button" tabindex="0" onclick="showFeatureNotice('region')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();showFeatureNotice('region');}" data-name="мировые регионы страны мира моря океаны масштабирование акватории московская область подмосковье москва ставропольский крым" data-tags="глобальное расширение мировые моря акватории">
-                <div class="region-icon">🌐</div>
-                <div class="region-info">
-                    <h3>Глобальное расширение: поддержка мировых регионов и морских акваторий по кастомным SHP/GeoJSON слоям</h3>
-                    <p>Архитектура комплекса не ограничена пилотной базой Юга: поддерживается импорт границ любых стран, субъектов РФ и акваторий морей Мирового океана.</p>
-                    <div class="region-meta">
-                        <span class="meta-pill">OpenStreetMap / Natural Earth</span>
-                        <span class="meta-pill">IHO / Мировые моря</span>
-                        <span class="meta-pill soon-pill">🌐 Global GIS</span>
-                    </div>
-                </div>
-                <div class="region-arrow">+</div>
-            </div>
 
             <!-- ПУСТОЙ РЕЗУЛЬТАТ ПОИСКА -->
             <div class="empty-state" id="emptyState">

@@ -1,4 +1,4 @@
-"""Opt-in regression checks for the real terrain scene and its lightweight fallback."""
+"""Opt-in regression checks for the approved animated landing and its fallback."""
 
 import os
 import base64
@@ -20,13 +20,17 @@ def test_cinematic_fallback_and_accessible_sources(width):
         page = context.new_page()
         errors = []
         page.on("pageerror", lambda exc: errors.append(str(exc)))
-        page.route("**/maplibre-gl.js", lambda route: route.abort())
         page.goto(BASE + "/", wait_until="domcontentloaded")
         assert page.locator("#hero-section .hero-map-credit").is_visible()
-        assert "Copernicus DEM GLO-30" in page.locator("#hero-section .hero-map-credit").inner_text()
-        assert "krasnodar-dem-scene.webp" in page.locator("#hero-map").evaluate(
+        assert "не реальные данные DEM" in page.locator("#hero-section .hero-map-credit").inner_text()
+        expected_asset = "geoatlas-hero-mobile.webp" if width < 1024 else "geoatlas-hero-visualization.webp"
+        assert expected_asset in page.locator("#hero-map").evaluate(
             "e => getComputedStyle(e).backgroundImage")
-        assert page.locator("#hero-terrain-map canvas").count() == 0
+        assert page.locator("#hero-section.scene-active").count() == 0
+        assert page.locator("#hero-section .geo-scene-image").evaluate(
+            "e => getComputedStyle(e).animationName") == "none"
+        assert page.locator("#hero-section .hero-title").inner_text() == "GeoAtlas"
+        assert page.locator("#hero-section .hero-subtitle").inner_text() == "География в новом измерении"
         for theme in ("light", "dark"):
             page.evaluate("theme => document.documentElement.setAttribute('data-theme', theme)", theme)
             assert page.locator("#hero-section .hero-btn-main").is_visible()
@@ -36,7 +40,7 @@ def test_cinematic_fallback_and_accessible_sources(width):
         browser.close()
 
 
-def test_cinematic_dem_lifecycle_and_slide_navigation():
+def test_cinematic_animation_lifecycle_parallax_and_slide_navigation():
     playwright = pytest.importorskip("playwright.sync_api")
     with playwright.sync_playwright() as pw:
         browser = pw.chromium.launch(headless=True)
@@ -44,16 +48,69 @@ def test_cinematic_dem_lifecycle_and_slide_navigation():
         errors = []
         page.on("pageerror", lambda exc: errors.append(str(exc)))
         page.goto(BASE + "/", wait_until="domcontentloaded")
-        page.locator("#hero-section.terrain-ready").wait_for(timeout=30000)
-        assert page.locator("#hero-terrain-map canvas").count() == 1
-        assert page.evaluate("() => {let s = window.maplibregl; return !!s && !!window.GeoAtlasCinematic}")
+        page.locator("#hero-section.scene-active").wait_for(timeout=10000)
+        assert page.locator("#hero-section .geo-scene-image").evaluate(
+            "e => getComputedStyle(e).animationPlayState") == "running"
+        first_frame = page.locator("#hero-section .geo-scene-image").evaluate(
+            "e => getComputedStyle(e).transform")
+        page.wait_for_timeout(1000)
+        assert page.locator("#hero-section .geo-scene-image").evaluate(
+            "e => getComputedStyle(e).transform") != first_frame
+        title_before = page.locator(".hero-title").bounding_box()
+        page.mouse.move(1100, 330)
+        page.wait_for_function("document.querySelector('#hero-section').style.getPropertyValue('--scene-x') !== ''")
+        assert page.locator(".hero-title").bounding_box() == title_before
+        assert page.locator("#hero-map").evaluate("e => getComputedStyle(e).backgroundImage.includes('geoatlas-hero-visualization.webp')")
+        page.evaluate("""() => {
+            Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+            document.dispatchEvent(new Event('visibilitychange'));
+        }""")
+        page.wait_for_function("!document.querySelector('#hero-section').classList.contains('scene-active')")
+        page.evaluate("""() => {
+            Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+            document.dispatchEvent(new Event('visibilitychange'));
+        }""")
+        page.locator("#hero-section.scene-active").wait_for(timeout=10000)
         page.evaluate("goToSlide(1)")
         page.wait_for_function("currentSlideIndex === 1 && !isSlideAnimating")
-        page.locator("#hero-terrain-map canvas").wait_for(state="detached", timeout=10000)
+        page.wait_for_function("!document.querySelector('#hero-section').classList.contains('scene-active')")
         page.evaluate("goToSlide(0)")
-        page.locator("#hero-section.terrain-ready").wait_for(timeout=30000)
-        assert page.locator("#hero-terrain-map canvas").count() == 1
+        page.locator("#hero-section.scene-active").wait_for(timeout=10000)
         assert not errors, errors
+        browser.close()
+
+
+def test_cinematic_catalog_uses_real_region_previews():
+    playwright = pytest.importorskip("playwright.sync_api")
+    with playwright.sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        page = browser.new_page(viewport={"width": 1366, "height": 900}, reduced_motion="reduce",
+                                service_workers="block")
+        page.goto(BASE + "/", wait_until="domcontentloaded")
+        page.locator("#regions-section").scroll_into_view_if_needed()
+        cards = page.locator("#regionsGrid > .region-card")
+        assert cards.count() == 2
+        for slug, expected in (("rostov", "Ростовской"), ("krasnodar", "Краснодарского")):
+            image = page.locator(f".region-preview img[src$='{slug}-region-preview.webp']")
+            image.wait_for(state="visible")
+            assert image.evaluate("e => e.complete && e.naturalWidth === 1200")
+            assert expected in image.get_attribute("alt")
+        assert "OpenStreetMap" in cards.first.inner_text()
+        browser.close()
+
+
+def test_cinematic_save_data_keeps_static_scene():
+    playwright = pytest.importorskip("playwright.sync_api")
+    with playwright.sync_playwright() as pw:
+        browser = pw.chromium.launch(headless=True)
+        page = browser.new_page(viewport={"width": 1366, "height": 900}, service_workers="block")
+        page.add_init_script("Object.defineProperty(navigator, 'connection', {value: {saveData: true}})")
+        page.goto(BASE + "/", wait_until="domcontentloaded")
+        assert page.locator("#hero-section.scene-active").count() == 0
+        assert page.locator(".geo-scene-image").evaluate(
+            "e => getComputedStyle(e).animationPlayState") == "paused"
+        assert page.locator("#hero-map").evaluate(
+            "e => getComputedStyle(e).backgroundImage.includes('geoatlas-hero-visualization.webp')")
         browser.close()
 
 
