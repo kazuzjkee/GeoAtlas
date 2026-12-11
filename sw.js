@@ -1,5 +1,5 @@
 // GeoAtlas: cache only public application assets.
-const CACHE_NAME = 'geoatlas-public-v21';
+const CACHE_NAME = 'geoatlas-public-v22';
 const PUBLIC_ASSETS = new Set([
     '/quiz.js', '/public/theme.js', '/public/nav.js', '/public/nav.css',
     '/public/design-system.css', '/public/a11y.js',
@@ -15,13 +15,8 @@ const PUBLIC_ASSETS = new Set([
     '/public/atlases.js', '/public/atlases.css',
     '/public/map-manager-admin.js', '/public/map-manager-admin.css',
     '/public/user-map-catalog.js', '/public/user-map.js', '/public/user-map.css',
-    '/public/legal.js', '/public/legal.css', '/public/privacy.js',
-    '/public/cinematic.js', '/public/cinematic.css', '/public/animated-home.css',
-    '/public/images/geoatlas-hero-visualization.webp', '/public/images/geoatlas-hero-mobile.webp',
-    '/public/images/rostov-region-preview.webp', '/public/images/krasnodar-region-preview.webp',
-    '/public/images/krasnodar-dem-scene.webp', '/public/images/krasnodar-rivers-overlay.svg'
+    '/public/legal.js', '/public/legal.css', '/public/privacy.js'
 ]);
-const PREFETCH_ASSETS = [...PUBLIC_ASSETS].filter(path => !path.startsWith('/public/images/'));
 
 function isPublicAsset(request, url) {
     return request.method === 'GET' && url.origin === self.location.origin &&
@@ -41,7 +36,7 @@ function offlineResponse(request) {
 
 self.addEventListener('install', (event) => {
     event.waitUntil(caches.open(CACHE_NAME).then(async (cache) => {
-        for (const path of PREFETCH_ASSETS) {
+        for (const path of PUBLIC_ASSETS) {
             try {
                 const response = await fetch(path);
                 if (response.ok && !response.headers.get('Cache-Control')?.includes('no-store')) {

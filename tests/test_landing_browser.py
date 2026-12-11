@@ -38,7 +38,7 @@ def test_landing_sections_and_feature_cards(width):
                 page.wait_for_timeout(350)
                 page.screenshot(path=str(screenshot_dir / f"{width}-{theme}-{index}.png"))
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth + 2")
-            assert page.locator(".bento-card-12:not(.cinematic-layer-card):not(.cinematic-sentinel-card)").evaluate("""card => {
+            assert page.locator(".bento-card-12").evaluate("""card => {
                 const bounds = card.getBoundingClientRect();
                 return bounds.width >= 240 && [...card.children].every(child => {
                     const box = child.getBoundingClientRect();
@@ -47,8 +47,6 @@ def test_landing_sections_and_feature_cards(width):
                         button.left >= bounds.left - 2 && button.right <= bounds.right + 2;
                 });
             }""")
-            for card in page.locator(".cinematic-layer-card, .cinematic-sentinel-card").all():
-                assert card.evaluate("e => e.getBoundingClientRect().right <= innerWidth + 2")
         assert not errors, errors
         browser.close()
 

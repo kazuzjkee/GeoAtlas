@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 LEGEND_DATA = re.compile(r'<script type="application/json" id="map-legend-items">([^<]+)</script>')
 
 
-@pytest.mark.parametrize("page", ["analytics.html", "practicum.html"])
+@pytest.mark.parametrize("page", ["index.html", "analytics.html", "practicum.html"])
 def test_leaflet_pages_load_shared_attribution_styles(anon_client, page):
     source = (ROOT / page).read_text(encoding="utf-8")
     assert source.count('href="/public/map-controls.css"') == 1
@@ -23,15 +23,6 @@ def test_leaflet_pages_load_shared_attribution_styles(anon_client, page):
         css.text,
     )
     assert not re.search(r"\.leaflet-control-attribution\s*\{[^}]*display:\s*none", css.text)
-
-
-def test_cinematic_home_labels_artwork_and_no_leaflet_dependency(anon_client):
-    source = anon_client.get("/").text
-    assert 'src="https://cdn.jsdelivr.net/npm/leaflet' not in source
-    assert 'class="geo-scene-image"' in source
-    assert 'class="hero-map-credit"' in source
-    assert "Условная графика · не реальные данные DEM" in source
-    assert 'href="/public/animated-home.css"' in source
 
 
 @pytest.mark.parametrize("region", ["rostov", "krasnodar", "russia"])
