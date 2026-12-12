@@ -1251,6 +1251,9 @@ def maps3d_page():
     return HTMLResponse("<h1>3D-карты муниципальной статистики GeoAtlas</h1>", status_code=200)
 
 
+import help_center
+help_center.register(app, get_optional_current_user)
+
 from routers.methodology import api_methodology as _api_methodology, methodology_page as _methodology_page
 app.add_api_route("/methodology", _methodology_page, methods=["GET"], response_class=HTMLResponse, response_model=None)
 app.add_api_route("/api/methodology", _api_methodology, methods=["GET"])
@@ -2882,7 +2885,7 @@ def get_admin_system_health(
     return {
         "checked_at_msk": checked_at_msk,
         "app_status": "ok" if db_ok else "degraded",
-        "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "3.4.0",
+        "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "3.5.0",
         "git_commit": git_commit if git_commit and git_commit != "unknown" else None,
         "image_build_date": os.environ.get("GEOATLAS_BUILD_DATE") or None,
         "app_started_at_msk": datetime.fromtimestamp(started_at, msk).strftime("%Y-%m-%d %H:%M:%S"),
@@ -3006,7 +3009,7 @@ def get_admin_overview(
         "system": {
             "checked_at_msk": health["checked_at_msk"],
             "app_status": health["app_status"],
-            "app_version": health.get("app_version", "3.4.0"),
+            "app_version": health.get("app_version", "3.5.0"),
             "sqlite_ok": health["sqlite_ok"],
             "geodata_available": health["geodata_available"],
             "worldcover_mbtiles_ok": health["geodata"]["worldcover_mbtiles_ok"],

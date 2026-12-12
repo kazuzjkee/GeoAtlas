@@ -35,7 +35,7 @@
         const active = path === '/' ? 'home' : path.startsWith('/dictionary') ? 'dictionary'
             : path.startsWith('/analytics') ? 'analytics' : path.startsWith('/timeline') ? 'timeline' : path.startsWith('/maps3d') ? 'maps3d'
             : path.startsWith('/laboratory') ? 'laboratory' : path.startsWith('/studio') ? 'studio' : path.startsWith('/remote-sensing') ? 'remote-sensing' : path.startsWith('/hydrology') ? 'hydrology' : path.startsWith('/atlases') ? 'atlases' : path.startsWith('/education') ? 'education'
-            : path.startsWith('/methodology') ? 'methodology' : path.startsWith('/legal') ? 'legal'
+            : path === '/help' ? 'help' : path.startsWith('/methodology') ? 'methodology' : path.startsWith('/legal') ? 'legal'
             : path.startsWith('/account/privacy') ? 'privacy-cabinet'
             : path.startsWith('/practicum') ? 'practicum' : path.startsWith('/admin') ? 'admin' : '';
         const link = (href, key, label, cls = 'nav-flat-link', extra = '') => {
@@ -54,7 +54,7 @@
                 <nav class="nav-center-block" aria-label="Основная навигация">
                     ${link('/', 'home', 'Главная')}${link('/#regions-section', 'maps', 'Карты')}
                     ${link('/analytics', 'analytics', 'Аналитика')}${link('/laboratory', 'laboratory', 'Лаборатория')}
-                    <div class="nav-more-wrap"><button type="button" id="ga-more-btn" class="nav-flat-link${['dictionary', 'maps3d', 'practicum', 'methodology', 'education', 'atlases', 'timeline', 'studio', 'remote-sensing', 'hydrology', 'privacy-cabinet'].includes(active) ? ' active' : ''}" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Все разделы ▾</button>
+                    <div class="nav-more-wrap"><button type="button" id="ga-more-btn" class="nav-flat-link${['dictionary', 'maps3d', 'practicum', 'help', 'methodology', 'education', 'atlases', 'timeline', 'studio', 'remote-sensing', 'hydrology', 'privacy-cabinet'].includes(active) ? ' active' : ''}" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Все разделы ▾</button>
                         <div id="ga-more-menu" class="nav-more-menu" role="menu" aria-label="Все разделы">
                             <div class="nav-more-group-title" role="presentation">Карты</div>
                             ${link('/#regions-section', 'maps', 'Региональные карты', 'nav-more-item')}
@@ -71,6 +71,7 @@
                             ${link('/education', 'education', 'Учебная деятельность', 'nav-more-item')}
                             ${link('/practicum', 'practicum', 'Практикум на карте', 'nav-more-item')}
                             ${link('/dictionary', 'dictionary', 'Словарь', 'nav-more-item')}
+                            ${link('/help', 'help', 'Центр помощи', 'nav-more-item')}
                             ${link('/methodology', 'methodology', 'Источники и методология', 'nav-more-item')}
                             <div class="nav-more-group-title" role="presentation">Мои материалы</div>
                             ${link('/atlases', 'atlases', 'Учебные атласы', 'nav-more-item')}
@@ -95,7 +96,7 @@
                 </div><div class="nav-drawer-section-title">Конструкторы</div><div class="nav-drawer-grid">
                     ${link('/laboratory', 'laboratory', 'Пространственная лаборатория', 'nav-drawer-link')}${link('/studio', 'studio', 'Конструктор карт', 'nav-drawer-link')}
                 </div><div class="nav-drawer-section-title">Обучение</div><div class="nav-drawer-grid">
-                    ${link('/education', 'education', 'Учебная деятельность', 'nav-drawer-link')}${link('/practicum', 'practicum', 'Практикум', 'nav-drawer-link')}${link('/dictionary', 'dictionary', 'Словарь', 'nav-drawer-link')}${link('/methodology', 'methodology', 'Методология', 'nav-drawer-link')}
+                    ${link('/education', 'education', 'Учебная деятельность', 'nav-drawer-link')}${link('/practicum', 'practicum', 'Практикум', 'nav-drawer-link')}${link('/dictionary', 'dictionary', 'Словарь', 'nav-drawer-link')}${link('/help', 'help', 'Центр помощи', 'nav-drawer-link')}${link('/methodology', 'methodology', 'Методология', 'nav-drawer-link')}
                 </div><div class="nav-drawer-section-title">Мои материалы</div><div class="nav-drawer-grid">
                     ${link('/atlases', 'atlases', 'Учебные атласы', 'nav-drawer-link')}<a href="/education#notifications" class="nav-drawer-link">Уведомления <span id="ga-mobile-notification-count" hidden></span></a>
                     <a href="/account/privacy" class="nav-drawer-link">🔒 Конфиденциальность</a>
@@ -226,6 +227,7 @@
         const path = location.pathname;
         const platformLinks = [
             ['/#architecture-section', 'О проекте'],
+            ['/help', 'Центр помощи'],
             ['/methodology', 'Источники и методология'],
             ['/legal#contacts', 'Контактная информация'],
         ];

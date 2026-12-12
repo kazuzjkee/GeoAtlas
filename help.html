@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Центр помощи GeoAtlas</title>
+  <script src="/public/theme.js"></script>
+  <link rel="stylesheet" href="/public/nav.css">
+  <link rel="stylesheet" href="/public/help.css">
+  <script defer src="/public/nav.js"></script>
+  <script defer src="/public/help.js"></script>
+</head>
+<body>
+<header class="top-navbar" data-geoatlas-nav></header>
+<main class="help">
+  <div class="help-head">
+    <div><h1>Центр помощи GeoAtlas</h1><p>От выбора региона до собственного исследования</p></div>
+    <button id="tour-start" class="ga-btn ga-btn-primary">Начать экскурсию</button>
+  </div>
+  <section id="tour" hidden aria-label="Экскурсия">
+    <strong id="tour-text" aria-live="polite"></strong>
+    <div><button class="ga-btn" id="prev">Назад</button> <button class="ga-btn ga-btn-primary" id="next">Далее</button> <button class="ga-btn" id="skip">Пропустить</button></div>
+  </section>
+  <form id="lookup" role="search">
+    <label for="query">Поиск в справочнике</label>
+    <div><input type="search" id="query" placeholder="Например, сравнить население" autocomplete="off"><button class="ga-btn" type="reset">Сбросить</button></div>
+    <span role="status" id="count">Загрузка инструкций…</span>
+  </form>
+  <div id="layout" hidden>
+    <nav class="help-nav" aria-label="Разделы справки">
+      <a href="#start">Быстрый старт</a><a href="#tasks">Что я хочу сделать?</a><a href="#tools">Каталог инструментов</a>
+      <a href="#works">Практические работы</a><a href="#studies">Исследования</a><a href="#faq">Частые вопросы</a>
+      <a href="/dictionary">Словарь терминов ↗</a><a href="/methodology">Методология и источники ↗</a>
+    </nav>
+    <div id="content"></div>
+  </div>
+  <dialog id="zoom" aria-label="Увеличенная иллюстрация">
+    <form method="dialog"><button class="ga-btn">Закрыть</button></form>
+    <img id="large" alt="">
+  </dialog>
+</main>
+</body></html>
