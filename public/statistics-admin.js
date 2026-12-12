@@ -29,31 +29,68 @@
     finally { busy=false; }
   }
   function drawList() {
-    const query=$('search').value.toLowerCase(), region=$('filter').value, order=$('sort').value;
-    const match = row => JSON.stringify(row).toLowerCase().includes(query);
-    const rows=registry.versions.filter(v=>(!region || v.region===region) && match([v.title,v.source,v.report.stats]))
-      .sort((a,b)=>order==='id'?b.id-a.id:a[order].localeCompare(b[order],'ru'));
-    $('registry').innerHTML=table(['Набор и регион','Версия','Показатели и годы','Источник','Качество','Действия'],rows.map(v=>[
-      esc(v.title)+'<br>'+esc(regions[v.region]||'Карта снята с публикации'),
-      '№ '+v.id+' · '+labels[v.state]+'<br>'+date(v.created),
-      v.report.stats.map(s=>esc(s.name)+' ('+esc(s.unit)+')<br>'+coverage(s,v.report.total)).join('<br>'),
-      esc(v.source.name),v.report.errors+' ош. · '+v.report.warnings+' пред.',
-      `<button data-details="${v.id}">История</button><button data-update="${v.id}">${v.state==='published'?'Обновить':'На основе версии'}</button>`
-    ])) + registry.regions.filter(r=>r.builtin && (!region||region===r.id)).map(r=>
-      '<details><summary>'+esc(r.title)+' · Встроенные показатели Росстата / БДМО</summary>'+
-      table(['Код','Показатель','Ед.','Периоды'],r.builtin.filter(match).map(i=>[esc(i.code),esc(i.name),esc(i.unit),i.years.join(', ')]))+'</details>').join('');
-    $('prev').hidden=!offset; $('more').hidden=registry.versions.length<50;
+    if (!registry) return;
+    const rows=registry.versions, view=$('view').value;
+    const version=v=>'№ '+v.id+' · '+labels[v.state]+'<br>'+date(v.created);
+    const title=v=>esc(v.title)+'<br>'+esc(regions[v.region]||'Карта снята с публикации');
+    const history=v=>'<button data-details="'+v.id+'">История</button>';
+    let content;
+    if(view==='sources'){
+      content=table(['Источник','Набор и регион','Период','Лицензия и условия','Публикация'],rows.map(v=>[
+        esc(v.source.name)+'<br>'+esc(v.source.author)+'<br>'+esc(v.source.url),
+        title(v)+'<br>'+esc(v.source.dataset),esc(v.source.period)+'<br>'+esc(v.source.received),
+        esc(v.source.license)+'<br>'+esc(v.source.terms),version(v)+'<br>'+history(v)]));
+    }else if(view==='indicators'){
+      content=table(['Код и показатель','Категория','Ед.','Покрытие по годам','Набор и версия'],
+        rows.flatMap(v=>v.report.stats.map(s=>[
+          esc(s.name)+'<br>'+esc('stat_'+v.dataset+'_'+s.code),esc(s.category),esc(s.unit),
+          coverage(s,v.report.total),title(v)+'<br>'+version(v)+'<br>'+history(v)])));
+    }else{
+      content=table(['Набор и регион','Версия','Показатели и годы','Источник','Качество','Действия'],rows.map(v=>[
+        title(v),version(v),v.report.stats.map(s=>esc(s.name)+' ('+esc(s.unit)+')<br>'+coverage(s,v.report.total)).join('<br>'),
+        esc(v.source.name),v.report.errors+' ош. · '+v.report.warnings+' пред.',
+        history(v)+'<button data-update="'+v.id+'">'+(v.state==='published'?'Обновить':'На основе версии')+'</button>']));
+    }
+    const builtin=registry.regions.filter(r=>r.builtin?.length).map(r=>
+      '<details><summary>'+esc(r.title)+' · Встроенные показатели Росстата / БДМО</summary><p>'+
+      esc(r.attribution)+' · '+esc(r.license)+' · '+esc(r.version)+'</p>'+
+      table(['Код','Показатель','Категория','Ед.','Периоды'],r.builtin.map(i=>[esc(i.code),esc(i.name),esc(i.category),esc(i.unit),i.years.join(', ')]))+'</details>').join('');
+    $('registry').innerHTML=(rows.length?content:'<p>Нет подходящих импортированных версий.</p>')+builtin;
+    $('prev').hidden=!offset; $('more').hidden=!registry.more;
   }
   function coverage(s,total){return Object.entries(s.coverage).map(([y,n])=>y+' — '+n+'/'+total).join(', ');}
+  let listToken=0, searchTimer;
   async function refresh(){
-    registry=await request('?offset='+offset);
+    const token=++listToken;
+    const params=new URLSearchParams({offset,q:$('search').value.trim(),region:$('filter').value,
+      category:$('category').value,state:$('state').value,order:$('sort').value});
+    if($('filter-year').value) params.set('year',$('filter-year').value);
+    const next=await request('?'+params);
+    if(token!==listToken)return;
+    registry=next;
     regions=Object.fromEntries(registry.regions.map(r=>[r.id,r.title]));
-    const filter=$('filter');
-    filter.innerHTML=options({'':'Все регионы',...regions},filter.value||'');
+    const fill=(id,label,items)=>{
+      const el=$(id), value=el.value;
+      el.replaceChildren(new Option(label,''));
+      for(const [key,text] of items) el.add(new Option(text,key));
+      if(value)el.value=value;
+    };
+    fill('filter','Все регионы',Object.entries(regions));
+    fill('state','Все статусы',Object.entries(labels));
+    fill('category','Все категории',registry.categories.map(c=>[c,c]));
+    fill('filter-year','Все годы',registry.years.slice().reverse().map(y=>[y,y]));
     drawList();
   }
   window.loadStatistics=()=>act(refresh);
-  $('search').oninput=$('filter').onchange=$('sort').onchange=drawList;
+  function filterList(){
+    clearTimeout(searchTimer);
+    offset=0;
+    $('history').replaceChildren();
+    refresh().catch(e=>message(e.message));
+  }
+  $('view').onchange=drawList;
+  $('search').oninput=()=>{clearTimeout(searchTimer);searchTimer=setTimeout(filterList,250);};
+  for(const id of ['filter','category','state','filter-year','sort']) $(id).onchange=filterList;
   $('prev').onclick=()=>act(()=>{offset=Math.max(0,offset-50);return refresh();});
   $('more').onclick=()=>act(()=>{offset+=50;return refresh();});
   $('list').insertAdjacentHTML('afterbegin','<p>Шаблоны с синтетическими примерами · '+templates+'</p>');
@@ -70,7 +107,7 @@
       (r.issues.length?table(['Строка','Уровень','Описание'],r.issues.map(row=>row.map(esc))):'')+'</div>';
   }
   async function history(id,against=''){
-    const v=await request('/'+id+'/details?against='+(against||id));
+    const v=await request('/'+id+'/details'+(against?'?against='+encodeURIComponent(against):''));
     const box=$('history');
     box.innerHTML='<h3>'+esc(v.config.title)+' · № '+id+' · '+labels[v.state]+'</h3>'+
       '<p>'+Object.entries(sources).map(([key,title])=>title+' — '+esc(v.config.source[key])).join(' · ')+'</p>'+
@@ -189,7 +226,7 @@
     $('next').textContent=n===4?'Проверить':n===6?'К публикации':'Далее';
     const box=$('content');
     if(n===1){
-      box.innerHTML='<details id="stat-guide"><summary>Как подготовить данные и обновить набор</summary><p>Любое название файла с расширением CSV или XLSX. Сохраните коды ОКТМО как текст со всеми ведущими нулями. Для своей карты используйте ID объекта. Год — четыре цифры, общий год можно указать отдельно.</p><p>Удалите из таблицы Росстата шапку, итоги, сноски и персональные данные. Формулы замените значениями. Пропуски оставьте пустыми, ноль запишите 0. Единицу и методику возьмите из источника. Проверьте права публикации.</p><p>В длинной таблице выберите показатель и значение, в широкой — один или несколько числовых столбцов. При нечитаемом тексте смените кодировку и проверьте разделитель. Для следующей версии нажмите «Обновить» в реестре и загрузите полный набор с теми же кодами. Предыдущая версия останется в архиве.</p>'+templates+'</details>'+
+      box.innerHTML='<details id="stat-guide"><summary>Как подготовить данные и обновить набор</summary><p>Любое название файла с расширением CSV или XLSX. Сохраните коды ОКТМО как текст со всеми ведущими нулями. Для своей карты сначала опубликуйте регион в разделе «Управление картами». Выберите его в мастере и сопоставьте текстовый столбец ID с идентификатором объектов карты. ОКТМО для такой карты не требуется. После смены геометрии проверьте привязки заново. Год — четыре цифры, общий год можно указать отдельно.</p><p>Удалите из таблицы Росстата шапку, итоги, сноски и персональные данные. Формулы замените значениями. Пропуски оставьте пустыми, ноль запишите 0. Единицу и методику возьмите из источника. Проверьте права публикации.</p><p>В длинной таблице выберите показатель и значение, в широкой — один или несколько числовых столбцов. При нечитаемом тексте смените кодировку и проверьте разделитель. Для следующей версии нажмите «Обновить» в реестре и загрузите полный набор с теми же кодами. Предыдущая версия останется в архиве.</p>'+templates+'</details>'+
         grid(select('region','Регион',regions,cfg.region,cfg.dataset?'disabled':'')+input('file','CSV или XLSX до 5 МиБ','','type="file" accept=".csv,.xlsx"')+
         input('header','Номер строки заголовков',opts.header,'type="number" min="1" max="10"')+
         select('encoding','Кодировка CSV',{'':'Авто','utf-8-sig':'UTF-8 / BOM',cp1251:'Windows-1251'},opts.encoding)+
@@ -277,7 +314,9 @@
   });
   async function publish(id,revision,confirm){
     await request('/'+id+'/publish?revision='+revision+'&confirm='+confirm,{method:'POST'});
-    close();offset=0;$('search').value='';$('filter').value='';await refresh();
+    close();offset=0;
+    for (const id of ['search','filter','category','state','filter-year']) $(id).value='';
+    $('view').value='sets';$('sort').value='id';await refresh();
   }
   $('publish').onclick=()=>act(()=>publish(result.version,cfg.revision,!!$('confirm')?.checked));
   if($('list').closest('.admin-tab-pane').style.display!=='none')window.loadStatistics();

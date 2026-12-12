@@ -17,7 +17,9 @@
 .stat-scroll{overflow:auto;max-height:430px;margin:14px 0}
 #tab-statistics table{width:100%;border-collapse:collapse;font-size:14px}
 #tab-statistics :is(td,th){padding:10px;text-align:left;border-bottom:1px solid var(--ga-border-soft,#94a3b8);min-width:104px}
-#tab-statistics td button{margin:3px}
+#tab-statistics td button{margin:3px 0;overflow-wrap:normal}
+#tab-statistics #stat-registry td:last-child{min-width:155px}
+#tab-statistics #stat-report td:nth-child(2){min-width:155px}
 #stat-map{height:clamp(270px,46vh,540px);isolation:isolate;border-radius:10px;background:#dce7ef}
 #stat-guide{line-height:1.55}
 #stat-legend i{display:inline-block;width:16px;height:12px;margin:0 6px}

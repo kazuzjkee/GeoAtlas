@@ -10234,14 +10234,16 @@ async function openTerritoryPassport(oktmo8, centerName) {
     try {
         await loadRegionPassportsData(regionCfg);
         if (requestSeq !== window._passportRequestSeq) return;
-        renderActivePassportView();
         const profileKey = `${rk}:${canonicalOktmo}`;
-        if (!window._passportProfileCache[profileKey]) {
-            const response = await fetch(`/api/passports/${encodeURIComponent(rk)}/${encodeURIComponent(canonicalOktmo)}/profile`, { signal: controller.signal, credentials: 'same-origin' });
-            if (!response.ok) throw new Error(`Профиль: HTTP ${response.status}`);
-            window._passportProfileCache[profileKey] = await response.json();
-        }
-        if (requestSeq === window._passportRequestSeq) renderActivePassportView();
+        // Reopening a passport must see publications and rollbacks made in other sessions.
+        delete window._passportProfileCache[profileKey];
+        renderActivePassportView();
+        const response = await fetch(`/api/passports/${encodeURIComponent(rk)}/${encodeURIComponent(canonicalOktmo)}/profile`, { signal: controller.signal, credentials: 'same-origin' });
+        if (!response.ok) throw new Error(`Профиль: HTTP ${response.status}`);
+        const profile = await response.json();
+        if (requestSeq !== window._passportRequestSeq) return;
+        window._passportProfileCache[profileKey] = profile;
+        renderActivePassportView();
     } catch (err) {
         if (err && err.name === 'AbortError') return;
         destroyPassportCharts();

@@ -547,7 +547,11 @@
             </div>
             <div id="stat-list">
                 <div class="stat-grid">
-                    <label>Поиск<input id="stat-search" type="search" placeholder="Набор, источник или показатель"></label>
+                    <label>Раздел<select id="stat-view"><option value="sets">Наборы данных</option><option value="indicators">Каталог показателей</option><option value="sources">Реестр источников</option></select></label>
+                    <label>Категория<select id="stat-category"></select></label>
+                    <label>Год<select id="stat-filter-year"></select></label>
+                    <label>Статус<select id="stat-state"></select></label>
+                    <label>Поиск<input id="stat-search" type="search" maxlength="120" placeholder="Набор, источник или показатель"></label>
                     <label>Регион<select id="stat-filter"></select></label>
                     <label>Сортировка<select id="stat-sort"><option value="id">Сначала новые</option><option value="title">По названию</option><option value="state">По статусу</option></select></label>
                 </div>

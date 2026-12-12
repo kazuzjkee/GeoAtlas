@@ -407,6 +407,9 @@
   }
   function secondaryOptions() { const selection = $('st-secondary'), source = state.source, unit = state.data?.unit;
     const primary = state.historyCatalog?.indicators.find(i => i.id === state.indicator);
+    const noSymbols = source === 'history' && primary?.signed;
+    $('st-method').querySelector('option[value="symbols"]').disabled = !!noSymbols;
+    if (noSymbols && $('st-method').value === 'symbols') $('st-method').value = 'choropleth';
     const choices = [...$('st-indicator').options].filter(item => item.value !== state.indicator && (
       source === 'landcover' ? item.value.endsWith(state.indicator.split(':')[1]) :
       source === 'history' ? state.historyCatalog?.indicators.find(ind => ind.id === item.value && ind.unit === unit && ind.kind === state.data?.kind &&
@@ -803,6 +806,11 @@
       if (restored.indicator) state.indicator = restored.indicator;
     }
     controls(); initMap(); await educationContext();
+    ws?.watchStatistics?.(() => {
+      cache.catalog.clear();
+      cache.series.clear();
+      if (state.source === 'history' && !revision().version) return load();
+    });
     if (projectId && /^\d+$/.test(projectId)) await openProject(projectId);
     else { showSource(); await load(true); }
     $('st-region')?.addEventListener('change', () => ws && ws.state.save('studio', { region: state.region }));

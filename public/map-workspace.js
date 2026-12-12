@@ -727,7 +727,38 @@
         return { exit: () => setFsState(false) };
     }
 
+    // Only tools using published observations subscribe. Keep geometry and pinned snapshots intact.
+    function watchStatistics(onChange) {
+        let revision, pending = false;
+        async function check() {
+            if (document.hidden || pending) return;
+            pending = true;
+            try {
+                const response = await fetch('/api/statistics/revision', {cache: 'no-store'});
+                if (!response.ok) return;
+                const current = (await response.json()).revision;
+                if (revision !== undefined && current !== revision) await onChange();
+                revision = current;
+            } catch {
+                // Keep the last usable view offline and retry when connectivity returns.
+            } finally { pending = false; }
+        }
+        check();
+        window.addEventListener('focus', check);
+        window.addEventListener('online', check);
+        document.addEventListener('visibilitychange', check);
+        const timer = setInterval(check, 60000);
+        window.addEventListener('pagehide', event => {
+            if (event.persisted) return;
+            clearInterval(timer);
+            window.removeEventListener('focus', check);
+            window.removeEventListener('online', check);
+            document.removeEventListener('visibilitychange', check);
+        });
+    }
+
     window.GeoAtlasWorkspace = {
+        watchStatistics,
         LAYER_GROUP_ORDER,
         normalizeQuery,
         state,

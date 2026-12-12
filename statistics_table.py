@@ -72,7 +72,9 @@ def xlsx(content, sheet, info):
             for cell in row.findall("{*}c"):
                 pos = column_index_from_string(re.match("[A-Z]+", cell.get("r", ""))[0])
                 check(len(values) < pos <= MAX_COLS, "Неверная позиция или более 64 столбцов")
-                check(cell.find("{*}f") is None, f"Строка {number} содержит формулу. Вставьте результаты как значения.")
+                if cell.find("{*}f") is not None:
+                    suffix = " без сохранённого результата" if not cell.findtext("{*}v") else ""
+                    raise ValueError(f"Строка {number} содержит формулу{suffix}. Вставьте результаты как значения.")
                 kind = cell.get("t", "n")
                 value = cell.findtext("{*}v") or ""
                 if kind == "s":

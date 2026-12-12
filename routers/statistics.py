@@ -15,20 +15,78 @@ from studio_core import safe_csv_cell
 
 
 def register(app, admin, user, load):
-    def registry(offset: int = Query(0, ge=0, lt=2**63)):
+    def registry(offset: int = Query(0, ge=0, lt=2**63), region: str = "", category: str = "",
+                 year: int | None = Query(None, ge=1000, le=9999), state: str = "",
+                 q: str = Query("", max_length=120), order: Literal["id", "title", "state"] = "id"):
+        groups = {
+            "Население": ("population_avg", "population_density"),
+            "Демография": ("births", "deaths", "natural_growth", "migration_growth"),
+            "Экономика": ("investments_per_capita", "average_wage"),
+            "Сельское хозяйство": ("agriculture_output",),
+            "Инфраструктура": ("housing_commissioned",),
+            "Социальная сфера": ("preschool_places", "preschool_pupils"),
+        }
+        categories = {key: title for title, keys in groups.items() for key in keys}
         regions = []
-        for region in stats.BUILTIN:
-            b = load(region)
-            regions.append(dict(id=region, title=b["region_title"], builtin=[
-                dict(code=k, name=i.get("name") or k, unit=i.get("unit"), years=b["years_by_indicator"][k])
-                for k, i in b["metadata"]["indicators"].items()]))
+        years = set()
+        query = q.strip().casefold()
+        for key in stats.BUILTIN:
+            b = load(key)
+            meta = b["metadata"]
+            attribution = meta.get("attribution", "")
+            builtin = []
+            for code, item in meta["indicators"].items():
+                periods = b["years_by_indicator"][code]
+                years.update(map(int, periods))
+                metric = dict(code=code, name=item.get("name") or code, unit=item.get("unit"),
+                              category=categories.get(code, "Другое"), years=periods)
+                if (state in ("", "published") and (not region or key == region)
+                        and (not category or category == metric["category"]) and (not year or year in periods)
+                        and query in (str(metric) + attribution + b["region_title"]).casefold()):
+                    builtin.append(metric)
+            regions.append(dict(id=key, title=b["region_title"], builtin=builtin, attribution=attribution,
+                                license=meta.get("license"), version=meta.get("dataset_version")))
         regions.extend(dict(id=m["slug"], title=m["title"]) for m in map_manager.list_maps(published_only=True))
+        sorting = {"id": "v.id DESC", "title": "fold(s.title),v.id DESC", "state": "v.state,v.id DESC"}[order]
         with stats.connection() as conn:
-            rows = conn.execute("""SELECT v.id,v.state,v.created,v.dataset,s.region,s.title,s.active,s.revision,
-                t.details AS source,v.report FROM stat_versions v JOIN stat_sets s ON s.id=v.dataset
-                JOIN stat_sources t ON t.version=v.id ORDER BY v.id DESC LIMIT 50 OFFSET ?""", (offset,))
-            return dict(regions=regions, versions=[{**dict(r), "source": json.loads(r["source"]),
-                        "report": {**stats.summary(json.loads(r["report"])), "issues": []}} for r in rows])
+            conn.create_function("fold", 1, str.casefold)
+            conn.execute("BEGIN")
+            filters = set(groups)
+            filters.update(row[0] for row in conn.execute(
+                "SELECT DISTINCT json_extract(details,'$.category') FROM stat_indicators"))
+            years.update(row[0] for row in conn.execute("SELECT DISTINCT year FROM stat_values"))
+            # Match category and year on the same indicator, before paginating versions.
+            rows = conn.execute(f"""SELECT v.id,v.state,v.created,v.dataset,s.region,s.title,s.active,s.revision,
+                t.details AS source,v.report,json_group_object(i.code,json_extract(i.details,'$.category')) AS groups
+                FROM stat_versions v JOIN stat_sets s ON s.id=v.dataset
+                JOIN stat_sources t ON t.version=v.id JOIN stat_indicators i ON i.version=v.id
+                WHERE (:region='' OR s.region=:region) AND (:state='' OR v.state=:state)
+                AND (:category='' OR json_extract(i.details,'$.category')=:category)
+                AND (:year IS NULL OR EXISTS (SELECT 1 FROM stat_values x
+                    WHERE x.version=v.id AND x.code=i.code AND x.year=:year))
+                AND (:q='' OR instr(fold(s.title),:q) OR instr(fold(t.details),:q) OR instr(fold(i.details),:q))
+                GROUP BY v.id ORDER BY {sorting} LIMIT 51 OFFSET :offset""",
+                dict(region=region, state=state, category=category, year=year, q=query, offset=offset))
+            versions = []
+            more = False
+            for row in rows:
+                if len(versions) == 50:
+                    more = True
+                    break
+                data = dict(row)
+                matched = json.loads(data.pop("groups"))
+                report = json.loads(data.pop("report"))
+                report["issues"] = []
+                report["stats"] = [dict(item, category=matched[item["code"]]) for item in report["stats"]
+                                   if item["code"] in matched]
+                versions.append({**data, "source": json.loads(data["source"]), "report": report})
+            return dict(regions=regions, versions=versions, categories=sorted(filters), years=sorted(years), more=more)
+
+    @app.get("/api/statistics/revision", dependencies=[Depends(user)])
+    def revision():
+        # A rollback also inserts an event, even when the active version number decreases.
+        with stats.connection() as conn:
+            return {"revision": conn.execute("SELECT coalesce(max(id),0) FROM stat_events").fetchone()[0]}
 
     def download(fmt: Literal["csv", "xlsx"], wide: bool = False):
         return Response(template(wide, fmt == "xlsx"), media_type="application/octet-stream",

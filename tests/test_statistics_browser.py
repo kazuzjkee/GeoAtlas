@@ -139,6 +139,11 @@ def wizard(page, path, title, region="rostov", *, update=False, correct=False):
     click("next")
     page.locator("#stat-map .leaflet-interactive").first.wait_for()
     expect(page.locator("#stat-legend")).to_contain_text("ед.")
+    expect(page.locator("#stat-period")).to_have_count(1)
+    page.locator("#stat-period").select_option("2023")
+    expect(page.locator("#stat-legend")).to_contain_text("0 ед.")
+    page.locator("#stat-period").select_option("2024")
+    expect(page.locator("#stat-legend")).to_contain_text("17 ед." if update else "-12 ед.")
     capture(6)
     click("next")
     expect(page.locator("#stat-content h4").filter(has_text=title)).to_have_count(1)
@@ -199,6 +204,7 @@ def test_publish_csv_update_xlsx_and_view_as_student(people, tmp_path):
     assert select_indicator(student, "#st-indicator", title) == key
     expect(student.locator("#st-data-meta")).to_contain_text(title)
     expect(student.locator("#st-coverage")).to_contain_text("1 из 55")
+    expect(student.locator('#st-method option[value="symbols"]')).to_be_disabled()
     expect(student.locator("#st-year")).to_have_value("2024")
     rows = download_rows(student, "#st-csv")
     assert float(next(row[5] for row in rows if row[1] == "60601000")) == -12
@@ -219,11 +225,37 @@ def test_publish_csv_update_xlsx_and_view_as_student(people, tmp_path):
     row.locator("[data-details]").click()
     expect(admin.locator("#stat-history h3")).to_contain_text(title)
     snapshot(admin, "history-mobile")
+    current = row.locator("[data-details]").get_attribute("data-details")
+    # Headless tabs may both retain focus. Exercise the normal focus handler.
+    student.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(student.locator("#tl-source")).to_contain_text("№ " + current)
     student.reload(wait_until="domcontentloaded")
     assert select_indicator(student, "#tl-indicator", title) == key
     expect(student.locator("#tl-legend")).to_contain_text(title, timeout=30000)
     rows = download_rows(student, "#tl-csv")
     assert {row[4]: float(row[5]) for row in rows if row[1] == "60601000"} == {"2023": 0, "2024": 17}
+
+    registry = admin.locator("#stat-registry")
+    admin.locator("#stat-state").select_option("archived")
+    expect(row).to_have_count(0)
+    admin.locator("#stat-view").select_option("indicators")
+    expect(registry).to_contain_text(key)
+    admin.locator("#stat-view").select_option("sources")
+    expect(registry).to_contain_text("Учебная фикстура")
+    archive = registry.locator("tr").filter(has_text=title).filter(has_text="Архивирован")
+    previous = archive.locator("[data-details]").get_attribute("data-details")
+    archive.locator("[data-details]").click()
+    expect(admin.locator("#stat-history h3")).to_contain_text("Архивирован")
+    admin.locator("#stat-compare").click()
+    expect(admin.locator("#stat-history")).to_contain_text("изменено 1")
+    snapshot(admin, "rollback")
+    admin.once("dialog", lambda dialog: dialog.accept())
+    admin.locator("#stat-restore").click()
+    expect(row.locator("[data-details]")).to_have_attribute("data-details", previous)
+    student.evaluate("window.dispatchEvent(new Event('focus'))")
+    expect(student.locator("#tl-source")).to_contain_text("№ " + previous)
+    rows = download_rows(student, "#tl-csv")
+    assert {row[4]: float(row[5]) for row in rows if row[1] == "60601000"} == {"2023": 0, "2024": -12}
 
 
 def test_statistics_for_map_manager_region(people, tmp_path):

@@ -154,18 +154,25 @@
     fetch(`/api/user-maps/${slug}/geometry`, { credentials: 'same-origin' }).then(r => { if (!r.ok) throw Error(`HTTP ${r.status}`); return r.json(); })
   ]).then(([meta, data]) => {
     mapMeta = meta;
-    fetch('/api/user-maps/' + slug + '/statistics').then(r => r.ok ? r.json() : null).then(data => {
-      if (!data || !Object.keys(data.catalog).length) return;
-      statistics = data;
+    const loadStatistics = async () => {
+      const response = await fetch('/api/user-maps/' + slug + '/statistics');
+      if (!response.ok) throw Error('Статистика карты недоступна');
+      statistics = await response.json();
       const box = $('um-stats'), menu = document.createElement('select');
+      box.replaceChildren();
+      box.hidden = true;
+      if (!Object.keys(statistics.catalog).length) { selectedMetric = null; return; }
       menu.setAttribute('aria-label', 'Показатель объекта');
       menu.style.maxWidth = '100%';
-      for (const [key,item] of Object.entries(data.catalog)) menu.add(new Option(item.name, key));
+      for (const [key,item] of Object.entries(statistics.catalog)) menu.add(new Option(item.name, key));
+      if (statistics.catalog[selectedMetric]) menu.value = selectedMetric;
       box.append(menu, document.createElement('p'));
       box.hidden = false;
       menu.onchange = () => { selectedMetric = menu.value; showStatistics(); };
       menu.onchange();
-    }).catch(() => status('Статистика карты недоступна'));
+    };
+    ws?.watchStatistics?.(loadStatistics);
+    loadStatistics().catch(() => status('Статистика карты недоступна'));
     document.title = `${meta.title} — GeoAtlas`;
     $('um-title').textContent = meta.title; $('um-description').textContent = meta.description || '';
     $('um-count').textContent = String(meta.object_count); $('um-source').textContent = meta.source;

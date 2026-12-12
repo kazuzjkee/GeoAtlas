@@ -286,6 +286,12 @@
     const restored=ws?ws.state.load('timeline',{region:'rostov',indicator:'population_avg'},overrides):{region:'rostov',indicator:'population_avg',...overrides};
     state.region=validRegion(restored.region)?restored.region:'rostov';
     state.indicator=restored.indicator||'population_avg';state.indicatorB=params.get('indicator_b')||state.indicator;
+    ws?.watchStatistics?.(() => {
+      if(params.has('version'))return;
+      state.catalogCache.clear();
+      state.seriesCache.clear();
+      return load(state.region,state.indicator);
+    });
     state.compare=params.get('compare')==='1';$('tl-region').value=state.region;await load(state.region,state.indicator);}
   init();
 })();

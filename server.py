@@ -566,7 +566,8 @@ async def security_headers(request: Request, call_next):
     )
 
     path = request.url.path
-    private_prefixes = ("/api/auth/", "/api/student/", "/api/results/", "/api/admin/", "/api/user-maps/", "/api/exam/", "/api/duel/", "/public/maps/", "/map", "/region/")
+    private_prefixes = ("/api/statistics/", "/api/analytics/historical", "/api/analytics/compare",
+                        "/api/passports/", "/api/timeline/", "/api/laboratory/compare", "/api/auth/", "/api/student/", "/api/results/", "/api/admin/", "/api/user-maps/", "/api/exam/", "/api/duel/", "/public/maps/", "/map", "/region/")
     if path.startswith("/api/privacy/") or path.startswith("/account/"):
         response.headers["Cache-Control"] = "private, no-store, no-cache, must-revalidate"
         response.headers["Pragma"] = "no-cache"

@@ -1049,20 +1049,24 @@
                 ['cmp-t1', 'cmp-t2', 'cmp-t3'].forEach((id, idx) => {
                     const sel = document.getElementById(id);
                     if (!sel) return;
+                    const previous = sel.value;
                     const prefix = idx === 2 ? '<option value="">— Не выбрана —</option>' : '';
                     sel.innerHTML = prefix + options.map(o => `<option value="${escapeHtml(o.val)}">${escapeHtml(o.label)}</option>`).join('');
-                    if (idx === 0 && options.length > 0) sel.value = 'rostov:60601000';
-                    if (idx === 1 && options.length > 1) sel.value = 'rostov:60701000';
+                    if (previous && options.some(o => o.val === previous)) sel.value = previous;
+                    else if (idx === 0 && options.length > 0) sel.value = 'rostov:60601000';
+                    else if (idx === 1 && options.length > 1) sel.value = 'rostov:60701000';
                 });
 
                 const inds = {...rRes.metadata?.indicators, ...kRes.metadata?.indicators};
                 const indSel = document.getElementById('cmp-indicator');
                 if (indSel) {
+                    const previous = indSel.value;
                     indSel.innerHTML = Object.entries(inds).map(([k, m]) => {
                         const label = formatIndicatorName(k, m);
                         const unitStr = m && m.unit ? ` (${m.unit})` : '';
                         return `<option value="${escapeHtml(k)}">${escapeHtml(label)}${escapeHtml(unitStr)}</option>`;
                     }).join('');
+                    if (previous && inds[previous]) indSel.value = previous;
                 }
                 compareLoaded = true;
                 await runComparison({ syncYears: true });
@@ -1705,6 +1709,13 @@
             pendingInitialOktmo = restored.oktmo;
         }
         setupAnalyticsWorkspace();
+        ws?.watchStatistics?.(async () => {
+            if (compareInitPromise) await compareInitPromise;
+            for (const key of Object.keys(histRegionCache)) delete histRegionCache[key];
+            pendingInitialOktmo = histSelectedOktmo;
+            await loadHistoricalRegion();
+            if (compareLoaded) await initCompareTab();
+        });
         loadHistoricalRegion().then(() => {
             const effInd = qInd || restored.indicator || '';
             if (effInd) {

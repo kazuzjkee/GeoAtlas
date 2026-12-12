@@ -184,3 +184,35 @@ def test_draft_units_rights_and_ranges(isolated):
                CSV+"60601000;2023;NaN\n")
     assert bad["errors"] == 3
     assert save(config(title="Разметка", indicators=[{**ITEM, "name": "<b>Тест</b>"}]))["state"] == "error"
+
+
+def test_registry_filters_before_pagination_and_revision(isolated, client, student_client):
+    def revision():
+        response = student_client.get("/api/statistics/revision")
+        assert "no-store" in response.headers["cache-control"]
+        return response.json()["revision"]
+
+    assert revision() == 0
+    assert [len(stats.geography(r, LOAD)[0]) for r in stats.BUILTIN] == [55, 44]
+    other = {**ITEM, "code": "other", "field": "other", "category": "Экология"}
+    first = save(config(indicator_col="metric", value_col="v", indicators=[ITEM, other]),
+                 "code;year;metric;v\n60601000;2020;balance;1\n60601000;2021;other;2\n")
+    assert revision() == 0
+    stats.publish(first["version"], 0, LOAD)
+    for i in range(50):
+        save(config(title=f"Черновик {i}"), draft=True)
+    assert revision() == 1
+    page = client.get(BASE).json()
+    assert len(page["versions"]) == 50 and page["more"]
+    assert len(client.get(BASE, params={"offset": 50}).json()["versions"]) == 1
+    params = dict(category="Экология", year=2021, region="rostov", state="published", q="тЕсТ")
+    data = client.get(BASE, params=params).json()
+    assert not data["more"] and len(data["versions"]) == 1
+    assert [s["code"] for s in data["versions"][0]["report"]["stats"]] == ["other"]
+    for key, value in (("year", 2020), ("state", "draft"), ("region", "krasnodar")):
+        assert not client.get(BASE, params={**params, key: value}).json()["versions"]
+    next_id = save(config(dataset=first["dataset"], revision=1))["version"]
+    stats.publish(next_id, 1, LOAD, confirm=True)
+    assert revision() == 2
+    stats.publish(first["version"], 2, LOAD, confirm=True)
+    assert revision() == 3
