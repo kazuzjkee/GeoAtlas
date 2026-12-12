@@ -320,7 +320,16 @@ draft = map_manager.create_draft(json.dumps({'type':'FeatureCollection','feature
 map_manager.configure(draft['id'], 1, {'name_field':'name','id_field':'code',
     'source':'Synthetic smoke fixture','license':'Test only','rights_confirmed':True,'legal_reviewed':True})
 map_manager.verify(draft['id'], 1)
-print(map_manager.publish(draft['id'], 1)['slug'])
+slug = map_manager.publish(draft['id'], 1)['slug']
+import geo_statistics as stats
+cfg = stats.Config(region=slug, title="Smoke fixture", id_col="id", year=2025,
+    indicators=[dict(code="test", field="test", name="Smoke", category="Test", unit="test",
+                     kind="absolute", methodology="Synthetic")],
+    source=dict(name="Smoke", author="CI", dataset="Synthetic", received="2025-01-01", period="2025",
+                url="https://example.test/fixture", terms="Test", license="Test", limitations="Test", rights=True))
+checked = stats.save(cfg, [(2, {"id":"0", "test":"0"}), (3, {"id":"1","test":"-3"})], None)
+stats.publish(checked["version"], 0, None)
+print(slug)
 """
         slug = docker("exec", container, "python", "-c", seed_map).strip().splitlines()[-1]
         if not slug.startswith("map-"):
@@ -349,7 +358,17 @@ print(map_manager.publish(draft['id'], 1)['slug'])
             with urllib.request.urlopen(request, timeout=15) as response:
                 if response.status != 200 or not response.read():
                     raise RuntimeError(f"User map lost after container replacement: {path}")
+        request = urllib.request.Request(url + f"/api/user-maps/{slug}/statistics",
+            headers={"Cookie": session_cookie, "Sec-Fetch-Site": "same-origin", "X-Forwarded-Proto": "https"})
+        with urllib.request.urlopen(request, timeout=15) as response:
+            statistics = json.load(response)
+            key, = statistics["catalog"]
+            if (statistics["series"]["0"][key]["series"]["2025"] != 0
+                    or statistics["series"]["1"][key]["series"]["2025"] != -3
+                    or statistics["catalog"][key]["source"]["name"] != "Smoke"):
+                raise RuntimeError("Published statistics lost after container replacement")
         print("Map Manager SQLite registry and geometry survived container replacement", flush=True)
+        print("Published statistics, stable IDs and source survived container replacement", flush=True)
         print(f"Uvicorn, home, login, map, analytics and WorldCover tile OK ({len(tile)} bytes)", flush=True)
         passed = True
     finally:

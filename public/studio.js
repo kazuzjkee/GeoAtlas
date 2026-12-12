@@ -173,7 +173,7 @@
     renderLabelMarkers();
     legend(); clearMarkers(); if (['pie', 'bars', 'stacked'].includes(method)) renderDiagrams(method);
     updateSelection();
-    const isExtensive = state.source === 'history' && extensive.has(state.indicator) || state.source === 'landcover' && state.indicator.endsWith(':area');
+    const isExtensive = state.source === 'history' && (extensive.has(state.indicator) || state.data?.kind === 'absolute') || state.source === 'landcover' && state.indicator.endsWith(':area');
     const warning = method === 'choropleth' && (isExtensive || state.source === 'custom') ?
       'Абсолютные величины на картограмме зависят от размера муниципалитета. Рассмотрите пропорциональные круги или нормирование.' :
       symbolMode && Object.values(values).some(v => finite(v) !== null && v < 0) ? 'Отрицательные значения не изображаются площадью круга.' : '';
@@ -339,9 +339,15 @@
     state.geometry = geometry; state.anchors = anchors.points;
     if (state.mapReady) applyGeometry();
   }
+  function revision() {
+    const version = state.pendingSnapshot?.version || state.assignment?.datasetVersion;
+    return Number.isInteger(version) && state.indicator.startsWith('stat_') ? {version} : {};
+  }
   async function sourceCatalog(signal) { const region = state.region, source = state.source;
-    if (source === 'history') { const catalog = await memo(cache.catalog, region, () => json(api('/api/timeline/catalog', { region }), { signal }));
+    if (source === 'history') { const catalog = await memo(cache.catalog, region + ':' + (revision().version || ''), () => json(api('/api/timeline/catalog', { region, studio: true, ...revision() }), { signal }));
       state.historyCatalog = catalog;
+      if (revision().version && !catalog.indicators.some(i => i.id === state.indicator))
+        throw Error('Сохранённая версия недоступна на текущих границах');
       setOptions($('st-indicator'), historyIndicators(catalog), state.indicator); }
     else if (source === 'landcover') { const land = await memo(cache.landcover, region, () => json(api('/api/analytics/land-cover', { region, include_geometry: 'false' }), { signal }));
       state.landcover = land; setOptions($('st-indicator'), landIndicators(land), state.indicator); }
@@ -354,10 +360,11 @@
   }
   async function dataset(signal) { const region = state.region, source = state.source, indicator = state.indicator;
     if (source === 'history') {
-      const data = await memo(cache.series, `${region}:${indicator}`, () => json(api('/api/timeline/series', { region, indicator }), { signal }));
+      const data = await memo(cache.series, `${region}:${indicator}:${revision().version || ''}`, () => json(api('/api/timeline/series', { region, indicator, ...revision() }), { signal }));
       setOptions($('st-year'), data.years.map(year => [year, year]), state.year || data.years.at(-1));
       state.year = $('st-year').value;
-      return { name: data.metadata.name, unit: data.metadata.unit, source: data.metadata.source_url || data.dataset.catalog_url || 'БДМО Росстата',
+      return { name: data.metadata.name, unit: data.metadata.unit, kind: data.metadata.kind, version: data.metadata.dataset_version,
+        source: data.metadata.imported ? data.metadata.attribution + ' · № ' + data.metadata.dataset_version + ' · ' + data.metadata.source_url : data.metadata.source_url || data.dataset.catalog_url || 'БДМО Росстата',
         note: data.quality_note || data.methodology_note,
         values: Object.fromEntries(data.territories.map(t => [t.oktmo, t.series[state.year] ?? null])) };
     }
@@ -389,8 +396,8 @@
     const method = $('st-method').value, source = state.source, selected = $('st-secondary').value;
     const seq = ++state.secondarySequence;
     if (method !== 'bars' || !selected || selected === state.indicator) { state.secondaryValues = {}; return; }
-    if (source === 'history') { const second = await memo(cache.series, `${state.region}:${selected}`,
-      () => json(api('/api/timeline/series', { region: state.region, indicator: selected }), { signal }));
+    if (source === 'history') { const second = await memo(cache.series, `${state.region}:${selected}:${revision().version || ''}`,
+      () => json(api('/api/timeline/series', { region: state.region, indicator: selected, ...revision() }), { signal }));
       if (seq !== state.secondarySequence) return;
       state.secondaryValues = Object.fromEntries(second.territories.map(t => [t.oktmo, t.series[state.year] ?? null])); }
     else if (source === 'landcover') { const [id, metric] = selected.split(':');
@@ -399,11 +406,13 @@
     else state.secondaryValues = {};
   }
   function secondaryOptions() { const selection = $('st-secondary'), source = state.source, unit = state.data?.unit;
+    const primary = state.historyCatalog?.indicators.find(i => i.id === state.indicator);
     const choices = [...$('st-indicator').options].filter(item => item.value !== state.indicator && (
       source === 'landcover' ? item.value.endsWith(state.indicator.split(':')[1]) :
-      source === 'history' ? state.historyCatalog?.indicators.find(ind => ind.id === item.value && ind.unit === unit &&
+      source === 'history' ? state.historyCatalog?.indicators.find(ind => ind.id === item.value && ind.unit === unit && ind.kind === state.data?.kind &&
+        (!primary?.kind || (!primary.signed && !ind.signed && primary.version === ind.version)) &&
         ind.years.includes(Number(state.year))) : false));
-    setOptions(selection, choices.map(item => [item.value, item.textContent]), selection.value);
+    setOptions(selection, choices.map(item => [item.value, item.textContent]), state.pendingSnapshot?.secondary || selection.value);
     $('st-method').querySelector('option[value="bars"]').disabled = !choices.length;
     if (!choices.length && $('st-method').value === 'bars') $('st-method').value = 'choropleth';
     $('st-secondary-wrap').hidden = $('st-method').value !== 'bars';
@@ -415,7 +424,12 @@
       state.data = await dataset(signal); if (sequence !== state.sequence) return;
       state.values = { ...state.data.values };
       if (state.pendingSnapshot && state.pendingSnapshot.source === state.source && state.pendingSnapshot.indicator === state.indicator &&
-        String(state.pendingSnapshot.year) === String(state.year)) state.values = { ...state.pendingSnapshot.values };
+        String(state.pendingSnapshot.year) === String(state.year)) {
+        const saved = state.pendingSnapshot;
+        state.values = { ...saved.values };
+        if (saved.version) Object.assign(state.data, { source: saved.attribution, name: saved.name, unit: saved.unit,
+          kind: saved.kind, version: saved.version, note: saved.note });
+      }
       secondaryOptions(); await secondaryDataset(signal); if (sequence !== state.sequence) return;
       updateDataMeta(); await classify(); await updateOverlays();
       window.GeoAtlasTelemetry?.open(`studio:${state.region}`);
@@ -486,7 +500,7 @@
         return [key, element.type === 'checkbox' ? element.checked : element.value]; })),
     camera: map ? { center: [map.getCenter().lng, map.getCenter().lat], zoom: map.getZoom(), bearing: map.getBearing() } : null,
     snapshot: { source: state.source, indicator: state.indicator, year: state.year, values: { ...state.values },
-      limits: [...state.limits], unit: state.data?.unit, attribution: state.data?.source,
+      limits: [...state.limits], secondary: $('st-secondary').value, version: state.data?.version, name: state.data?.name, kind: state.data?.kind, unit: state.data?.unit, attribution: state.data?.source,
       note: state.data?.note, coverage: Object.values(state.values).filter(v => finite(v) !== null).length } };
   }
   async function saveProject(duplicate = false) { if (!state.data || state.saving) return;
@@ -644,7 +658,7 @@
   async function educationContext() { const id = params.get('assignment'); if (!id) return;
     try { const assignment = (await json(`/api/education/assignments/${encodeURIComponent(id)}`)).assignment;
       const spec = assignment.specification, initial = spec.initial_settings?.studio; if (!initial) return;
-      state.assignment = { id, title: spec.title }; state.region = spec.region;
+      state.assignment = { id, title: spec.title, datasetVersion: initial.datasetVersion }; state.region = spec.region;
       state.source = initial.source || 'history'; state.indicator = initial.indicator || 'population_density';
       state.year = initial.year || null; $('st-method').value = initial.method || 'choropleth';
       showSource(); const send = document.createElement('button'); send.id = 'st-submit'; send.textContent = 'Отправить преподавателю';

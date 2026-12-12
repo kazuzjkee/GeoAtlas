@@ -17,7 +17,7 @@ from studio_core import MAX_CSV_BYTES, classify, finite, parse_csv, safe_csv_cel
 
 class ExportRequest(BaseModel):
     region: str
-    title: str = Field(max_length=120)
+    title: str = Field(max_length=160)
     indicator: str = Field(max_length=100)
     unit: str = Field(max_length=80)
     year: str = Field(max_length=20)

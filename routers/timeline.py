@@ -10,6 +10,7 @@ from typing import Any, Callable
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse, Response
 
+from geo_statistics import overlay
 from timeline_core import EXCLUDED_YEARS, aggregate, change, finite
 
 
@@ -28,10 +29,10 @@ def register_timeline_routes(app: FastAPI, *, base_dir: str,
         with open(os.path.join(base_dir, "timeline.html"), encoding="utf-8") as file:
             return HTMLResponse(file.read(), headers={"Cache-Control": "no-cache, must-revalidate"})
 
-    def series(region: str = "rostov", indicator: str = "population_avg") -> dict[str, Any]:
+    def series(region: str = "rostov", indicator: str = "population_avg", version: int | None = None) -> dict[str, Any]:
         if region not in {"rostov", "krasnodar"}:
             raise HTTPException(400, "Недоступный регион")
-        bundle = load_bundle(region)
+        bundle = overlay(load_bundle(region), indicator, version)
         meta = (bundle["metadata"].get("indicators") or {}).get(indicator)
         if not meta:
             raise HTTPException(400, "Недоступный показатель")
@@ -53,24 +54,33 @@ def register_timeline_routes(app: FastAPI, *, base_dir: str,
                 "years": years, "coverage": coverage, "total": len(territories),
                 "territories": territories,
                 "methodology_note": "Исторические значения показаны на современных границах МО; это не реконструкция исторических границ. Пропуски не интерполируются."}
+        if meta.get("imported"):
+            result["dataset"] = {"dataset_version": meta["dataset_version"], "license": meta["source"]["license"],
+                                 "attribution": meta["attribution"], "catalog_url": meta["source_url"],
+                                 "updated_at": meta["updated_at"], "geometry_source": bundle["metadata"].get("geometry_source")}
+            result["methodology_note"] += " " + meta["methodology"]
         if (region, indicator) in EXCLUDED_YEARS:
             result["quality_note"] = "2008–2009 исключены: в исходном JSON значения населения и производной плотности Ростовской области имеют неподтверждённую единицу и скачок порядка 1000× к 2010 году."
         return result
 
-    def catalog(region: str = "rostov") -> dict[str, Any]:
+    def catalog(region: str = "rostov", studio: bool = False, version: int | None = None) -> dict[str, Any]:
         if region not in {"rostov", "krasnodar"}:
             raise HTTPException(400, "Недоступный регион")
-        bundle = load_bundle(region)
+        bundle = overlay(load_bundle(region), version=version, metadata_only=True)
         return {"region": region, "indicators": [
             {"id": key, "name": value.get("name"), "unit": value.get("unit"),
+             "version": value.get("dataset_version"), "kind": value.get("kind"), "signed": value.get("signed", False),
              "years": available_years(bundle, region, key),
              "is_nominal": bool(value.get("is_nominal"))}
             for key, value in bundle["metadata"].get("indicators", {}).items()
-            if available_years(bundle, region, key)]}
+            if available_years(bundle, region, key) and (studio or not value.get("imported")
+                or (value["comparable"] and len(value["years"]) >= 2))]}
 
     def changes(region: str = "rostov", indicator: str = "population_avg",
                 year_a: int = 2010, year_b: int = 2024) -> dict[str, Any]:
         data = series(region, indicator)
+        if not data["metadata"].get("comparable", True):
+            raise HTTPException(422, "Периоды несопоставимы")
         if year_a not in data["years"] or year_b not in data["years"] or year_a >= year_b:
             raise HTTPException(400, "Выберите два доступных года по возрастанию")
         output = []
@@ -79,17 +89,26 @@ def register_timeline_routes(app: FastAPI, *, base_dir: str,
             output.append({"oktmo": territory["oktmo"], "name": territory["name"],
                            "value_a": values[str(year_a)], "value_b": values[str(year_b)],
                            **change(values[str(year_a)], values[str(year_b)], indicator)})
-        rows = list(load_bundle(region)["territories"].values())
+        if data["metadata"].get("signed"):
+            for item in output:
+                item["relative"] = None
+        rows = list(overlay(load_bundle(region), indicator, data["metadata"].get("dataset_version"))["territories"].values())
+        def regional(year):
+            if data["metadata"].get("aggregation") != "sum":
+                return aggregate(rows, indicator, str(year))
+            values = [t["series"][str(year)] for t in data["territories"]]
+            coverage = sum(v is not None for v in values)
+            return {"value": sum(values) if coverage == len(values) else None, "coverage": coverage, "total": len(values)}
         return {"region": region, "indicator": indicator, "year_a": year_a, "year_b": year_b,
                 "unit": data["metadata"].get("unit"), "territories": output,
-                "regional_a": aggregate(rows, indicator, str(year_a)),
-                "regional_b": aggregate(rows, indicator, str(year_b)),
-                "relative_available": indicator not in {"natural_growth", "migration_growth"},
+                "regional_a": regional(year_a),
+                "regional_b": regional(year_b),
+                "relative_available": not data["metadata"].get("signed") and indicator not in {"natural_growth", "migration_growth"},
                 "nominal": bool(data["metadata"].get("is_nominal"))}
 
     def export_csv(region: str = "rostov", indicator: str = "population_avg",
-                   oktmo: str | None = None, items: str | None = None) -> Response:
-        data = series(region, indicator)
+                   oktmo: str | None = None, items: str | None = None, version: int | None = None) -> Response:
+        data = series(region, indicator, version)
         territories = data["territories"]
         selection = [oktmo] if oktmo else [code.strip() for code in items.split(",")] if items else []
         if selection:

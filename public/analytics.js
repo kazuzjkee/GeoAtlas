@@ -220,7 +220,7 @@
 
     function fmtNum(v, unit = '') {
         if (v === null || v === undefined || !Number.isFinite(Number(v))) return 'Нет данных';
-        return `${Number(v).toLocaleString('ru-RU', { maximumFractionDigits: 2 })}${unit ? ' ' + unit : ''}`;
+        return `${Number(v).toLocaleString('ru-RU', { maximumFractionDigits: histData?.metadata?.indicators?.[document.getElementById('hist-indicator')?.value]?.precision ?? 2 })}${unit ? ' ' + unit : ''}`;
     }
 
     function quantileLegend(breaks, unit) {
@@ -342,6 +342,22 @@
         const indKey = document.getElementById('hist-indicator')?.value || 'population_avg';
         histYears = (histData.years_by_indicator && histData.years_by_indicator[indKey]) || [];
 
+        const chosen = histData.metadata.indicators[indKey];
+        const mode = document.getElementById('hist-mode');
+        const diff = mode.querySelector('option[value="diff"]');
+        diff.disabled = chosen.comparable === false || histYears.length < 2;
+        if (diff.disabled) mode.value = 'single';
+        const source = document.getElementById('hist-source-box');
+        if (source) {
+            if (!source.dataset.defaultText || !source.dataset.custom) source.dataset.defaultText = source.innerHTML;
+            if (chosen.imported) {
+                source.dataset.custom = '1';
+                source.textContent = [chosen.attribution, chosen.source_url, chosen.source.license, '№ ' + chosen.dataset_version, chosen.methodology].join(' · ');
+            } else {
+                if (source.dataset.custom) source.innerHTML = source.dataset.defaultText;
+                delete source.dataset.custom;
+            }
+        }
         const slider = document.getElementById('hist-year-idx');
         const yearBSel = document.getElementById('hist-year-b');
         if (slider) {
@@ -411,7 +427,7 @@
             ? [Math.min(0, ...(observed.length ? observed : [0])) / 2, Math.max(0, ...(observed.length ? observed : [0])) / 2]
             : quantileBreaks(observed, 5);
         return { indKey, mode, yrA, yrB, unit: meta.unit || '', name: formatIndicatorName(indKey, meta),
-            source: histData.metadata?.attribution || 'Росстат / БД ПМО', values, firstValues, secondValues, breaks };
+            version: meta.dataset_version, source: meta.attribution || histData.metadata?.attribution || 'Росстат / БД ПМО', values, firstValues, secondValues, breaks };
     }
 
     function renderHistoricalMap(preserveViewport = false) {
@@ -1039,7 +1055,7 @@
                     if (idx === 1 && options.length > 1) sel.value = 'rostov:60701000';
                 });
 
-                const inds = (rRes.metadata && rRes.metadata.indicators) || {};
+                const inds = {...rRes.metadata?.indicators, ...kRes.metadata?.indicators};
                 const indSel = document.getElementById('cmp-indicator');
                 if (indSel) {
                     indSel.innerHTML = Object.entries(inds).map(([k, m]) => {
@@ -1104,6 +1120,11 @@
             }
 
             const wEl = document.getElementById('cmp-warnings');
+            const origin = document.getElementById('cmp-origin');
+            if (origin) {
+                origin.dataset.builtin ||= origin.textContent;
+                origin.textContent = ind.startsWith('stat_') ? data.source + ' · № ' + data.version : origin.dataset.builtin;
+            }
             const warnings = [...(data.warnings || [])];
             if (!data.common_years || !data.common_years.length) {
                 warnings.unshift('У выбранных территорий отсутствуют общие годы с непустыми данными по данному показателю.');
@@ -1415,7 +1436,7 @@
             const slice = getHistoricalSlice();
             const { mode, yrA, yrB } = slice;
             title = `GeoAtlas — ${histData.region_title}: ${slice.name}`;
-            subtitle = mode === 'diff' ? `Сравнение ${yrA} и ${yrB} гг. · Версия: ${histData.metadata?.dataset_version || 'v20260928'}` : `Срез за ${yrA} г. · Версия: ${histData.metadata?.dataset_version || 'v20260928'}`;
+            subtitle = mode === 'diff' ? `Сравнение ${yrA} и ${yrB} гг. · Версия: ${slice.version || histData.metadata?.dataset_version || 'v20260928'}` : `Срез за ${yrA} г. · Версия: ${slice.version || histData.metadata?.dataset_version || 'v20260928'}`;
             attrText = `${slice.source} · © OpenStreetMap contributors`;
             for (const [ok, value] of Object.entries(slice.values)) fillLookup[ok] = pickColor(value, slice.breaks, mode === 'diff');
             legendItems = [...historicalLegend(slice.breaks, slice.unit, mode === 'diff'), NO_DATA]
@@ -1579,7 +1600,7 @@
         });
 
         ws.mountExportMenu(document.getElementById('an-hist-ws-export'), [
-            { id: 'csv', label: 'CSV таблицы (БД ПМО)', onClick: () => window.exportAnalyticsCsv('historical') },
+            { id: 'csv', label: 'CSV таблицы', onClick: () => window.exportAnalyticsCsv('historical') },
             { id: 'png', label: 'PNG-экспорт карты', onClick: () => window.exportAnalyticsMapPng('historical') },
         ], { label: 'Экспорт' });
 

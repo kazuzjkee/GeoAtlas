@@ -9832,6 +9832,37 @@ function renderActivePassportView() {
                 <a href="/dictionary/plotnost-naseleniya" class="passport-trigger-btn" style="text-decoration:none;">📖 Изучить понятия в словаре</a>
             </div>
         `;
+        if (profile?.statistics && Object.keys(profile.statistics).length) {
+            const section = document.createElement('section');
+            section.className = 'passport-section passport-extra';
+            section.innerHTML = '<h3>Дополнительные показатели</h3><input type="search" aria-label="Поиск показателей" placeholder="Поиск показателей" style="max-width:100%"><p>По современным границам муниципалитетов</p>';
+            const groups = new Map();
+            for (const item of Object.values(profile.statistics)) {
+                if (!groups.has(item.category)) {
+                    const group = document.createElement('details');
+                    const title = document.createElement('summary');
+                    title.textContent = item.category;
+                    group.append(title);
+                    groups.set(item.category, group);
+                    section.append(group);
+                }
+                const row = document.createElement('p');
+                const values = Object.entries(item.series).reverse().map(([year, v]) =>
+                    year + ' — ' + (v === null ? 'нет данных' : v.toFixed(item.precision) + ' ' + item.unit));
+                row.textContent = item.name + ' · ' + values.join(' · ') + '. ' + item.attribution +
+                    ' · № ' + item.dataset_version + '. ' + item.methodology + ' · ' + item.source_url;
+                groups.get(item.category).append(row);
+            }
+            section.querySelector('input').oninput = event => {
+                const query = event.target.value.toLowerCase();
+                for (const group of groups.values()) {
+                    for (const row of group.querySelectorAll('p')) row.hidden = !row.textContent.toLowerCase().includes(query);
+                    group.hidden = !group.querySelector('p:not([hidden])');
+                    group.open = !!query;
+                }
+            };
+            body.append(section);
+        }
         renderPassportMiniMap(profile);
     } else if (tab === 'satellite') {
         body.innerHTML = '<div class="passport-state-box">Загружаются наблюдения Sentinel-2…</div>';

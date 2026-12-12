@@ -40,6 +40,8 @@ import worldcover
 import terrain
 import backup_service
 import map_manager
+import geo_statistics
+from studio_core import safe_csv_cell
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 db.init_db()
@@ -502,6 +504,10 @@ async def track_http_metrics(request: Request, call_next):
 async def csrf_guard(request: Request, call_next):
     if request.method in ["POST", "PUT", "DELETE", "PATCH"]:
         path = request.url.path
+        if path == "/api/admin/statistics/import":
+            size = request.headers.get("content-length", "")
+            if not size.isdecimal() or len(size) > 9 or int(size) > 6 * 1024**2:
+                return JSONResponse({"detail": "Требуется размер запроса до 6 МиБ"}, status_code=413)
         if path.startswith("/api/"):
             origin = request.headers.get("origin", "")
             referer = request.headers.get("referer", "")
@@ -1454,7 +1460,9 @@ def api_passport_profile(region: str, oktmo: str) -> Dict[str, Any]:
     if t_muni:
         import terrain_metrics
         t_summary = terrain_metrics.build_deterministic_summary(territory["name"], t_muni, t_reg_sum)
-    return {"region": bundle["region"], "oktmo": oktmo, "territory": territory,
+    catalog, local = geo_statistics.published(region, territory=oktmo)
+    return {"statistics": {k: {**catalog[k], **v} for k, v in local.get(oktmo, {}).items()},
+            "region": bundle["region"], "oktmo": oktmo, "territory": territory,
             "metadata": bundle["metadata"], "feature": feature, "neighbors": neighbors,
             "center": {"name": center.get("name"), "lat": center.get("lat"), "lon": center.get("lon")} if center else None,
             "land_cover": land_territory, "land_cover_metadata": land.get("metadata", {}),
@@ -1467,7 +1475,7 @@ def api_passport_profile(region: str, oktmo: str) -> Dict[str, Any]:
 
 @app.get("/api/analytics/historical")
 def api_analytics_historical(region: str = "rostov", include_geometry: bool = True) -> Dict[str, Any]:
-    bundle = _load_analytics_region_bundle(region)
+    bundle = geo_statistics.overlay(_load_analytics_region_bundle(region))
     hydro_urls = {}
     for kind in ("rivers", "water_bodies"):
         prefix = f"{bundle['region']}_{kind}_"
@@ -1570,6 +1578,9 @@ _register_laboratory_routes(
 
 from routers.education import register_education_routes as _register_education_routes
 _register_education_routes(app, base_dir=BASE_DIR, require_authenticated_user=require_authenticated_user)
+
+from routers.statistics import register as register_statistics
+register_statistics(app, check_strict_admin, require_authenticated_user, _load_analytics_region_bundle)
 
 from routers.timeline import register_timeline_routes as _register_timeline_routes
 _register_timeline_routes(app, base_dir=BASE_DIR, load_bundle=_load_analytics_region_bundle)
@@ -1848,7 +1859,7 @@ def api_analytics_export_csv(
     writer.writerow(columns)
 
     if mode == "historical":
-        bundle = _load_analytics_region_bundle(region)
+        bundle = geo_statistics.overlay(_load_analytics_region_bundle(region), indicator)
         meta = bundle["metadata"]
         ind_meta = (meta.get("indicators") or {}).get(indicator)
         if not ind_meta:
@@ -1858,7 +1869,12 @@ def api_analytics_export_csv(
             raise HTTPException(status_code=400, detail="Год не относится к доступным данным показателя")
         ind_label = ind_meta.get("name") or _INDICATOR_FALLBACK_NAMES.get(indicator, indicator)
         unit = ind_meta.get("unit", "")
-        src = meta.get("attribution", "Росстат / БД ПМО")
+        if ind_meta.get("imported"):
+            if year_b and not ind_meta["comparable"]:
+                raise HTTPException(422, "Периоды несопоставимы")
+            meta = ind_meta
+            ind_label, unit = safe_csv_cell(ind_label), safe_csv_cell(unit)
+        src = safe_csv_cell(meta.get("attribution", "Росстат / БД ПМО"))
         ver = meta.get("dataset_version", "v20260928")
         upd = meta.get("updated_at", "")
         for ok, t in sorted(bundle["territories"].items(), key=lambda kv: kv[1].get("name", "")):
@@ -1873,7 +1889,7 @@ def api_analytics_export_csv(
                 baseline = series.get(str(year_b))
                 difference = float(val) - float(baseline) if val is not None and baseline is not None else None
                 relative = (difference / float(baseline) * 100) if (
-                    difference is not None and indicator != "natural_growth" and float(baseline) > 0
+                    difference is not None and not ind_meta.get("signed") and indicator != "natural_growth" and float(baseline) > 0
                 ) else None
                 row.extend([year_b, "" if baseline is None else baseline,
                             "" if difference is None else round(difference, 6),
@@ -1910,10 +1926,10 @@ def api_analytics_export_csv(
         for t in cmp_data["territories"]:
             writer.writerow([
                 t["region_title"], t["name"], t["oktmo"],
-                cmp_data["indicator_label"],
+                safe_csv_cell(cmp_data["indicator_label"]),
                 "" if t["selected_year_value"] is None else t["selected_year_value"],
-                cmp_data["unit"], cmp_data["selected_year"] or year,
-                "Росстат / БД ПМО", "v20260928", "2026-11-28",
+                safe_csv_cell(cmp_data["unit"]), cmp_data["selected_year"] or year,
+                safe_csv_cell(cmp_data["source"]), cmp_data["version"], cmp_data["updated"],
             ])
     else:
         raise HTTPException(status_code=400, detail="Неизвестный режим экспорта (historical, land_cover, compare)")
@@ -1963,7 +1979,7 @@ def api_analytics_compare(
             raise HTTPException(status_code=400, detail="Выберите разные существующие территории")
         seen_territories.add((rk, ok))
         if rk not in bundles:
-            bundles[rk] = _load_analytics_region_bundle(rk)
+            bundles[rk] = geo_statistics.overlay(_load_analytics_region_bundle(rk), indicator)
         b = bundles[rk]
         ind_meta = (b["metadata"].get("indicators") or {}).get(indicator)
         if not ind_meta:
@@ -2014,7 +2030,7 @@ def api_analytics_compare(
 
     # Compute pairwise diff relative to first territory for chosen_year
     base_val = selected[0]["series"].get(chosen_year) if chosen_year else None
-    allow_pct = indicator != "natural_growth"  # signed series should not compute misleading % change
+    allow_pct = not ind_meta.get("signed") and indicator != "natural_growth"  # signed series should not compute misleading % change
 
     for idx, s in enumerate(selected):
         v = s["series"].get(chosen_year) if chosen_year else None
@@ -2034,6 +2050,9 @@ def api_analytics_compare(
     return {
         "indicator": indicator,
         "indicator_label": selected[0]["label"],
+        "source": ind_meta.get("attribution", "Росстат / БД ПМО"),
+        "version": ind_meta.get("dataset_version", "v20260928"),
+        "updated": ind_meta.get("updated_at", "2026-11-28"),
         "is_nominal": is_nominal,
         "unit": selected[0]["unit"],
         "selected_year": chosen_year,
@@ -2862,7 +2881,7 @@ def get_admin_system_health(
     return {
         "checked_at_msk": checked_at_msk,
         "app_status": "ok" if db_ok else "degraded",
-        "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "3.2.0",
+        "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "3.4.0",
         "git_commit": git_commit if git_commit and git_commit != "unknown" else None,
         "image_build_date": os.environ.get("GEOATLAS_BUILD_DATE") or None,
         "app_started_at_msk": datetime.fromtimestamp(started_at, msk).strftime("%Y-%m-%d %H:%M:%S"),
@@ -2986,7 +3005,7 @@ def get_admin_overview(
         "system": {
             "checked_at_msk": health["checked_at_msk"],
             "app_status": health["app_status"],
-            "app_version": health.get("app_version", "3.2.0"),
+            "app_version": health.get("app_version", "3.4.0"),
             "sqlite_ok": health["sqlite_ok"],
             "geodata_available": health["geodata_available"],
             "worldcover_mbtiles_ok": health["geodata"]["worldcover_mbtiles_ok"],

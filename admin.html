@@ -13,6 +13,7 @@
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🎓</text></svg>">
     <link rel="stylesheet" href="/public/admin.css">
     <link rel="stylesheet" href="/public/map-manager-admin.css">
+    <link rel="stylesheet" href="/public/statistics-admin.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
@@ -122,6 +123,9 @@
         </div>
         <div class="admin-nav-group" data-admin-only="1">
             <div class="admin-nav-group-title">Карты и геоданные</div>
+            <button type="button" class="admin-tab-btn" data-tab="tab-statistics" data-admin-only="1" onclick="switchAdminTab('tab-statistics')">
+                <span class="tab-icon">📊</span><span class="tab-text">Статистические данные</span>
+            </button>
             <button type="button" class="admin-tab-btn" data-tab="tab-maps" data-admin-only="1" onclick="switchAdminTab('tab-maps')">
                 <span class="tab-icon">🗺️</span>
                 <span class="tab-text">Управление картами</span>
@@ -527,6 +531,32 @@
         </section>
     </div>
 
+    <div class="admin-tab-pane" id="tab-statistics" style="display:none">
+        <section class="section-card mm-shell">
+            <div class="section-header"><h2 class="mm-head-title">Статистические данные</h2>
+                <button type="button" id="stat-new">Импортировать таблицу</button></div>
+            <div id="stat-error" role="alert" hidden></div>
+            <div id="stat-wizard" hidden>
+                <h3 id="stat-step"></h3>
+                <div id="stat-content"></div>
+                <div class="stat-actions">
+                    <button id="stat-cancel">Закрыть</button><button id="stat-back">Назад</button>
+                    <button id="stat-draft">Сохранить черновик</button>
+                    <button id="stat-next">Далее</button><button id="stat-publish">Опубликовать</button>
+                </div>
+            </div>
+            <div id="stat-list">
+                <div class="stat-grid">
+                    <label>Поиск<input id="stat-search" type="search" placeholder="Набор, источник или показатель"></label>
+                    <label>Регион<select id="stat-filter"></select></label>
+                    <label>Сортировка<select id="stat-sort"><option value="id">Сначала новые</option><option value="title">По названию</option><option value="state">По статусу</option></select></label>
+                </div>
+                <div id="stat-registry"></div>
+                <div class="stat-actions"><button id="stat-prev">Предыдущие</button><button id="stat-more">Следующие</button></div>
+                <div id="stat-history"></div>
+            </div>
+        </section>
+    </div>
     <!-- ВКЛАДКА 4: УПРАВЛЕНИЕ КАРТАМИ -->
     <div class="admin-tab-pane" id="tab-maps" style="display: none;">
         <section class="section-card mm-shell" id="map-upload-section">
@@ -1362,6 +1392,7 @@ __SERVER_BRANDING_JSON__
 <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="/public/admin.js"></script>
 <script src="/public/map-manager-admin.js"></script>
+<script src="/public/statistics-admin.js"></script>
 
 </body>
 </html>

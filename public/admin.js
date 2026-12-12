@@ -1407,7 +1407,7 @@ let allResults = [];
 
     // Admin tabs navigation
     const ADMIN_VALID_TABS = [
-        'tab-home-overview', 'tab-testing', 'tab-journal', 'tab-overview', 'tab-maps', 'tab-branding', 'tab-data-quality',
+        'tab-home-overview', 'tab-testing', 'tab-journal', 'tab-overview', 'tab-maps', 'tab-statistics', 'tab-branding', 'tab-data-quality',
         'tab-backups', 'tab-user-analytics', 'tab-login-analytics', 'tab-usage-maps', 'tab-usage-learning',
         'tab-usage-duels', 'tab-monitoring', 'tab-audit-log', 'tab-legal-compliance'
     ];
@@ -1424,7 +1424,7 @@ let allResults = [];
     }
 
     function switchAdminTab(tabId) {
-        if (!ADMIN_VALID_TABS.includes(tabId) || (!_isStrictAdminRole() && ['tab-home-overview', 'tab-user-analytics', 'tab-login-analytics', 'tab-usage-maps', 'tab-usage-learning', 'tab-usage-duels', 'tab-monitoring', 'tab-data-quality', 'tab-backups', 'tab-audit-log', 'tab-legal-compliance', 'tab-maps', 'tab-branding'].includes(tabId))) {
+        if (!ADMIN_VALID_TABS.includes(tabId) || (!_isStrictAdminRole() && ['tab-home-overview', 'tab-user-analytics', 'tab-login-analytics', 'tab-usage-maps', 'tab-usage-learning', 'tab-usage-duels', 'tab-monitoring', 'tab-data-quality', 'tab-backups', 'tab-audit-log', 'tab-legal-compliance', 'tab-maps', 'tab-statistics', 'tab-branding'].includes(tabId))) {
             tabId = _isStrictAdminRole() ? 'tab-home-overview' : 'tab-testing';
         }
 
@@ -1444,6 +1444,8 @@ let allResults = [];
 
         if (tabId === 'tab-home-overview') {
             loadAdminOverview();
+        } else if (tabId === 'tab-statistics') {
+            window.loadStatistics?.();
         } else if (tabId === 'tab-maps') {
             if (typeof loadMapsList === 'function') loadMapsList();
         } else if (tabId === 'tab-branding') {
@@ -2324,7 +2326,7 @@ let allResults = [];
                 }
             } catch (e) {}
         }
-        if (!isStrictAdmin && ['tab-home-overview', 'tab-user-analytics', 'tab-login-analytics', 'tab-usage-maps', 'tab-usage-learning', 'tab-usage-duels', 'tab-monitoring', 'tab-data-quality', 'tab-backups', 'tab-audit-log', 'tab-legal-compliance', 'tab-maps', 'tab-branding'].includes(targetTab)) {
+        if (!isStrictAdmin && ['tab-home-overview', 'tab-user-analytics', 'tab-login-analytics', 'tab-usage-maps', 'tab-usage-learning', 'tab-usage-duels', 'tab-monitoring', 'tab-data-quality', 'tab-backups', 'tab-audit-log', 'tab-legal-compliance', 'tab-maps', 'tab-statistics', 'tab-branding'].includes(targetTab)) {
             targetTab = 'tab-testing';
         }
 

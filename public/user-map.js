@@ -29,6 +29,16 @@
 
   const label = feature => String(feature.properties?.name || 'Объект');
 
+  let statistics, selectedMetric;
+  function showStatistics() {
+    const box = $('um-stats');
+    if (!statistics || !selectedMetric) return;
+    const meta = statistics.catalog[selectedMetric];
+    const code = selectedLayer?.feature.properties.id;
+    const series = statistics.series[code]?.[selectedMetric]?.series || {};
+    box.querySelector('p').textContent = [meta.name, meta.unit, meta.attribution, ...Object.entries(series)
+      .map(([year,value]) => year + ' — ' + (value ?? 'нет данных'))].join(' · ');
+  }
   function applyPolygonStyles() {
     if (!shapes) return;
     const opacity = Math.max(0.05, Math.min(1, Number($('um-layer-opacity')?.value || 35) / 100));
@@ -70,6 +80,7 @@
     }
     const p = layer.feature.properties || {};
     status(`${label(layer.feature)} · ID: ${p.id ?? '—'}`);
+    showStatistics();
     if (ws && mapMeta) {
       ws.showObjectCard($('um-object-card'), {
         name: label(layer.feature),
@@ -143,6 +154,18 @@
     fetch(`/api/user-maps/${slug}/geometry`, { credentials: 'same-origin' }).then(r => { if (!r.ok) throw Error(`HTTP ${r.status}`); return r.json(); })
   ]).then(([meta, data]) => {
     mapMeta = meta;
+    fetch('/api/user-maps/' + slug + '/statistics').then(r => r.ok ? r.json() : null).then(data => {
+      if (!data || !Object.keys(data.catalog).length) return;
+      statistics = data;
+      const box = $('um-stats'), menu = document.createElement('select');
+      menu.setAttribute('aria-label', 'Показатель объекта');
+      menu.style.maxWidth = '100%';
+      for (const [key,item] of Object.entries(data.catalog)) menu.add(new Option(item.name, key));
+      box.append(menu, document.createElement('p'));
+      box.hidden = false;
+      menu.onchange = () => { selectedMetric = menu.value; showStatistics(); };
+      menu.onchange();
+    }).catch(() => status('Статистика карты недоступна'));
     document.title = `${meta.title} — GeoAtlas`;
     $('um-title').textContent = meta.title; $('um-description').textContent = meta.description || '';
     $('um-count').textContent = String(meta.object_count); $('um-source').textContent = meta.source;

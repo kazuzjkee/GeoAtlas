@@ -942,6 +942,7 @@
             link.href = `/timeline?${new URLSearchParams({
                 region: snap.region,
                 indicator: analysis.indicator,
+                ...(Number.isInteger(analysis.datasetVersion) ? {version:analysis.datasetVersion} : {}),
                 year: String(analysis.year),
                 oktmo: analysis.selected?.[0] || '',
             })}`;

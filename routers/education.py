@@ -199,9 +199,28 @@ def register_education_routes(app: FastAPI, *, base_dir: str,
     def group_assignments(group_id: str, user: dict[str, Any] = auth) -> dict[str, Any]:
         return assignments(group_id=group_id, user=user)
 
+    def pinned_specification(req):
+        from geo_statistics import published
+        spec = req.model_dump()
+        for tool in ("timeline", "studio"):
+            context = spec["initial_settings"].get(tool)
+            if not isinstance(context, dict):
+                continue
+            key = context.get("indicator")
+            if not isinstance(key, str) or not key.startswith("stat_"):
+                continue
+            version = context.get("datasetVersion")
+            if version is not None and (type(version) is not int or not 0 < version < 2**63):
+                raise HTTPException(422, "Некорректная версия статистики")
+            item = published(req.region, indicator=key, version=version, metadata_only=True)[0].get(key)
+            if not item or (tool == "timeline" and (not item["comparable"] or len(item["years"]) < 2)):
+                raise HTTPException(422, "Показатель недоступен для этого задания")
+            context["datasetVersion"] = item["dataset_version"]
+        return spec
+
     def create_assignment(group_id: str, req: AssignmentSpecification,
                           user: dict[str, Any] = auth) -> dict[str, Any]:
-        return {"assignment": _call(store.create_assignment, group_id, _teacher(user), req.model_dump())}
+        return {"assignment": _call(store.create_assignment, group_id, _teacher(user), pinned_specification(req))}
 
     def assignment(assignment_id: str, user: dict[str, Any] = auth) -> dict[str, Any]:
         return {"assignment": _call(store.assignment_detail, assignment_id, _account(user),
@@ -209,7 +228,7 @@ def register_education_routes(app: FastAPI, *, base_dir: str,
 
     def update_assignment(assignment_id: str, req: AssignmentSpecification,
                           user: dict[str, Any] = auth) -> dict[str, Any]:
-        return {"assignment": _call(store.update_assignment, assignment_id, _teacher(user), req.model_dump())}
+        return {"assignment": _call(store.update_assignment, assignment_id, _teacher(user), pinned_specification(req))}
 
     def assignment_status(assignment_id: str, status: Literal["published", "archived"],
                           user: dict[str, Any] = auth) -> dict[str, Any]:

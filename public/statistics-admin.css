@@ -1,0 +1,29 @@
+#tab-statistics {color:var(--ga-text);min-width:0;overflow-wrap:anywhere}
+#stat-list,#stat-wizard,#stat-error {padding:clamp(12px,2vw,24px)}
+#stat-error {color:var(--ga-danger,#c24130);font-weight:600}
+#tab-statistics :is(label,summary,th) {font-size:14px;font-weight:600}
+#tab-statistics :is(input:not([type=checkbox]),select,button) {
+    font:inherit;padding:9px 11px;border:1px solid var(--ga-border-soft,#94a3b8);
+    background:var(--ga-surface,Canvas);color:var(--ga-text,CanvasText);border-radius:8px;
+    min-width:0;max-width:100%;
+}
+#tab-statistics :is(input:not([type=checkbox]),select){width:100%;margin-top:5px}
+#tab-statistics :is(button,summary){cursor:pointer}
+#tab-statistics :is(#stat-new,#stat-next,#stat-publish){background:#1d4ed8;color:white;border-color:#1d4ed8}
+#tab-statistics button:disabled{opacity:.55;cursor:default}
+#tab-statistics :is(details,fieldset){margin:14px 0;padding:12px;border:1px solid var(--ga-border-soft,#94a3b8);border-radius:10px;min-width:0}
+.stat-actions{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0;align-items:center}
+.stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));gap:14px;margin:16px 0}
+.stat-scroll{overflow:auto;max-height:430px;margin:14px 0}
+#tab-statistics table{width:100%;border-collapse:collapse;font-size:14px}
+#tab-statistics :is(td,th){padding:10px;text-align:left;border-bottom:1px solid var(--ga-border-soft,#94a3b8);min-width:104px}
+#tab-statistics td button{margin:3px}
+#stat-map{height:clamp(270px,46vh,540px);isolation:isolate;border-radius:10px;background:#dce7ef}
+#stat-guide{line-height:1.55}
+#stat-legend i{display:inline-block;width:16px;height:12px;margin:0 6px}
+#stat-registry td:first-child{min-width:160px}
+#stat-wizard,#stat-history{scroll-margin-top:86px}
+#tab-statistics [hidden]{display:none!important}
+#tab-statistics a{color:var(--ga-primary,#2563eb);text-decoration:underline}
+[data-theme=dark] #tab-statistics a{color:#93c5fd}
+[data-theme=dark] #stat-error{color:#fca5a5}

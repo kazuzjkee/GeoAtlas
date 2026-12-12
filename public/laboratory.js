@@ -1005,6 +1005,8 @@
         state.lastCompare = data;
         destroyCharts();
         const ms = data.municipalities || [];
+        const extra = Object.keys(ms[0]?.indicators || {}).filter(k => k.startsWith('stat_') &&
+            ms.every(m => m.indicators[k]?.year && m.indicators[k].year === ms[0].indicators[k].year));
         const rows = ms.map((m) => {
             const pop = m.indicators?.population_avg?.value;
             const dens = m.indicators?.population_density?.value;
@@ -1013,6 +1015,7 @@
             return `<tr>
                 <td><a href="/map/${m.region}?passport=${encodeURIComponent(m.oktmo)}" target="_blank">${escapeHtml(m.name)}</a></td>
                 <td>${fmtNum(m.area_km2, 1)}</td>
+                ${extra.map(k => '<td>'+fmtNum(m.indicators[k].value, 2)+'</td>').join('')}
                 <td>${fmtNum(pop, 0)}</td>
                 <td>${fmtNum(dens, 1)}</td>
                 <td>${fmtNum(wage, 0)}</td>
@@ -1022,7 +1025,10 @@
         }).join('');
         $('lab-cmp-output').innerHTML = `
             <div style="overflow-x:auto;"><table class="lab-table">
-                <thead><tr><th>МО (паспорт)</th><th>S, км²</th><th>Насел.</th><th>Плотн.</th><th>Зарпл.</th><th>Ср. H, м</th><th>Уклон</th></tr></thead>
+                <thead><tr><th>МО (паспорт)</th><th>S, км²</th>${extra.map(k => {
+                    const i = ms[0].indicators[k];
+                    return '<th>'+escapeHtml(i.name+' · '+i.unit+' · '+i.year)+'</th>';
+                }).join('')}<th>Насел.</th><th>Плотн.</th><th>Зарпл.</th><th>Ср. H, м</th><th>Уклон</th></tr></thead>
                 <tbody>${rows}</tbody>
             </table></div>
             <div class="lab-chart-wrap"><canvas id="lab-chart-cmp"></canvas></div>
@@ -1237,6 +1243,7 @@
         if (st.timelineAnalysis) {
             const analysis = st.timelineAnalysis;
             timelineLink.href = `/timeline?${new URLSearchParams({ region: project.region,
+                ...(Number.isInteger(analysis.datasetVersion) ? {version:analysis.datasetVersion} : {}),
                 indicator: analysis.indicator || 'population_avg', year: String(analysis.year || ''),
                 oktmo: analysis.selected?.[0] || '' })}`;
         }

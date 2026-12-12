@@ -571,6 +571,11 @@ def _migrate_v7_user_maps(conn: sqlite3.Connection) -> None:
     """)
 
 
+def _migrate_statistics(conn):
+    from geo_statistics import migrate
+    migrate(conn)
+
+
 SCHEMA_MIGRATIONS = (
     (1, "2.3.1_core_and_lab_projects", _migrate_v1_core_columns_and_indexes),
     (2, "2.3.1_lab_and_error_indexes", _migrate_v2_lab_and_error_indexes),
@@ -579,6 +584,7 @@ SCHEMA_MIGRATIONS = (
     (5, "3.0.0_edu_atlases", _migrate_v5_edu_atlases),
     (6, "3.0.0_rc2_legal_compliance", _migrate_v6_legal_compliance),
     (7, "3.1.1_persistent_user_maps", _migrate_v7_user_maps),
+    (8, "3.4.0_statistics", _migrate_statistics),
 )
 
 

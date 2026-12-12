@@ -84,7 +84,8 @@ def register_laboratory_routes(
             if (reg, oktmo) not in parsed:
                 parsed.append((reg, oktmo))
         try:
-            bundles = {reg: load_analytics_region_bundle(reg) for reg in {r for r, _ in parsed}}
+            from geo_statistics import overlay
+            bundles = {reg: overlay(load_analytics_region_bundle(reg)) for reg in {r for r, _ in parsed}}
             lc_path = Path(base_dir) / "public" / "maps" / "land_cover_summary.json"
             lc_summary = json.loads(lc_path.read_text(encoding="utf-8")) if lc_path.is_file() else {}
             terrain_stats = load_terrain_municipal_stats()
