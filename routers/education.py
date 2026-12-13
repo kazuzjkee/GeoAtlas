@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections import defaultdict, deque
+from collections import OrderedDict, deque
 import csv
 import io
 import json
 import math
 import os
+import threading
 import time
 from typing import Any, Callable, Literal
 
@@ -20,7 +21,25 @@ from education_templates import HYDRO_TEMPLATES, TEMPLATES
 
 
 TEACHER_ROLES = {"teacher", "dean", "admin"}
-_invalid_invites: dict[str, deque[float]] = defaultdict(deque)
+_INVITE_WINDOW_SEC = 600
+_INVITE_MAX_ATTEMPTS = 5
+_INVITE_MAX_KEYS = 4096
+_invalid_invites: OrderedDict[str, deque[float]] = OrderedDict()
+_invalid_invites_lock = threading.Lock()
+
+
+def _prune_invalid_invites(now: float) -> None:
+    """Drop expired invite throttle entries and cap dictionary growth."""
+    stale = []
+    for key, attempts in _invalid_invites.items():
+        while attempts and now - attempts[0] > _INVITE_WINDOW_SEC:
+            attempts.popleft()
+        if not attempts:
+            stale.append(key)
+    for key in stale:
+        _invalid_invites.pop(key, None)
+    while len(_invalid_invites) >= _INVITE_MAX_KEYS:
+        _invalid_invites.popitem(last=False)
 
 
 class GroupCreate(BaseModel):
@@ -170,16 +189,22 @@ def register_education_routes(app: FastAPI, *, base_dir: str,
     def join(req: InviteJoin, request: Request, user: dict[str, Any] = auth) -> dict[str, Any]:
         user_id = _student(user)
         client = request.client.host if request.client else "unknown"
-        attempts = _invalid_invites[client]
         now = time.time()
-        while attempts and now - attempts[0] > 600:
-            attempts.popleft()
-        if len(attempts) >= 5:
-            raise HTTPException(429, "Слишком много неверных приглашений")
+        with _invalid_invites_lock:
+            _prune_invalid_invites(now)
+            attempts = _invalid_invites.get(client)
+            if attempts is not None:
+                _invalid_invites.move_to_end(client)
+                if len(attempts) >= _INVITE_MAX_ATTEMPTS:
+                    raise HTTPException(429, "Слишком много неверных приглашений")
         try:
             return {"group": store.join_by_invite(user_id, req.token)}
         except store.EducationError as exc:
-            attempts.append(now)
+            with _invalid_invites_lock:
+                _prune_invalid_invites(now)
+                attempts = _invalid_invites.setdefault(client, deque(maxlen=_INVITE_MAX_ATTEMPTS))
+                _invalid_invites.move_to_end(client)
+                attempts.append(now)
             raise HTTPException(exc.status, str(exc)) from exc
 
     def remove_member(group_id: str, member_id: int, user: dict[str, Any] = auth) -> dict[str, Any]:

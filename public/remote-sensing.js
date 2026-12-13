@@ -1,13 +1,15 @@
 (() => {
   'use strict';
+  const pageAbort = new AbortController();
   const $ = id => document.getElementById(id);
   const api = (path, fields) => `${path}?${new URLSearchParams(fields)}`;
-  const get = async url => { const response = await fetch(url, { credentials: 'same-origin' });
+  const get = async (url, signal = pageAbort.signal) => { const response = await fetch(url, { credentials: 'same-origin', signal });
     if (!response.ok) { const body = await response.json().catch(() => ({})); throw new Error(body.detail || `HTTP ${response.status}`); }
     return response.json(); };
+  const isAbort = error => error?.name === 'AbortError' || pageAbort.signal.aborted;
   const status = message => { $('rs-status').textContent = message; };
   const state = { catalog: null, maps: [], geometry: null, mapFeatures: null, overlays: null, region: 'rostov', chart: null,
-    sequence: 0, selected: null, selectedPoint: null, sync: false };
+    sequence: 0, selected: null, selectedPoint: null, sync: false, pointAbort: null, muniAbort: null };
   const indexModes = new Set(['ndvi', 'ndwi', 'ndbi', 'mndwi', 'ndmi']);
   const formulas = { ndvi: 'NDVI=(B08−B04)/(B08+B04)', ndwi: 'NDWI=(B03−B08)/(B03+B08)',
     ndbi: 'NDBI=(B11−B08)/(B11+B08)', mndwi: 'MNDWI=(B03−B11)/(B03+B11)',
@@ -83,7 +85,7 @@
       for (const map of state.maps) if (map.getSource('municipal')) {
         map.getSource('rivers').setData(rivers); map.getSource('water-bodies').setData(water);
       }
-    } catch (error) { status(`Гидрография недоступна: ${error.message}`); }
+    } catch (error) { if (!isAbort(error)) status(`Гидрография недоступна: ${error.message}`); }
   }
 
   function imageUrl(period, difference = false) {
@@ -167,29 +169,38 @@
   async function inspectPoint(lon, lat) {
     state.selectedPoint = [lon, lat];
     if (!available($('rs-period').value)) return;
+    state.pointAbort?.abort();
+    const pointCtrl = state.pointAbort = new AbortController();
+    const signal = AbortSignal.any ? AbortSignal.any([pageAbort.signal, pointCtrl.signal]) : pointCtrl.signal;
     const selectedIndex = currentIndex();
     try {
       const item = await get(api('/api/remote-sensing/point', { region: state.region,
-        period: $('rs-period').value, index: selectedIndex, lon, lat }));
+        period: $('rs-period').value, index: selectedIndex, lon, lat }), signal);
+      if (pointCtrl !== state.pointAbort || pageAbort.signal.aborted) return;
       $('rs-point').textContent = `${selectedIndex.toUpperCase()} · ${format(item.value)} · ${item.date.slice(0, 10)} · пиксель сетки ${item.pixel_size_m} м${item.status === 'NoData' ? ' (вне покрытия или скрыт маской)' : ''}`;
       const entries = await Promise.all(Object.keys(state.catalog.regions[state.region]).map(async period => {
         if (!available(period)) return [period, null];
         const result = await get(api('/api/remote-sensing/point', { region: state.region, period,
-          index: selectedIndex, lon, lat })); return [period, result.value]; }));
+          index: selectedIndex, lon, lat }), signal); return [period, result.value]; }));
+      if (pointCtrl !== state.pointAbort || pageAbort.signal.aborted) return;
       if (state.chart) state.chart.destroy();
       state.chart = new Chart($('rs-chart'), { type: 'line', data: { labels: entries.map(([period]) => titles[period]),
         datasets: [{ label: selectedIndex.toUpperCase(), data: entries.map(([, value]) => value),
           borderColor: '#2563eb', backgroundColor: '#60a5fa', spanGaps: false }] },
       options: { responsive: true, maintainAspectRatio: false, animation: false, scales: { y: { min: -1, max: 1 } } } });
-    } catch (error) { status(error.message); }
+    } catch (error) { if (error?.name !== 'AbortError' && !pageAbort.signal.aborted) status(error.message); }
   }
   async function inspectMunicipality(oktmo) {
     state.selected = oktmo; $('rs-csv').disabled = !available($('rs-period').value);
+    state.muniAbort?.abort();
+    const muniCtrl = state.muniAbort = new AbortController();
+    const signal = AbortSignal.any ? AbortSignal.any([pageAbort.signal, muniCtrl.signal]) : muniCtrl.signal;
     try {
       const item = await get(api('/api/remote-sensing/municipality', { region: state.region,
-        period: $('rs-period').value, index: currentIndex(), oktmo }));
+        period: $('rs-period').value, index: currentIndex(), oktmo }), signal);
+      if (muniCtrl !== state.muniAbort || pageAbort.signal.aborted) return;
       $('rs-municipal').textContent = `${item.municipality} · ОКТМО ${oktmo}. Среднее ${format(item.mean)}, медиана ${format(item.median)}; валидная площадь ${format(item.valid_area_m2 / 1e6)} км² из ${format(item.total_area_m2 / 1e6)} км² внутри пилота. Покрытие ${format(item.coverage_pct)} %. На весь муниципалитет не экстраполировать.`;
-    } catch (error) { $('rs-municipal').textContent = error.message; }
+    } catch (error) { if (error?.name !== 'AbortError' && !pageAbort.signal.aborted) $('rs-municipal').textContent = error.message; }
   }
   async function changeRegion() {
     state.region = $('rs-region').value; state.selected = null; $('rs-csv').disabled = true;
@@ -201,7 +212,7 @@
       map.getSource('water-bodies').setData({ type: 'FeatureCollection', features: [] });
       map.getSource('centers').setData({ type: 'FeatureCollection', features: [] });
     }
-    await loadGeometry(state.region, sequence).catch(error => status(error.message));
+    await loadGeometry(state.region, sequence).catch(error => { if (!isAbort(error)) status(error.message); });
     if (state.geometry) window.GeoAtlasTelemetry?.open(`remote-sensing:${state.region}`);
     const info = state.catalog.regions[state.region]?.[$('rs-period').value];
     if (info) {
@@ -253,7 +264,7 @@
 
   async function main() {
     try { state.catalog = await get('/api/remote-sensing/catalog'); }
-    catch (error) { status(`Каталог недоступен: ${error.message}`); return; }
+    catch (error) { if (!isAbort(error)) status(`Каталог недоступен: ${error.message}`); return; }
     const ws = window.GeoAtlasWorkspace;
     const params = new URLSearchParams(location.search);
     const reqReg = params.get('region');
@@ -340,7 +351,15 @@
     }
     const observer = new MutationObserver(redraw); observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     window.addEventListener('resize', compareLayout);
-    window.addEventListener('pagehide', () => { state.chart?.destroy(); state.maps.forEach(map => map.remove()); observer.disconnect(); });
+    window.addEventListener('pagehide', () => {
+      state.pointAbort?.abort();
+      state.muniAbort?.abort();
+      pageAbort.abort();
+      window.removeEventListener('resize', compareLayout);
+      state.chart?.destroy();
+      state.maps.forEach(map => map.remove());
+      observer.disconnect();
+    }, { once: true });
     await changeRegion();
   }
   main();

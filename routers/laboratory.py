@@ -30,6 +30,12 @@ class LabProjectRequest(BaseModel):
     state: Optional[Dict[str, Any]] = None
 
 
+def _account(user: Dict[str, Any]) -> int:
+    if user.get("id") is None:
+        raise HTTPException(status_code=403, detail="Для сохранения исследований войдите через личный аккаунт")
+    return int(user["id"])
+
+
 def register_laboratory_routes(
     app: FastAPI,
     *,
@@ -94,10 +100,10 @@ def register_laboratory_routes(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     def api_lab_projects_list(user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
-        return {"projects": db.list_lab_projects(int(user["id"]))}
+        return {"projects": db.list_lab_projects(_account(user))}
 
     def api_lab_project_get(project_id: int, user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
-        proj = db.get_lab_project(int(user["id"]), project_id)
+        proj = db.get_lab_project(_account(user), project_id)
         if not proj:
             raise HTTPException(status_code=404, detail="Исследование не найдено")
         return {"project": proj}
@@ -106,11 +112,11 @@ def register_laboratory_routes(
         import lab_engine
         import legal_store
         from studio_core import validate_studio_state
-        if user.get("id") is not None:
-            try:
-                legal_store.require_pd_processing_allowed(int(user["id"]))
-            except legal_store.LegalError as exc:
-                raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+        user_id = _account(user)
+        try:
+            legal_store.require_pd_processing_allowed(user_id)
+        except legal_store.LegalError as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
         title = lab_engine.sanitize_text(req.title, 120)
         if not title:
             raise HTTPException(status_code=400, detail="Укажите название исследования")
@@ -123,7 +129,7 @@ def register_laboratory_routes(
             if "hydrology" in state:
                 import hydrology_runtime
                 state["hydrology"] = hydrology_runtime.canonical_project_state(reg, state["hydrology"])
-            proj = db.create_lab_project(int(user["id"]), title, desc, reg, state)
+            proj = db.create_lab_project(user_id, title, desc, reg, state)
             return {"project": proj}
         except FileNotFoundError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -136,11 +142,11 @@ def register_laboratory_routes(
         import lab_engine
         import legal_store
         from studio_core import validate_studio_state
-        if user.get("id") is not None:
-            try:
-                legal_store.require_pd_processing_allowed(int(user["id"]))
-            except legal_store.LegalError as exc:
-                raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+        user_id = _account(user)
+        try:
+            legal_store.require_pd_processing_allowed(user_id)
+        except legal_store.LegalError as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
         title = lab_engine.sanitize_text(req.title, 120)
         if not title:
             raise HTTPException(status_code=400, detail="Укажите название исследования")
@@ -153,7 +159,7 @@ def register_laboratory_routes(
             if "hydrology" in state:
                 import hydrology_runtime
                 state["hydrology"] = hydrology_runtime.canonical_project_state(reg, state["hydrology"])
-            proj = db.update_lab_project(int(user["id"]), project_id, title, desc, reg, state)
+            proj = db.update_lab_project(user_id, project_id, title, desc, reg, state)
             if not proj:
                 raise HTTPException(status_code=404, detail="Исследование не найдено")
             return {"project": proj}
@@ -165,7 +171,7 @@ def register_laboratory_routes(
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     def api_lab_project_delete(project_id: int, user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
-        deleted = db.delete_lab_project(int(user["id"]), project_id)
+        deleted = db.delete_lab_project(_account(user), project_id)
         if not deleted:
             raise HTTPException(status_code=404, detail="Исследование не найдено")
         return {"deleted": True}

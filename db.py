@@ -5,18 +5,43 @@ import threading
 import time
 import tempfile
 import hashlib
+from contextlib import contextmanager
 from typing import Any, Dict, List, Optional, Tuple
 
 DATA_DIR = os.environ.get("GEOATLAS_DATA_DIR", tempfile.gettempdir())
 os.makedirs(DATA_DIR, exist_ok=True)
 DB_FILE = os.path.join(DATA_DIR, "geoatlas.db")
 _lock = threading.Lock()
+TEACHERS_CACHE_VERSION: int = 0
+BRANDING_CACHE_VERSION: int = 0
+
 
 def _conn():
     c = sqlite3.connect(DB_FILE, timeout=10.0)
     c.row_factory = sqlite3.Row
     c.execute("PRAGMA busy_timeout=10000;")
+    c.execute("PRAGMA synchronous=NORMAL;")
+    c.execute("PRAGMA temp_store=MEMORY;")
     return c
+
+
+@contextmanager
+def _read_conn():
+    """Open an isolated read connection for concurrent WAL reads without global lock contention."""
+    conn = _conn()
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+def _exec_sql_statements(conn: sqlite3.Connection, sql: str) -> None:
+    """Execute semicolon-separated DDL statements inside the caller's transaction."""
+    for stmt in sql.split(";"):
+        clean = stmt.strip()
+        if clean:
+            conn.execute(clean)
+
 
 def init_db():
     with _lock:
@@ -24,7 +49,7 @@ def init_db():
         try:
             conn.execute("PRAGMA journal_mode=WAL;")
             conn.execute("PRAGMA synchronous=NORMAL;")
-            conn.executescript("""
+            _exec_sql_statements(conn, """
                 CREATE TABLE IF NOT EXISTS results (
                     submission_id TEXT PRIMARY KEY,
                     date TEXT,
@@ -290,6 +315,9 @@ def init_db():
             conn.commit()
             _run_schema_migrations(conn)
             conn.commit()
+            global TEACHERS_CACHE_VERSION, BRANDING_CACHE_VERSION
+            TEACHERS_CACHE_VERSION += 1
+            BRANDING_CACHE_VERSION += 1
         finally:
             conn.close()
 
@@ -316,7 +344,7 @@ def _migrate_v2_lab_and_error_indexes(conn: sqlite3.Connection) -> None:
 
 
 def _migrate_v3_education(conn: sqlite3.Connection) -> None:
-    conn.executescript("""
+    _exec_sql_statements(conn, """
         CREATE TABLE IF NOT EXISTS edu_groups (
             id TEXT PRIMARY KEY, owner_id INTEGER NOT NULL REFERENCES users(id),
             name TEXT NOT NULL, discipline TEXT NOT NULL, description TEXT NOT NULL DEFAULT '',
@@ -393,7 +421,7 @@ def _migrate_v4_education_work(conn: sqlite3.Connection) -> None:
 
 
 def _migrate_v5_edu_atlases(conn: sqlite3.Connection) -> None:
-    conn.executescript("""
+    _exec_sql_statements(conn, """
         CREATE TABLE IF NOT EXISTS edu_atlases (
             id TEXT PRIMARY KEY,
             owner_id INTEGER REFERENCES users(id),
@@ -460,7 +488,7 @@ def _migrate_v5_edu_atlases(conn: sqlite3.Connection) -> None:
 
 def _migrate_v6_legal_compliance(conn: sqlite3.Connection) -> None:
     """Create schema tables for legal document versioning, consents, privacy requests, and moderation."""
-    conn.executescript("""
+    _exec_sql_statements(conn, """
         CREATE TABLE IF NOT EXISTS legal_document_versions (
             doc_key TEXT NOT NULL,
             version TEXT NOT NULL,
@@ -534,7 +562,7 @@ def _migrate_v6_legal_compliance(conn: sqlite3.Connection) -> None:
 
 def _migrate_v7_user_maps(conn: sqlite3.Connection) -> None:
     """Persistent, versioned maps stored separately from bundled cartography."""
-    conn.executescript("""
+    _exec_sql_statements(conn, """
         CREATE TABLE IF NOT EXISTS user_maps (
             id TEXT PRIMARY KEY,
             slug TEXT NOT NULL UNIQUE,
@@ -576,6 +604,21 @@ def _migrate_statistics(conn):
     migrate(conn)
 
 
+def _migrate_v9_perf_indexes(conn: sqlite3.Connection) -> None:
+    """Add missing indexes identified by EXPLAIN QUERY PLAN for analytics and leaderboard."""
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_user_sessions_time ON user_sessions(created_at)")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_telemetry_created_type "
+        "ON telemetry_events(created_at, event_type, target)"
+    )
+    existing_cols = {row["name"] for row in conn.execute("PRAGMA table_info(results)")}
+    if {"is_exam", "accuracy", "score", "created_at"} <= existing_cols:
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_results_leaderboard "
+            "ON results(COALESCE(is_exam, 0), accuracy DESC, score DESC, created_at ASC)"
+        )
+
+
 SCHEMA_MIGRATIONS = (
     (1, "2.3.1_core_and_lab_projects", _migrate_v1_core_columns_and_indexes),
     (2, "2.3.1_lab_and_error_indexes", _migrate_v2_lab_and_error_indexes),
@@ -585,6 +628,7 @@ SCHEMA_MIGRATIONS = (
     (6, "3.0.0_rc2_legal_compliance", _migrate_v6_legal_compliance),
     (7, "3.1.1_persistent_user_maps", _migrate_v7_user_maps),
     (8, "3.4.0_statistics", _migrate_statistics),
+    (9, "3.6.0_perf_indexes", _migrate_v9_perf_indexes),
 )
 
 
@@ -596,11 +640,18 @@ def _run_schema_migrations(conn: sqlite3.Connection) -> None:
     for version, name, fn in SCHEMA_MIGRATIONS:
         if version in applied:
             continue
-        fn(conn)
-        conn.execute(
-            "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
-            (version, name, time.time()),
-        )
+        if not conn.in_transaction:
+            conn.execute("BEGIN IMMEDIATE")
+        try:
+            fn(conn)
+            conn.execute(
+                "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)",
+                (version, name, time.time()),
+            )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
         applied.add(version)
 
 # Results
@@ -608,83 +659,75 @@ def _run_schema_migrations(conn: sqlite3.Connection) -> None:
 def load_results(*, email: Optional[str] = None, user_id: Optional[int] = None,
                  emails: Optional[List[str]] = None, verification_status: Optional[str] = None,
                  limit: Optional[int] = None, offset: int = 0) -> List[Dict[str, Any]]:
-    with _lock:
-        conn = _conn()
-        try:
-            clauses = []
-            params: List[Any] = []
-            if email is not None and user_id is not None:
-                clauses.append("(lower(email) = ? OR user_id = ?)")
-                params.extend((email.strip().lower(), user_id))
-            elif email is not None:
-                clauses.append("lower(email) = ?")
-                params.append(email.strip().lower())
-            elif user_id is not None:
-                clauses.append("user_id = ?")
-                params.append(user_id)
-            if emails is not None:
-                if not emails:
-                    return []
-                normalized = sorted({str(value).strip().lower() for value in emails if value})
-                if not normalized:
-                    return []
-                clauses.append(f"lower(email) IN ({','.join('?' for _ in normalized)})")
-                params.extend(normalized)
-            if verification_status is not None:
-                clauses.append("verification_status = ?")
-                params.append(verification_status)
-            query = "SELECT * FROM results"
-            if clauses:
-                query += " WHERE " + " AND ".join(clauses)
-            query += " ORDER BY created_at ASC"
-            if limit is not None:
-                query += " LIMIT ? OFFSET ?"
-                params.extend((max(1, min(int(limit), 500)), max(0, int(offset))))
-            cur = conn.execute(query, params)
-            out = []
-            for row in cur.fetchall():
-                d = dict(row)
-                d["is_exam"] = bool(d.get("is_exam"))
-                d["is_adaptive"] = bool(d.get("is_adaptive", 0))
-                d["max_score"] = d.get("max_score") or 0
-                d["accuracy"] = d.get("accuracy") or 0
-                try:
-                    d["mistakes_log"] = json.loads(d.get("mistakes_log") or "[]")
-                except Exception:
-                    d["mistakes_log"] = []
-                d["group"] = d.pop("grp", "")
-                if not d.get("teacher_id"):
-                    d["teacher_id"] = "teacher-petrov" if "эконом" in str(d.get("group", "")).lower() else "teacher-ivanov"
-                out.append(d)
-            return out
-        finally:
-            conn.close()
+    with _read_conn() as conn:
+        clauses = []
+        params: List[Any] = []
+        if email is not None and user_id is not None:
+            clauses.append("(lower(email) = ? OR user_id = ?)")
+            params.extend((email.strip().lower(), user_id))
+        elif email is not None:
+            clauses.append("lower(email) = ?")
+            params.append(email.strip().lower())
+        elif user_id is not None:
+            clauses.append("user_id = ?")
+            params.append(user_id)
+        if emails is not None:
+            if not emails:
+                return []
+            normalized = sorted({str(value).strip().lower() for value in emails if value})
+            if not normalized:
+                return []
+            clauses.append(f"lower(email) IN ({','.join('?' for _ in normalized)})")
+            params.extend(normalized)
+        if verification_status is not None:
+            clauses.append("verification_status = ?")
+            params.append(verification_status)
+        query = "SELECT * FROM results"
+        if clauses:
+            query += " WHERE " + " AND ".join(clauses)
+        query += " ORDER BY created_at ASC"
+        if limit is not None:
+            query += " LIMIT ? OFFSET ?"
+            params.extend((max(1, min(int(limit), 500)), max(0, int(offset))))
+        cur = conn.execute(query, params)
+        out = []
+        for row in cur.fetchall():
+            d = dict(row)
+            d["is_exam"] = bool(d.get("is_exam"))
+            d["is_adaptive"] = bool(d.get("is_adaptive", 0))
+            d["max_score"] = d.get("max_score") or 0
+            d["accuracy"] = d.get("accuracy") or 0
+            try:
+                d["mistakes_log"] = json.loads(d.get("mistakes_log") or "[]")
+            except Exception:
+                d["mistakes_log"] = []
+            d["group"] = d.pop("grp", "")
+            if not d.get("teacher_id"):
+                d["teacher_id"] = "teacher-petrov" if "эконом" in str(d.get("group", "")).lower() else "teacher-ivanov"
+            out.append(d)
+        return out
 
 
 def load_public_leaderboard(limit: int = 25) -> List[Dict[str, Any]]:
     """Return an explicit public projection of training results only."""
-    with _lock:
-        conn = _conn()
-        try:
-            rows = conn.execute("""
-                SELECT quiz_type, score, max_score, accuracy
-                FROM results WHERE COALESCE(is_exam, 0) = 0
-                ORDER BY accuracy DESC, score DESC, created_at ASC
-                LIMIT ?
-            """, (min(max(int(limit), 1), 25),)).fetchall()
-            return [
-                {
-                    "rank": index,
-                    "name": f"Участник №{index}",
-                    "quiz_type": row["quiz_type"],
-                    "score": row["score"],
-                    "max_score": row["max_score"],
-                    "accuracy": row["accuracy"],
-                }
-                for index, row in enumerate(rows, start=1)
-            ]
-        finally:
-            conn.close()
+    with _read_conn() as conn:
+        rows = conn.execute("""
+            SELECT quiz_type, score, max_score, accuracy
+            FROM results WHERE COALESCE(is_exam, 0) = 0
+            ORDER BY accuracy DESC, score DESC, created_at ASC
+            LIMIT ?
+        """, (min(max(int(limit), 1), 25),)).fetchall()
+        return [
+            {
+                "rank": index,
+                "name": f"Участник №{index}",
+                "quiz_type": row["quiz_type"],
+                "score": row["score"],
+                "max_score": row["max_score"],
+                "accuracy": row["accuracy"],
+            }
+            for index, row in enumerate(rows, start=1)
+        ]
 
 def save_result(result: Dict[str, Any]) -> Dict[str, Any]:
     sub_id = str(result.get("submission_id") or "").strip()
@@ -750,21 +793,17 @@ def save_result(result: Dict[str, Any]) -> Dict[str, Any]:
 # Groups
 
 def load_groups() -> List[Dict[str, Any]]:
-    with _lock:
-        conn = _conn()
-        try:
-            cur = conn.execute("SELECT * FROM groups ORDER BY created_at ASC")
-            out = []
-            for row in cur.fetchall():
-                d = dict(row)
-                try:
-                    d["students"] = json.loads(d.get("students") or "[]")
-                except Exception:
-                    d["students"] = []
-                out.append(d)
-            return out
-        finally:
-            conn.close()
+    with _read_conn() as conn:
+        cur = conn.execute("SELECT * FROM groups ORDER BY created_at ASC")
+        out = []
+        for row in cur.fetchall():
+            d = dict(row)
+            try:
+                d["students"] = json.loads(d.get("students") or "[]")
+            except Exception:
+                d["students"] = []
+            out.append(d)
+        return out
 
 def save_group(group: Dict[str, Any]) -> None:
     with _lock:
@@ -853,19 +892,15 @@ def cleanup_expired_auth() -> None:
 # Sessions History
 
 def load_sessions_history() -> List[Dict[str, Any]]:
-    with _lock:
-        conn = _conn()
-        try:
-            cur = conn.execute("SELECT data FROM sessions_history ORDER BY updated_at ASC")
-            out = []
-            for row in cur.fetchall():
-                try:
-                    out.append(json.loads(row["data"]))
-                except Exception:
-                    pass
-            return out
-        finally:
-            conn.close()
+    with _read_conn() as conn:
+        cur = conn.execute("SELECT data FROM sessions_history ORDER BY updated_at ASC")
+        out = []
+        for row in cur.fetchall():
+            try:
+                out.append(json.loads(row["data"]))
+            except Exception:
+                pass
+        return out
 
 def record_session_history(session_data: Dict[str, Any]) -> None:
     sess_id = session_data.get("sessionId") or session_data.get("session_id")
@@ -893,38 +928,34 @@ def get_student_mistakes_heatmap(email: str, region: Optional[str] = None, user_
     if not email_clean and user_id is None:
         return {"by_object": {}, "by_type": {}, "total_tests": 0}
 
-    with _lock:
-        conn = _conn()
-        try:
-            if user_id is not None and email_clean:
-                cur = conn.execute(
-                    "SELECT quiz_type, mistakes_log, accuracy, date, session_id "
-                    "FROM results WHERE user_id = ? OR LOWER(email) = ? ORDER BY created_at ASC",
-                    (user_id, email_clean),
-                )
-            elif user_id is not None:
-                cur = conn.execute(
-                    "SELECT quiz_type, mistakes_log, accuracy, date, session_id "
-                    "FROM results WHERE user_id = ? ORDER BY created_at ASC",
-                    (user_id,),
-                )
-            else:
-                cur = conn.execute(
-                    "SELECT quiz_type, mistakes_log, accuracy, date, session_id "
-                    "FROM results WHERE LOWER(email) = ? ORDER BY created_at ASC",
-                    (email_clean,),
-                )
-            rows = cur.fetchall()
-            pa_rows = []
-            if user_id is not None:
-                pa_rows = conn.execute(
-                    "SELECT task_id, task_type, region, target_object_id, target_object_name, "
-                    "user_answer, correct_answer, is_correct, term_slug, source_info, created_at "
-                    "FROM practice_attempts WHERE user_id = ? ORDER BY created_at ASC",
-                    (user_id,),
-                ).fetchall()
-        finally:
-            conn.close()
+    with _read_conn() as conn:
+        if user_id is not None and email_clean:
+            cur = conn.execute(
+                "SELECT quiz_type, mistakes_log, accuracy, date, session_id "
+                "FROM results WHERE user_id = ? OR LOWER(email) = ? ORDER BY created_at ASC",
+                (user_id, email_clean),
+            )
+        elif user_id is not None:
+            cur = conn.execute(
+                "SELECT quiz_type, mistakes_log, accuracy, date, session_id "
+                "FROM results WHERE user_id = ? ORDER BY created_at ASC",
+                (user_id,),
+            )
+        else:
+            cur = conn.execute(
+                "SELECT quiz_type, mistakes_log, accuracy, date, session_id "
+                "FROM results WHERE LOWER(email) = ? ORDER BY created_at ASC",
+                (email_clean,),
+            )
+        rows = cur.fetchall()
+        pa_rows = []
+        if user_id is not None:
+            pa_rows = conn.execute(
+                "SELECT task_id, task_type, region, target_object_id, target_object_name, "
+                "user_answer, correct_answer, is_correct, term_slug, source_info, created_at "
+                "FROM practice_attempts WHERE user_id = ? ORDER BY created_at ASC",
+                (user_id,),
+            ).fetchall()
 
     by_object: Dict[str, Dict[str, Any]] = {}
     by_type: Dict[str, Dict[str, Any]] = {}
@@ -1070,7 +1101,37 @@ DEFAULT_BRANDING = {
     "portal_title": "GeoAtlas"
 }
 
+def _format_branding_map(out: Dict[str, Any]) -> Dict[str, Any]:
+    res = DEFAULT_BRANDING.copy()
+    res.update(out)
+    if "org_short" in res and "university_short" not in res:
+        res["university_short"] = res["org_short"]
+    elif "university_short" in res and "org_short" not in res:
+        res["org_short"] = res["university_short"]
+    if "org_name" in res and "university_name" not in res:
+        res["university_name"] = res["org_name"]
+    elif "university_name" in res and "org_name" not in res:
+        res["org_name"] = res["university_name"]
+    if "brand_title" in res and "portal_title" not in res:
+        res["portal_title"] = res["brand_title"]
+    elif "portal_title" in res and "brand_title" not in res:
+        res["brand_title"] = res["portal_title"]
+    return res
+
+
 def load_branding_db() -> Dict[str, Any]:
+    with _read_conn() as conn:
+        cur = conn.execute("SELECT key, value FROM branding")
+        out = {}
+        for row in cur.fetchall():
+            k = row["key"]
+            v = row["value"]
+            try:
+                out[k] = json.loads(v)
+            except Exception:
+                out[k] = v
+        if out:
+            return _format_branding_map(out)
     with _lock:
         conn = _conn()
         try:
@@ -1088,22 +1149,10 @@ def load_branding_db() -> Dict[str, Any]:
                     val_str = json.dumps(v, ensure_ascii=False) if not isinstance(v, str) else v
                     conn.execute("INSERT OR REPLACE INTO branding (key, value) VALUES (?, ?)", (k, val_str))
                 conn.commit()
+                global BRANDING_CACHE_VERSION
+                BRANDING_CACHE_VERSION += 1
                 return DEFAULT_BRANDING.copy()
-            res = DEFAULT_BRANDING.copy()
-            res.update(out)
-            if "org_short" in res and "university_short" not in res:
-                res["university_short"] = res["org_short"]
-            elif "university_short" in res and "org_short" not in res:
-                res["org_short"] = res["university_short"]
-            if "org_name" in res and "university_name" not in res:
-                res["university_name"] = res["org_name"]
-            elif "university_name" in res and "org_name" not in res:
-                res["org_name"] = res["university_name"]
-            if "brand_title" in res and "portal_title" not in res:
-                res["portal_title"] = res["brand_title"]
-            elif "portal_title" in res and "brand_title" not in res:
-                res["brand_title"] = res["portal_title"]
-            return res
+            return _format_branding_map(out)
         finally:
             conn.close()
 
@@ -1115,6 +1164,8 @@ def save_branding_db(data: Dict[str, Any]) -> None:
                 val_str = json.dumps(v, ensure_ascii=False) if not isinstance(v, str) else v
                 conn.execute("INSERT OR REPLACE INTO branding (key, value) VALUES (?, ?)", (k, val_str))
             conn.commit()
+            global BRANDING_CACHE_VERSION
+            BRANDING_CACHE_VERSION += 1
         finally:
             conn.close()
 
@@ -1305,12 +1356,18 @@ def ensure_bootstrap_admin() -> None:
                         ),
                     )
                     conn.commit()
+                    global TEACHERS_CACHE_VERSION
+                    TEACHERS_CACHE_VERSION += 1
         finally:
             conn.close()
 
 
 def load_teachers_db() -> List[Dict[str, Any]]:
     ensure_bootstrap_admin()
+    with _read_conn() as conn:
+        rows = [dict(r) for r in conn.execute("SELECT * FROM teachers ORDER BY teacher_id ASC").fetchall()]
+        if rows:
+            return rows
     with _lock:
         conn = _conn()
         try:
@@ -1330,6 +1387,8 @@ def load_teachers_db() -> List[Dict[str, Any]]:
                             t.get("department", ""), t.get("role", "teacher")
                         ))
                     conn.commit()
+                    global TEACHERS_CACHE_VERSION
+                    TEACHERS_CACHE_VERSION += 1
                 cur = conn.execute("SELECT * FROM teachers ORDER BY teacher_id ASC")
                 rows = [dict(r) for r in cur.fetchall()]
             return rows
@@ -1358,14 +1417,15 @@ def save_teacher_db(teacher: Dict[str, Any]) -> None:
                 teacher.get("role", "teacher")
             ))
             conn.commit()
+            global TEACHERS_CACHE_VERSION
+            TEACHERS_CACHE_VERSION += 1
         finally:
             conn.close()
 
 # Active Exam Session
 
 def load_active_session_db() -> Optional[Dict[str, Any]]:
-    with _lock:
-        conn = _conn()
+    with _read_conn() as conn:
         try:
             cur = conn.execute("SELECT session_data FROM active_session WHERE id = 1")
             row = cur.fetchone()
@@ -1377,8 +1437,6 @@ def load_active_session_db() -> Optional[Dict[str, Any]]:
             return data
         except Exception:
             return None
-        finally:
-            conn.close()
 
 def save_active_session_db(data: Optional[Dict[str, Any]]) -> None:
     with _lock:
@@ -1609,6 +1667,12 @@ def migrate_legacy_json(base_dir: str) -> Dict[str, str]:
                         name, digest, len(items), verified, time.time(),
                     ))
                     conn.commit()
+                    if name == "teachers.json":
+                        global TEACHERS_CACHE_VERSION
+                        TEACHERS_CACHE_VERSION += 1
+                    elif name == "branding.json":
+                        global BRANDING_CACHE_VERSION
+                        BRANDING_CACHE_VERSION += 1
                     outcomes[name] = "imported"
                 except Exception:
                     conn.rollback()
@@ -1620,16 +1684,12 @@ def migrate_legacy_json(base_dir: str) -> Dict[str, str]:
 
 def get_site_stat(key: str = "site_visits") -> int:
     """Returns persisted integer metric value (0 if not initialized yet)."""
-    with _lock:
-        conn = _conn()
-        try:
-            row = conn.execute(
-                "SELECT value FROM site_stats WHERE key = ?",
-                (key,),
-            ).fetchone()
-            return int(row["value"]) if row and row["value"] is not None else 0
-        finally:
-            conn.close()
+    with _read_conn() as conn:
+        row = conn.execute(
+            "SELECT value FROM site_stats WHERE key = ?",
+            (key,),
+        ).fetchone()
+        return int(row["value"]) if row and row["value"] is not None else 0
 
 
 def increment_site_stat(key: str = "site_visits") -> int:
@@ -1678,36 +1738,24 @@ def get_user_by_email(email: str) -> Optional[Dict[str, Any]]:
     clean = (email or "").strip().lower()
     if not clean:
         return None
-    with _lock:
-        conn = _conn()
-        try:
-            row = conn.execute("SELECT * FROM users WHERE LOWER(email) = ?", (clean,)).fetchone()
-            return _format_user_row(row)
-        finally:
-            conn.close()
+    with _read_conn() as conn:
+        row = conn.execute("SELECT * FROM users WHERE LOWER(email) = ?", (clean,)).fetchone()
+        return _format_user_row(row)
 
 
 def get_user_by_id(user_id: int) -> Optional[Dict[str, Any]]:
-    with _lock:
-        conn = _conn()
-        try:
-            row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
-            return _format_user_row(row)
-        finally:
-            conn.close()
+    with _read_conn() as conn:
+        row = conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+        return _format_user_row(row)
 
 
 def get_user_by_oidc(issuer: str, subject: str) -> Optional[Dict[str, Any]]:
-    with _lock:
-        conn = _conn()
-        try:
-            row = conn.execute(
-                "SELECT * FROM users WHERE oidc_issuer = ? AND oidc_subject = ?",
-                (issuer, subject),
-            ).fetchone()
-            return _format_user_row(row)
-        finally:
-            conn.close()
+    with _read_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM users WHERE oidc_issuer = ? AND oidc_subject = ?",
+            (issuer, subject),
+        ).fetchone()
+        return _format_user_row(row)
 
 
 def upsert_pending_registration_user(
@@ -2037,21 +2085,17 @@ def get_active_user_by_session_hash(session_id_hash: str) -> Optional[Dict[str, 
     if not session_id_hash:
         return None
     now = time.time()
-    with _lock:
-        conn = _conn()
-        try:
-            row = conn.execute(
-                """
-                SELECT u.*, s.auth_method as session_auth_method, s.expires_at as session_expires_at
-                FROM user_sessions s
-                JOIN users u ON u.id = s.user_id
-                WHERE s.session_id_hash = ? AND s.revoked = 0 AND s.expires_at > ?
-                """,
-                (session_id_hash, now),
-            ).fetchone()
-            return _format_user_row(row)
-        finally:
-            conn.close()
+    with _read_conn() as conn:
+        row = conn.execute(
+            """
+            SELECT u.*, s.auth_method as session_auth_method, s.expires_at as session_expires_at
+            FROM user_sessions s
+            JOIN users u ON u.id = s.user_id
+            WHERE s.session_id_hash = ? AND s.revoked = 0 AND s.expires_at > ?
+            """,
+            (session_id_hash, now),
+        ).fetchone()
+        return _format_user_row(row)
 
 
 def revoke_session_by_hash(session_id_hash: str) -> None:
@@ -2085,6 +2129,8 @@ def update_teacher_password_hash(teacher_id: str, new_password_hash: str) -> Non
                 (new_password_hash, teacher_id),
             )
             conn.commit()
+            global TEACHERS_CACHE_VERSION
+            TEACHERS_CACHE_VERSION += 1
         finally:
             conn.close()
 
@@ -2146,80 +2192,76 @@ def get_user_analytics_stats(days: int = 30) -> Dict[str, Any]:
     series_start_dt = today_start_dt - timedelta(days=period_days - 1)
     series_start_ts = series_start_dt.timestamp()
 
-    with _lock:
-        conn = _conn()
-        try:
-            u_row = conn.execute(
-                """
-                SELECT
-                    COUNT(*) AS total_users,
-                    COALESCE(SUM(CASE WHEN email_verified = 1 THEN 1 ELSE 0 END), 0) AS verified_users,
-                    COALESCE(SUM(CASE WHEN email_verified = 0 THEN 1 ELSE 0 END), 0) AS unverified_users,
-                    COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS reg_today,
-                    COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS reg_7d,
-                    COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS reg_30d
-                FROM users
-                """,
-                (today_start_ts, cutoff_7d_ts, cutoff_30d_ts),
-            ).fetchone()
+    with _read_conn() as conn:
+        u_row = conn.execute(
+            """
+            SELECT
+                COUNT(*) AS total_users,
+                COALESCE(SUM(CASE WHEN email_verified = 1 THEN 1 ELSE 0 END), 0) AS verified_users,
+                COALESCE(SUM(CASE WHEN email_verified = 0 THEN 1 ELSE 0 END), 0) AS unverified_users,
+                COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS reg_today,
+                COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS reg_7d,
+                COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS reg_30d
+            FROM users
+            """,
+            (today_start_ts, cutoff_7d_ts, cutoff_30d_ts),
+        ).fetchone()
 
-            act_row = conn.execute(
-                """
-                SELECT
-                    COUNT(DISTINCT CASE WHEN ts >= ? THEN user_id END) AS active_7d,
-                    COUNT(DISTINCT CASE WHEN ts >= ? THEN user_id END) AS active_30d
-                FROM (
-                    SELECT user_id, created_at AS ts FROM user_sessions WHERE created_at >= ?
-                    UNION ALL
-                    SELECT user_id, created_at AS ts FROM auth_login_events WHERE created_at >= ?
-                )
-                """,
-                (cutoff_7d_ts, cutoff_30d_ts, cutoff_30d_ts, cutoff_30d_ts),
-            ).fetchone()
+        act_row = conn.execute(
+            """
+            SELECT
+                COUNT(DISTINCT CASE WHEN ts >= ? THEN user_id END) AS active_7d,
+                COUNT(DISTINCT CASE WHEN ts >= ? THEN user_id END) AS active_30d
+            FROM (
+                SELECT user_id, created_at AS ts FROM user_sessions WHERE created_at >= ?
+                UNION ALL
+                SELECT user_id, created_at AS ts FROM auth_login_events WHERE created_at >= ?
+            )
+            """,
+            (cutoff_7d_ts, cutoff_30d_ts, cutoff_30d_ts, cutoff_30d_ts),
+        ).fetchone()
 
-            reg_daily_rows = conn.execute(
-                f"""
-                SELECT strftime('%Y-%m-%d', created_at + {msk_offset_sec}, 'unixepoch') AS day, COUNT(*) AS cnt
-                FROM users
-                WHERE created_at >= ?
-                GROUP BY day
-                """,
-                (series_start_ts,),
-            ).fetchall()
-            reg_by_day = {r["day"]: int(r["cnt"]) for r in reg_daily_rows if r["day"]}
+        reg_daily_rows = conn.execute(
+            f"""
+            SELECT strftime('%Y-%m-%d', created_at + {msk_offset_sec}, 'unixepoch') AS day, COUNT(*) AS cnt
+            FROM users
+            WHERE created_at >= ?
+            GROUP BY day
+            """,
+            (series_start_ts,),
+        ).fetchall()
+        reg_by_day = {r["day"]: int(r["cnt"]) for r in reg_daily_rows if r["day"]}
 
-            act_daily_rows = conn.execute(
-                f"""
-                SELECT strftime('%Y-%m-%d', ts + {msk_offset_sec}, 'unixepoch') AS day, COUNT(DISTINCT user_id) AS cnt
-                FROM (
-                    SELECT user_id, created_at AS ts FROM user_sessions WHERE created_at >= ?
-                    UNION ALL
-                    SELECT user_id, created_at AS ts FROM auth_login_events WHERE created_at >= ?
-                )
-                GROUP BY day
-                """,
-                (series_start_ts, series_start_ts),
-            ).fetchall()
-            act_by_day = {r["day"]: int(r["cnt"]) for r in act_daily_rows if r["day"]}
+        act_daily_rows = conn.execute(
+            f"""
+            SELECT strftime('%Y-%m-%d', ts + {msk_offset_sec}, 'unixepoch') AS day, COUNT(DISTINCT user_id) AS cnt
+            FROM (
+                SELECT user_id, created_at AS ts FROM user_sessions WHERE created_at >= ?
+                UNION ALL
+                SELECT user_id, created_at AS ts FROM auth_login_events WHERE created_at >= ?
+            )
+            GROUP BY day
+            """,
+            (series_start_ts, series_start_ts),
+        ).fetchall()
+        act_by_day = {r["day"]: int(r["cnt"]) for r in act_daily_rows if r["day"]}
 
-            completed_tests = int(conn.execute("SELECT COUNT(*) FROM results").fetchone()[0])
+        completed_tests = int(conn.execute("SELECT COUNT(*) FROM results").fetchone()[0])
 
-            map_rows = conn.execute(
-                """
-                SELECT quiz_type AS region, COUNT(*) AS cnt
-                FROM results
-                WHERE quiz_type IS NOT NULL AND TRIM(quiz_type) != ''
-                GROUP BY quiz_type
-                ORDER BY cnt DESC
-                LIMIT 12
-                """
-            ).fetchall()
-            map_usage = [{"region": r["region"], "count": int(r["cnt"])} for r in map_rows]
+        map_rows = conn.execute(
+            """
+            SELECT quiz_type AS region, COUNT(*) AS cnt
+            FROM results
+            WHERE quiz_type IS NOT NULL AND TRIM(quiz_type) != ''
+            GROUP BY quiz_type
+            ORDER BY cnt DESC
+            LIMIT 12
+            """
+        ).fetchall()
+        map_usage = [{"region": r["region"], "count": int(r["cnt"])} for r in map_rows]
 
-            stat_row = conn.execute("SELECT value FROM site_stats WHERE key = 'site_visits'").fetchone()
-            site_visits = int(stat_row["value"]) if stat_row else 0
-        finally:
-            conn.close()
+        stat_row = conn.execute("SELECT value FROM site_stats WHERE key = 'site_visits'").fetchone()
+        site_visits = int(stat_row["value"]) if stat_row else 0
 
     registrations_series = []
     active_users_series = []
@@ -2318,128 +2360,124 @@ def get_auth_login_analytics(days: str = "30", target_date: Optional[str] = None
     # Europe/Moscow is fixed UTC+3 (+10800s) for SQLite strftime bucketing
     msk_offset_sec = 10800
 
-    with _lock:
-        conn = _conn()
-        try:
-            if period_start_ts is not None:
-                p_row = conn.execute(
-                    """
-                    SELECT COUNT(*) AS total_logins, COUNT(DISTINCT user_id) AS unique_users
-                    FROM auth_login_events
-                    WHERE created_at >= ?
-                    """,
-                    (period_start_ts,),
-                ).fetchone()
-                daily_rows = conn.execute(
-                    f"""
-                    SELECT
-                        strftime('%Y-%m-%d', created_at + {msk_offset_sec}, 'unixepoch') AS day,
-                        COUNT(*) AS logins,
-                        COUNT(DISTINCT user_id) AS unique_users
-                    FROM auth_login_events
-                    WHERE created_at >= ?
-                    GROUP BY day
-                    ORDER BY day ASC
-                    """,
-                    (period_start_ts,),
-                ).fetchall()
-            else:
-                p_row = conn.execute(
-                    "SELECT COUNT(*) AS total_logins, COUNT(DISTINCT user_id) AS unique_users FROM auth_login_events"
-                ).fetchone()
-                daily_rows = conn.execute(
-                    f"""
-                    SELECT
-                        strftime('%Y-%m-%d', created_at + {msk_offset_sec}, 'unixepoch') AS day,
-                        COUNT(*) AS logins,
-                        COUNT(DISTINCT user_id) AS unique_users
-                    FROM auth_login_events
-                    GROUP BY day
-                    ORDER BY day ASC
-                    """
-                ).fetchall()
-
-            today_row = conn.execute(
+    with _read_conn() as conn:
+        if period_start_ts is not None:
+            p_row = conn.execute(
                 """
-                SELECT COUNT(DISTINCT user_id) AS today_unique_users
+                SELECT COUNT(*) AS total_logins, COUNT(DISTINCT user_id) AS unique_users
                 FROM auth_login_events
-                WHERE created_at >= ? AND created_at < ?
+                WHERE created_at >= ?
                 """,
-                (today_start_dt.timestamp(), today_end_dt.timestamp()),
+                (period_start_ts,),
             ).fetchone()
-
-            wau_ts = (today_start_dt - timedelta(days=6)).timestamp()
-            mau_ts = (today_start_dt - timedelta(days=29)).timestamp()
-            wm_row = conn.execute(
-                """
-                SELECT
-                    COUNT(DISTINCT CASE WHEN created_at >= ? THEN user_id END) AS wau,
-                    COUNT(DISTINCT CASE WHEN created_at >= ? THEN user_id END) AS mau
-                FROM auth_login_events
-                """,
-                (wau_ts, mau_ts),
-            ).fetchone()
-
-            # Returning users (2+ logins in selected period)
-            if period_start_ts is not None:
-                ret_users_row = conn.execute(
-                    """
-                    SELECT COUNT(*) AS returning_users FROM (
-                        SELECT user_id FROM auth_login_events
-                        WHERE created_at >= ?
-                        GROUP BY user_id HAVING COUNT(*) >= 2
-                    )
-                    """,
-                    (period_start_ts,),
-                ).fetchone()
-            else:
-                ret_users_row = conn.execute(
-                    """
-                    SELECT COUNT(*) AS returning_users FROM (
-                        SELECT user_id FROM auth_login_events
-                        GROUP BY user_id HAVING COUNT(*) >= 2
-                    )
-                    """
-                ).fetchone()
-
-            # Cohort retention D1, D7, D30 based on users.created_at and auth_login_events.created_at
-            retention_data: Dict[str, Any] = {}
-            for d_n in (1, 7, 30):
-                cohort_max_created = (today_start_dt - timedelta(days=d_n)).timestamp()
-                c_row = conn.execute(
-                    """
-                    SELECT
-                        COUNT(DISTINCT u.id) AS cohort_size,
-                        COUNT(DISTINCT CASE WHEN e.created_at >= u.created_at + ? AND e.created_at < u.created_at + ? THEN u.id END) AS retained
-                    FROM users u
-                    LEFT JOIN auth_login_events e ON e.user_id = u.id
-                    WHERE u.created_at <= ?
-                    """,
-                    (d_n * 86400, (d_n + 1) * 86400, cohort_max_created),
-                ).fetchone()
-                c_size = int(c_row["cohort_size"] or 0) if c_row else 0
-                c_ret = int(c_row["retained"] or 0) if c_row else 0
-                retention_data[f"d{d_n}"] = {
-                    "cohort_size": c_size,
-                    "retained": c_ret,
-                    "rate_pct": round((c_ret / c_size) * 100.0, 1) if c_size > 0 else None,
-                }
-
-            hourly_rows = conn.execute(
+            daily_rows = conn.execute(
                 f"""
                 SELECT
-                    CAST(strftime('%H', created_at + {msk_offset_sec}, 'unixepoch') AS INTEGER) AS hr,
+                    strftime('%Y-%m-%d', created_at + {msk_offset_sec}, 'unixepoch') AS day,
                     COUNT(*) AS logins,
                     COUNT(DISTINCT user_id) AS unique_users
                 FROM auth_login_events
-                WHERE created_at >= ? AND created_at < ?
-                GROUP BY hr
-                ORDER BY hr ASC
+                WHERE created_at >= ?
+                GROUP BY day
+                ORDER BY day ASC
                 """,
-                (day_start_ts, day_end_ts),
+                (period_start_ts,),
             ).fetchall()
-        finally:
-            conn.close()
+        else:
+            p_row = conn.execute(
+                "SELECT COUNT(*) AS total_logins, COUNT(DISTINCT user_id) AS unique_users FROM auth_login_events"
+            ).fetchone()
+            daily_rows = conn.execute(
+                f"""
+                SELECT
+                    strftime('%Y-%m-%d', created_at + {msk_offset_sec}, 'unixepoch') AS day,
+                    COUNT(*) AS logins,
+                    COUNT(DISTINCT user_id) AS unique_users
+                FROM auth_login_events
+                GROUP BY day
+                ORDER BY day ASC
+                """
+            ).fetchall()
+
+        today_row = conn.execute(
+            """
+            SELECT COUNT(DISTINCT user_id) AS today_unique_users
+            FROM auth_login_events
+            WHERE created_at >= ? AND created_at < ?
+            """,
+            (today_start_dt.timestamp(), today_end_dt.timestamp()),
+        ).fetchone()
+
+        wau_ts = (today_start_dt - timedelta(days=6)).timestamp()
+        mau_ts = (today_start_dt - timedelta(days=29)).timestamp()
+        wm_row = conn.execute(
+            """
+            SELECT
+                COUNT(DISTINCT CASE WHEN created_at >= ? THEN user_id END) AS wau,
+                COUNT(DISTINCT CASE WHEN created_at >= ? THEN user_id END) AS mau
+            FROM auth_login_events
+            """,
+            (wau_ts, mau_ts),
+        ).fetchone()
+
+        # Returning users (2+ logins in selected period)
+        if period_start_ts is not None:
+            ret_users_row = conn.execute(
+                """
+                SELECT COUNT(*) AS returning_users FROM (
+                    SELECT user_id FROM auth_login_events
+                    WHERE created_at >= ?
+                    GROUP BY user_id HAVING COUNT(*) >= 2
+                )
+                """,
+                (period_start_ts,),
+            ).fetchone()
+        else:
+            ret_users_row = conn.execute(
+                """
+                SELECT COUNT(*) AS returning_users FROM (
+                    SELECT user_id FROM auth_login_events
+                    GROUP BY user_id HAVING COUNT(*) >= 2
+                )
+                """
+            ).fetchone()
+
+        # Cohort retention D1, D7, D30 based on users.created_at and auth_login_events.created_at
+        retention_data: Dict[str, Any] = {}
+        for d_n in (1, 7, 30):
+            cohort_max_created = (today_start_dt - timedelta(days=d_n)).timestamp()
+            c_row = conn.execute(
+                """
+                SELECT
+                    COUNT(DISTINCT u.id) AS cohort_size,
+                    COUNT(DISTINCT CASE WHEN e.created_at >= u.created_at + ? AND e.created_at < u.created_at + ? THEN u.id END) AS retained
+                FROM users u
+                LEFT JOIN auth_login_events e ON e.user_id = u.id
+                WHERE u.created_at <= ?
+                """,
+                (d_n * 86400, (d_n + 1) * 86400, cohort_max_created),
+            ).fetchone()
+            c_size = int(c_row["cohort_size"] or 0) if c_row else 0
+            c_ret = int(c_row["retained"] or 0) if c_row else 0
+            retention_data[f"d{d_n}"] = {
+                "cohort_size": c_size,
+                "retained": c_ret,
+                "rate_pct": round((c_ret / c_size) * 100.0, 1) if c_size > 0 else None,
+            }
+
+        hourly_rows = conn.execute(
+            f"""
+            SELECT
+                CAST(strftime('%H', created_at + {msk_offset_sec}, 'unixepoch') AS INTEGER) AS hr,
+                COUNT(*) AS logins,
+                COUNT(DISTINCT user_id) AS unique_users
+            FROM auth_login_events
+            WHERE created_at >= ? AND created_at < ?
+            GROUP BY hr
+            ORDER BY hr ASC
+            """,
+            (day_start_ts, day_end_ts),
+        ).fetchall()
 
     total_logins = int(p_row["total_logins"] or 0)
     unique_users = int(p_row["unique_users"] or 0)
@@ -2574,48 +2612,44 @@ def get_geoatlas_usage_analytics(days: str = "30") -> Dict[str, Any]:
         start_d = today_msk - timedelta(days=num - 1)
         period_start_ts = datetime(start_d.year, start_d.month, start_d.day, 0, 0, 0, tzinfo=msk).timestamp()
 
-    with _lock:
-        conn = _conn()
-        try:
-            if period_start_ts is not None:
-                te_rows = conn.execute(
-                    "SELECT event_type, target, COUNT(*) AS cnt FROM telemetry_events WHERE created_at >= ? GROUP BY event_type, target ORDER BY cnt DESC",
-                    (period_start_ts,),
-                ).fetchall()
-                uniq_map_row = conn.execute(
-                    "SELECT COUNT(DISTINCT actor_hash) AS uniq_users FROM telemetry_events WHERE event_type = 'map_open' AND actor_hash != '' AND created_at >= ?",
-                    (period_start_ts,),
-                ).fetchone()
-                res_rows = conn.execute(
-                    "SELECT quiz_type, score, max_score, accuracy, mistakes_log FROM results WHERE created_at >= ?",
-                    (period_start_ts,),
-                ).fetchall()
-                pa_rows = conn.execute(
-                    "SELECT task_type, region, is_correct FROM practice_attempts WHERE created_at >= ?",
-                    (period_start_ts,),
-                ).fetchall()
-                stp_rows = conn.execute(
-                    "SELECT card_status, viewed_at, verified_at FROM student_term_progress WHERE updated_at >= ?",
-                    (period_start_ts,),
-                ).fetchall()
-            else:
-                te_rows = conn.execute(
-                    "SELECT event_type, target, COUNT(*) AS cnt FROM telemetry_events GROUP BY event_type, target ORDER BY cnt DESC"
-                ).fetchall()
-                uniq_map_row = conn.execute(
-                    "SELECT COUNT(DISTINCT actor_hash) AS uniq_users FROM telemetry_events WHERE event_type = 'map_open' AND actor_hash != ''"
-                ).fetchone()
-                res_rows = conn.execute(
-                    "SELECT quiz_type, score, max_score, accuracy, mistakes_log FROM results"
-                ).fetchall()
-                pa_rows = conn.execute(
-                    "SELECT task_type, region, is_correct FROM practice_attempts"
-                ).fetchall()
-                stp_rows = conn.execute(
-                    "SELECT card_status, viewed_at, verified_at FROM student_term_progress"
-                ).fetchall()
-        finally:
-            conn.close()
+    with _read_conn() as conn:
+        if period_start_ts is not None:
+            te_rows = conn.execute(
+                "SELECT event_type, target, COUNT(*) AS cnt FROM telemetry_events WHERE created_at >= ? GROUP BY event_type, target ORDER BY cnt DESC",
+                (period_start_ts,),
+            ).fetchall()
+            uniq_map_row = conn.execute(
+                "SELECT COUNT(DISTINCT actor_hash) AS uniq_users FROM telemetry_events WHERE event_type = 'map_open' AND actor_hash != '' AND created_at >= ?",
+                (period_start_ts,),
+            ).fetchone()
+            res_rows = conn.execute(
+                "SELECT quiz_type, score, max_score, accuracy, mistakes_log FROM results WHERE created_at >= ?",
+                (period_start_ts,),
+            ).fetchall()
+            pa_rows = conn.execute(
+                "SELECT task_type, region, is_correct FROM practice_attempts WHERE created_at >= ?",
+                (period_start_ts,),
+            ).fetchall()
+            stp_rows = conn.execute(
+                "SELECT card_status, viewed_at, verified_at FROM student_term_progress WHERE updated_at >= ?",
+                (period_start_ts,),
+            ).fetchall()
+        else:
+            te_rows = conn.execute(
+                "SELECT event_type, target, COUNT(*) AS cnt FROM telemetry_events GROUP BY event_type, target ORDER BY cnt DESC"
+            ).fetchall()
+            uniq_map_row = conn.execute(
+                "SELECT COUNT(DISTINCT actor_hash) AS uniq_users FROM telemetry_events WHERE event_type = 'map_open' AND actor_hash != ''"
+            ).fetchone()
+            res_rows = conn.execute(
+                "SELECT quiz_type, score, max_score, accuracy, mistakes_log FROM results"
+            ).fetchall()
+            pa_rows = conn.execute(
+                "SELECT task_type, region, is_correct FROM practice_attempts"
+            ).fetchall()
+            stp_rows = conn.execute(
+                "SELECT card_status, viewed_at, verified_at FROM student_term_progress"
+            ).fetchall()
 
     maps_opened: Dict[str, int] = {}
     passports_opened: Dict[str, int] = {}
@@ -2824,15 +2858,11 @@ def get_audit_log(
     # window before slicing the matching rows into pages.
     fetch_limit = min(3000, (safe_page + 1) * safe_limit * 3 + 1)
 
-    with _lock:
-        conn = _conn()
-        try:
-            rows = conn.execute(
-                f"SELECT id, event_type, actor_role, summary, meta_json, created_at FROM audit_events {where_sql} ORDER BY created_at DESC, id DESC LIMIT ?",
-                (*params, fetch_limit),
-            ).fetchall()
-        finally:
-            conn.close()
+    with _read_conn() as conn:
+        rows = conn.execute(
+            f"SELECT id, event_type, actor_role, summary, meta_json, created_at FROM audit_events {where_sql} ORDER BY created_at DESC, id DESC LIMIT ?",
+            (*params, fetch_limit),
+        ).fetchall()
 
     cat_filter = (category or "").strip().lower()
     st_filter = (status or "").strip().lower()
@@ -2913,35 +2943,31 @@ def get_app_error_summary(hours: int = 24, limit: int = 15) -> Dict[str, Any]:
     from datetime import datetime
     msk = _moscow_tz()
     cutoff = time.time() - max(1, int(hours)) * 3600
-    with _lock:
-        conn = _conn()
-        try:
-            recent_rows = conn.execute(
-                """
-                SELECT event_id, category, route, status_code, duration_ms, error_type, created_at
-                FROM app_error_events
-                WHERE created_at >= ?
-                ORDER BY created_at DESC
-                LIMIT ?
-                """,
-                (cutoff, max(1, min(int(limit), 50))),
-            ).fetchall()
-            by_route_rows = conn.execute(
-                """
-                SELECT route, status_code, COUNT(*) AS cnt, MAX(created_at) AS last_ts
-                FROM app_error_events
-                WHERE created_at >= ?
-                GROUP BY route, status_code
-                ORDER BY cnt DESC
-                LIMIT 10
-                """,
-                (cutoff,),
-            ).fetchall()
-            total_24h = int(
-                conn.execute("SELECT COUNT(*) FROM app_error_events WHERE created_at >= ?", (cutoff,)).fetchone()[0]
-            )
-        finally:
-            conn.close()
+    with _read_conn() as conn:
+        recent_rows = conn.execute(
+            """
+            SELECT event_id, category, route, status_code, duration_ms, error_type, created_at
+            FROM app_error_events
+            WHERE created_at >= ?
+            ORDER BY created_at DESC
+            LIMIT ?
+            """,
+            (cutoff, max(1, min(int(limit), 50))),
+        ).fetchall()
+        by_route_rows = conn.execute(
+            """
+            SELECT route, status_code, COUNT(*) AS cnt, MAX(created_at) AS last_ts
+            FROM app_error_events
+            WHERE created_at >= ?
+            GROUP BY route, status_code
+            ORDER BY cnt DESC
+            LIMIT 10
+            """,
+            (cutoff,),
+        ).fetchall()
+        total_24h = int(
+            conn.execute("SELECT COUNT(*) FROM app_error_events WHERE created_at >= ?", (cutoff,)).fetchone()[0]
+        )
 
     recent = []
     for r in recent_rows:
@@ -3048,6 +3074,7 @@ def upsert_student_term_progress(
     with _lock:
         conn = _conn()
         try:
+            conn.execute("BEGIN IMMEDIATE")
             row = conn.execute(
                 "SELECT * FROM student_term_progress WHERE user_id = ? AND term_slug = ?",
                 (user_id, slug),
@@ -3056,6 +3083,7 @@ def upsert_student_term_progress(
                 "SELECT 1 FROM student_term_events WHERE user_id=? AND event_id=?",
                 (user_id, event_id),
             ).fetchone():
+                conn.commit()
                 return {
                     "term_slug": slug, "viewed": bool(row and row["viewed_at"]),
                     "card_status": row["card_status"] if row else "none",
@@ -3115,6 +3143,9 @@ def upsert_student_term_progress(
                 "next_review_at": next_rev,
                 "verified": verified_at is not None,
             }
+        except Exception:
+            conn.rollback()
+            raise
         finally:
             conn.close()
 
@@ -3165,16 +3196,12 @@ def sync_student_terms_batch(user_id: int, items: List[Dict[str, Any]]) -> Dict[
 
 def get_student_terms_progress(user_id: int, now_ts: Optional[float] = None) -> Dict[str, Any]:
     now = float(now_ts if now_ts is not None else time.time())
-    with _lock:
-        conn = _conn()
-        try:
-            rows = conn.execute(
-                "SELECT term_slug, viewed_at, card_status, repetitions, last_reviewed_at, next_review_at, verified_at, updated_at "
-                "FROM student_term_progress WHERE user_id = ? ORDER BY updated_at DESC",
-                (user_id,),
-            ).fetchall()
-        finally:
-            conn.close()
+    with _read_conn() as conn:
+        rows = conn.execute(
+            "SELECT term_slug, viewed_at, card_status, repetitions, last_reviewed_at, next_review_at, verified_at, updated_at "
+            "FROM student_term_progress WHERE user_id = ? ORDER BY updated_at DESC",
+            (user_id,),
+        ).fetchall()
 
     items: Dict[str, Dict[str, Any]] = {}
     viewed_count = 0
@@ -3270,17 +3297,13 @@ def save_practice_attempt(attempt: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def get_student_practice_summary(user_id: int) -> Dict[str, Any]:
-    with _lock:
-        conn = _conn()
-        try:
-            rows = conn.execute(
-                "SELECT task_id, task_type, region, difficulty, target_object_id, target_object_name, "
-                "user_answer, correct_answer, is_correct, term_slug, source_info, created_at "
-                "FROM practice_attempts WHERE user_id = ? ORDER BY created_at DESC",
-                (user_id,),
-            ).fetchall()
-        finally:
-            conn.close()
+    with _read_conn() as conn:
+        rows = conn.execute(
+            "SELECT task_id, task_type, region, difficulty, target_object_id, target_object_name, "
+            "user_answer, correct_answer, is_correct, term_slug, source_info, created_at "
+            "FROM practice_attempts WHERE user_id = ? ORDER BY created_at DESC",
+            (user_id,),
+        ).fetchall()
 
     total = len(rows)
     correct = sum(1 for r in rows if r["is_correct"])
@@ -3322,7 +3345,7 @@ MAX_LAB_STATE_BYTES = 512 * 1024
 
 
 def list_lab_projects(user_id: int) -> List[Dict[str, Any]]:
-    with _conn() as conn:
+    with _read_conn() as conn:
         rows = conn.execute(
             "SELECT id, title, description, region, created_at, updated_at FROM lab_projects WHERE user_id = ? ORDER BY updated_at DESC",
             (int(user_id),),
@@ -3331,7 +3354,7 @@ def list_lab_projects(user_id: int) -> List[Dict[str, Any]]:
 
 
 def get_lab_project(user_id: int, project_id: int) -> Optional[Dict[str, Any]]:
-    with _conn() as conn:
+    with _read_conn() as conn:
         row = conn.execute(
             "SELECT id, user_id, title, description, region, state_json, created_at, updated_at FROM lab_projects WHERE id = ? AND user_id = ?",
             (int(project_id), int(user_id)),
@@ -3348,52 +3371,92 @@ def create_lab_project(user_id: int, title: str, description: str, region: str, 
     if len(state_json.encode("utf-8")) > MAX_LAB_STATE_BYTES:
         raise ValueError("Размер состояния проекта превышает 512 КБ")
     now = time.time()
-    with _conn() as conn:
-        conn.execute("BEGIN IMMEDIATE")
-        cnt = conn.execute("SELECT COUNT(*) FROM lab_projects WHERE user_id = ?", (int(user_id),)).fetchone()[0]
-        if int(cnt) >= MAX_LAB_PROJECTS_PER_USER:
-            raise ValueError(f"Достигнут лимит сохранённых исследований ({MAX_LAB_PROJECTS_PER_USER})")
-        cur = conn.execute(
-            "INSERT INTO lab_projects (user_id, title, description, region, state_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (int(user_id), title, description, region, state_json, now, now),
-        )
-        conn.commit()
-        pid = int(cur.lastrowid)
+    with _lock:
+        conn = _conn()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            cnt = conn.execute("SELECT COUNT(*) FROM lab_projects WHERE user_id = ?", (int(user_id),)).fetchone()[0]
+            if int(cnt) >= MAX_LAB_PROJECTS_PER_USER:
+                raise ValueError(f"Достигнут лимит сохранённых исследований ({MAX_LAB_PROJECTS_PER_USER})")
+            cur = conn.execute(
+                "INSERT INTO lab_projects (user_id, title, description, region, state_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (int(user_id), title, description, region, state_json, now, now),
+            )
+            conn.commit()
+            pid = int(cur.lastrowid)
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
     return {"id": pid, "title": title, "description": description, "region": region, "created_at": now, "updated_at": now}
 
 
 def update_lab_project(user_id: int, project_id: int, title: str, description: str, region: str, state: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
     now = time.time()
-    with _conn() as conn:
-        existing = conn.execute("SELECT id FROM lab_projects WHERE id = ? AND user_id = ?", (int(project_id), int(user_id))).fetchone()
-        if not existing:
-            return None
-        if state is not None:
-            state_json = json.dumps(state, ensure_ascii=False)
-            if len(state_json.encode("utf-8")) > MAX_LAB_STATE_BYTES:
-                raise ValueError("Размер состояния проекта превышает 512 КБ")
-            conn.execute(
-                "UPDATE lab_projects SET title = ?, description = ?, region = ?, state_json = ?, updated_at = ? WHERE id = ? AND user_id = ?",
-                (title, description, region, state_json, now, int(project_id), int(user_id)),
-            )
-        else:
-            conn.execute(
-                "UPDATE lab_projects SET title = ?, description = ?, region = ?, updated_at = ? WHERE id = ? AND user_id = ?",
-                (title, description, region, now, int(project_id), int(user_id)),
-            )
-        conn.commit()
+    if state is not None:
+        state_json = json.dumps(state, ensure_ascii=False)
+        if len(state_json.encode("utf-8")) > MAX_LAB_STATE_BYTES:
+            raise ValueError("Размер состояния проекта превышает 512 КБ")
+    else:
+        state_json = None
+    with _lock:
+        conn = _conn()
+        try:
+            conn.execute("BEGIN IMMEDIATE")
+            existing = conn.execute("SELECT id FROM lab_projects WHERE id = ? AND user_id = ?", (int(project_id), int(user_id))).fetchone()
+            if not existing:
+                conn.commit()
+                return None
+            if state_json is not None:
+                conn.execute(
+                    "UPDATE lab_projects SET title = ?, description = ?, region = ?, state_json = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+                    (title, description, region, state_json, now, int(project_id), int(user_id)),
+                )
+            else:
+                conn.execute(
+                    "UPDATE lab_projects SET title = ?, description = ?, region = ?, updated_at = ? WHERE id = ? AND user_id = ?",
+                    (title, description, region, now, int(project_id), int(user_id)),
+                )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
     return {"id": int(project_id), "title": title, "description": description, "region": region, "updated_at": now}
 
 
 def delete_lab_project(user_id: int, project_id: int) -> bool:
-    with _conn() as conn:
-        conn.execute("PRAGMA foreign_keys=ON")
-        cur = conn.execute("DELETE FROM lab_projects WHERE id = ? AND user_id = ?", (int(project_id), int(user_id)))
-        conn.commit()
-        return cur.rowcount > 0
+    with _lock:
+        conn = _conn()
+        try:
+            conn.execute("PRAGMA foreign_keys=ON")
+            conn.execute("BEGIN IMMEDIATE")
+            cur = conn.execute("DELETE FROM lab_projects WHERE id = ? AND user_id = ?", (int(project_id), int(user_id)))
+            conn.commit()
+            return cur.rowcount > 0
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
 
 def get_lab_stats() -> Dict[str, Any]:
-    with _conn() as conn:
-        total = int(conn.execute("SELECT COUNT(*) FROM lab_projects").fetchone()[0])
-    return {"total_projects": total}
+    cutoff_7d = time.time() - 7 * 86400
+    with _read_conn() as conn:
+        row = conn.execute(
+            """
+            SELECT COUNT(*) AS total_projects,
+                   COALESCE(SUM(CASE WHEN created_at >= ? THEN 1 ELSE 0 END), 0) AS projects_7d,
+                   COUNT(DISTINCT user_id) AS unique_users
+            FROM lab_projects
+            """,
+            (cutoff_7d,),
+        ).fetchone()
+    return {
+        "total_projects": int(row["total_projects"] or 0),
+        "projects_7d": int(row["projects_7d"] or 0),
+        "unique_users": int(row["unique_users"] or 0),
+    }

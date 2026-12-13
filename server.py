@@ -2,11 +2,15 @@ from dotenv import load_dotenv
 load_dotenv()
 
 from fastapi import FastAPI, HTTPException, Depends, status, UploadFile, File, Form, WebSocket, WebSocketDisconnect, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from contextlib import asynccontextmanager, closing
 from functools import lru_cache
+import html as html_lib
+from xml.sax.saxutils import escape as xml_escape
 import zipfile
 import gzip
 import tempfile
@@ -273,6 +277,109 @@ def _should_count_page_visit(request: Optional[Request]) -> bool:
     return True
 
 
+_CACHE_LOCK = threading.Lock()
+_TEACHERS_CACHE: Optional[List[Dict[str, Any]]] = None
+_BRANDING_CACHE: Optional[Dict[str, Any]] = None
+_BRANDING_REV: int = 0
+
+
+def _safe_inline_json(obj: Any) -> str:
+    """Serialize JSON safely for embedding inside HTML <script> tags."""
+    return (
+        json.dumps(obj, ensure_ascii=False)
+        .replace("&", "\\u0026")
+        .replace("<", "\\u003c")
+        .replace(">", "\\u003e")
+        .replace("\u2028", "\\u2028")
+        .replace("\u2029", "\\u2029")
+    )
+
+
+@lru_cache(maxsize=32)
+def _read_text_file_cached(path: str, mtime_ns: int, size: int) -> str:
+    with open(path, "r", encoding="utf-8") as f:
+        return f.read()
+
+
+def _read_cached_text_file(path: str) -> str:
+    st = os.stat(path)
+    return _read_text_file_cached(path, st.st_mtime_ns, st.st_size)
+
+
+@lru_cache(maxsize=16)
+def _load_json_file_cached(path: str, mtime_ns: int, size: int) -> Any:
+    with open(path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _load_cached_json_file(path: str) -> Any:
+    st = os.stat(path)
+    return _load_json_file_cached(path, st.st_mtime_ns, st.st_size)
+
+
+def _get_cached_teachers() -> List[Dict[str, Any]]:
+    # Keyed by DB path + mutation counter + 2s monotonic TTL (for cross-process updates).
+    global _TEACHERS_CACHE
+    cache_key = (str(db.DB_FILE), db.TEACHERS_CACHE_VERSION)
+    now = time.monotonic()
+    with _CACHE_LOCK:
+        if _TEACHERS_CACHE is not None and _TEACHERS_CACHE[0] == cache_key and (now - _TEACHERS_CACHE[1]) < 2.0:
+            return _TEACHERS_CACHE[2]
+    rows = db.load_teachers_db()
+    cache_key_after = (str(db.DB_FILE), db.TEACHERS_CACHE_VERSION)
+    with _CACHE_LOCK:
+        _TEACHERS_CACHE = (cache_key_after, now, rows)
+    return rows
+
+
+def _invalidate_teachers_cache() -> None:
+    global _TEACHERS_CACHE
+    with _CACHE_LOCK:
+        _TEACHERS_CACHE = None
+
+
+def _get_cached_branding() -> Tuple[Dict[str, Any], int]:
+    global _BRANDING_CACHE, _BRANDING_REV
+    cache_key = (str(db.DB_FILE), db.BRANDING_CACHE_VERSION)
+    with _CACHE_LOCK:
+        if _BRANDING_CACHE is not None and _BRANDING_CACHE[0] == cache_key:
+            return _BRANDING_CACHE[1], _BRANDING_REV
+    data = db.load_branding_db()
+    cache_key_after = (str(db.DB_FILE), db.BRANDING_CACHE_VERSION)
+    with _CACHE_LOCK:
+        if _BRANDING_CACHE is None or _BRANDING_CACHE[0] != cache_key_after:
+            _BRANDING_REV += 1
+        _BRANDING_CACHE = (cache_key_after, data)
+        return data, _BRANDING_REV
+
+
+def _invalidate_branding_cache() -> None:
+    global _BRANDING_CACHE, _BRANDING_REV
+    with _CACHE_LOCK:
+        _BRANDING_CACHE = None
+        _BRANDING_REV += 1
+
+
+def _rollback_failed_email_code(email: str, purpose: str, code_hash: str) -> None:
+    clean_email = (email or "").strip().lower()
+    try:
+        with db._lock:
+            with closing(db._conn()) as conn:
+                conn.execute("BEGIN IMMEDIATE")
+                conn.execute(
+                    "DELETE FROM email_verifications WHERE email = ? AND purpose = ? AND code_hash = ? AND used_at IS NULL",
+                    (clean_email, purpose, code_hash),
+                )
+                conn.commit()
+    except Exception:
+        logger.warning("Не удалось очистить неотправленный код подтверждения для %s", clean_email)
+
+
+@lru_cache(maxsize=4)
+def _cached_index_html(path: str, mtime_ns: int, size: int, russia_enabled: bool) -> str:
+    return apply_feature_flags_to_html(_read_text_file_cached(path, mtime_ns, size), russia_enabled)
+
+
 def render_index_page(request: Optional[Request] = None, increment_visits: bool = True) -> Response:
     index_path = os.path.join(BASE_DIR, "index.html")
     if not os.path.exists(index_path):
@@ -282,8 +389,8 @@ def render_index_page(request: Optional[Request] = None, increment_visits: bool 
             db.increment_site_stat("site_visits")
         except Exception as e:
             logger.warning("Не удалось обновить счётчик посещений: %s", e)
-    with open(index_path, "r", encoding="utf-8") as f:
-        html = apply_feature_flags_to_html(f.read(), RUSSIA_MAP_ENABLED)
+    st = os.stat(index_path)
+    html = _cached_index_html(index_path, st.st_mtime_ns, st.st_size, RUSSIA_MAP_ENABLED)
     return HTMLResponse(
         content=html,
         headers={"Cache-Control": "no-cache, no-store, must-revalidate"},
@@ -291,24 +398,41 @@ def render_index_page(request: Optional[Request] = None, increment_visits: bool 
 
 RATE_LIMIT_WINDOW = 60
 RATE_LIMIT_MAX = 3
+_RATE_LIMIT_MAX_KEYS = 8192
 _rate_limit_store = collections.defaultdict(lambda: collections.deque(maxlen=RATE_LIMIT_MAX))
+_rate_limit_lock = threading.Lock()
 _telemetry_limit_store = collections.defaultdict(lambda: collections.deque(maxlen=60))
 _telemetry_limit_lock = threading.Lock()
 _basic_failures = collections.defaultdict(collections.deque)
 _basic_failure_lock = threading.Lock()
 
+
+def _prune_rate_store(store: Dict[str, Any], window: float, now: float) -> None:
+    if len(store) < _RATE_LIMIT_MAX_KEYS:
+        return
+    expired = [k for k, dq in store.items() if not dq or now - dq[-1] >= window]
+    for k in expired:
+        del store[k]
+    while len(store) >= _RATE_LIMIT_MAX_KEYS:
+        oldest_key = next(iter(store))
+        del store[oldest_key]
+
+
 def check_rate_limit(key: str) -> bool:
     now = time.time()
-    dq = _rate_limit_store[key]
-    if len(dq) == RATE_LIMIT_MAX and now - dq[0] < RATE_LIMIT_WINDOW:
-        return False
-    dq.append(now)
-    return True
+    with _rate_limit_lock:
+        _prune_rate_store(_rate_limit_store, RATE_LIMIT_WINDOW, now)
+        dq = _rate_limit_store[key]
+        if len(dq) == RATE_LIMIT_MAX and now - dq[0] < RATE_LIMIT_WINDOW:
+            return False
+        dq.append(now)
+        return True
 
 
 def check_telemetry_rate_limit(key: str) -> bool:
     now = time.time()
     with _telemetry_limit_lock:
+        _prune_rate_store(_telemetry_limit_store, 60, now)
         timestamps = _telemetry_limit_store[key]
         if len(timestamps) == 60 and now - timestamps[0] < 60:
             return False
@@ -328,7 +452,25 @@ async def lifespan(app: FastAPI):
     db.migrate_legacy_json(BASE_DIR)
     load_duel_rooms_from_disk()
     _http_metrics["started_at"] = time.time()
-    yield
+    try:
+        yield
+    finally:
+        # Cancel active duel timers and flush room snapshots cleanly on shutdown.
+        for room in list(DUEL_ROOMS.values()):
+            for attr in ("_countdown_task", "_round_timer_task", "_advance_task"):
+                task = getattr(room, attr, None)
+                if task is not None and not task.done():
+                    task.cancel()
+            for player in list(getattr(room, "players", {}).values()):
+                if getattr(player, "ws", None) is not None:
+                    try:
+                        await player.ws.close(code=1001)
+                    except Exception:
+                        pass
+        try:
+            save_duel_rooms_to_disk()
+        except Exception:
+            logger.warning("Не удалось сохранить снимки дуэлей при завершении")
 
 app = FastAPI(title="GeoAtlas — Учебно-картографический атлас ЮФУ (Ростов, Краснодар, Россия)", lifespan=lifespan)
 security = HTTPBasic()
@@ -365,6 +507,12 @@ async def serve_versioned_map_geometry(request: Request, call_next):
     return Response(content=content, media_type="application/geo+json", headers=headers)
 
 
+@app.get("/api/health/live")
+def health_live() -> Dict[str, str]:
+    """Process liveness probe without database I/O."""
+    return {"status": "ok"}
+
+
 @app.get("/api/health")
 def health() -> Dict[str, str]:
     """Public readiness without exposing database details."""
@@ -376,14 +524,18 @@ def health() -> Dict[str, str]:
         raise HTTPException(status_code=503, detail="Application not ready")
     return {"status": "ok"}
 
-ALLOWED_ORIGINS = [orig.strip() for orig in os.environ.get("ALLOWED_ORIGINS", "*").split(",") if orig.strip()]
+_raw_cors_origins = os.environ.get("ALLOWED_ORIGINS", "").strip()
+if not _raw_cors_origins:
+    _raw_cors_origins = "https://geoatlas.sfedu.ru" if os.environ.get("ENVIRONMENT", "development").strip().lower() == "production" else "*"
+ALLOWED_ORIGINS = [orig.strip() for orig in _raw_cors_origins.split(",") if orig.strip()]
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
-    allow_credentials=True,
+    allow_credentials=("*" not in ALLOWED_ORIGINS),
     allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
 )
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=4)
 
 def _normalize_origin(raw_url: Optional[str]) -> Optional[str]:
     if not raw_url:
@@ -562,7 +714,7 @@ async def security_headers(request: Request, call_next):
         "font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://maxcdn.bootstrapcdn.com https://netdna.bootstrapcdn.com; "
         "img-src 'self' data: https://basemaps.cartocdn.com https://*.basemaps.cartocdn.com https://*.arcgisonline.com https://*.openstreetmap.org https://*.openstreetmap.fr https://*.opentopomap.org https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://maxcdn.bootstrapcdn.com https://netdna.bootstrapcdn.com; "
         "connect-src 'self' wss://geoatlas.sfedu.ru wss: ws: https://api.openrouteservice.org https://basemaps.cartocdn.com https://*.basemaps.cartocdn.com https://*.arcgisonline.com https://*.openstreetmap.org https://*.openstreetmap.fr https://*.opentopomap.org; "
-        "frame-ancestors 'self';"
+        "base-uri 'self'; object-src 'none'; form-action 'self'; frame-ancestors 'self';"
     )
 
     path = request.url.path
@@ -844,13 +996,14 @@ def _verify_basic_teacher_header(auth_header: str, client_ip: str = "unknown") -
         if len(attempts) >= RATE_LIMIT_MAX:
             return None
 
-    for t in db.load_teachers_db():
+    for t in _get_cached_teachers():
         stored_hash = t.get("password_hash", "")
         if not secrets.compare_digest(username, t.get("username", "")):
             continue
         if stored_hash and auth_service.verify_password(password, stored_hash):
             if auth_service.needs_password_upgrade(stored_hash) and t.get("teacher_id"):
                 db.update_teacher_password_hash(t["teacher_id"], auth_service.hash_password(password))
+                _invalidate_teachers_cache()
             with _basic_failure_lock:
                 _basic_failures.pop(failure_key, None)
             return t
@@ -868,7 +1021,7 @@ def get_optional_current_user(request: Request) -> Optional[Dict[str, Any]]:
         if user:
             if user.get("role") in ("teacher", "dean", "admin"):
                 username = str(user.get("email", "")).split("@", 1)[0]
-                teacher = next((t for t in db.load_teachers_db() if t.get("username") == username), None)
+                teacher = next((t for t in _get_cached_teachers() if t.get("username") == username), None)
                 if teacher and user.get("email", "").endswith("@geoatlas.local"):
                     user["teacher_id"] = teacher["teacher_id"]
             return user
@@ -1005,8 +1158,7 @@ def teacher_visible_results(actor: Dict[str, Any], *, verification_status: Optio
 def _render_auth_page() -> HTMLResponse:
     auth_path = os.path.join(BASE_DIR, "auth.html")
     if os.path.exists(auth_path):
-        with open(auth_path, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read(), headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
+        return HTMLResponse(content=_read_cached_text_file(auth_path), headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
     return HTMLResponse("<h1>Вход в GeoAtlas</h1>", status_code=200)
 
 
@@ -1034,8 +1186,7 @@ def dictionary_pages(slug: Optional[str] = None):
         status_code = 200
     dict_html = os.path.join(BASE_DIR, "dictionary.html")
     if os.path.exists(dict_html):
-        with open(dict_html, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read(), status_code=status_code, headers={"Cache-Control": "no-cache, must-revalidate"})
+        return HTMLResponse(content=_read_cached_text_file(dict_html), status_code=status_code, headers={"Cache-Control": "no-cache, must-revalidate"})
     return HTMLResponse("<h1>Географический словарь</h1>", status_code=status_code)
 
 
@@ -1237,8 +1388,7 @@ def _build_analytics_region_bundle(rk: str, pass_path: str, meta_path: str,
 def analytics_page():
     html_path = os.path.join(BASE_DIR, "analytics.html")
     if os.path.exists(html_path):
-        with open(html_path, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read(), headers={"Cache-Control": "no-cache, must-revalidate"})
+        return HTMLResponse(content=_read_cached_text_file(html_path), headers={"Cache-Control": "no-cache, must-revalidate"})
     return HTMLResponse("<h1>Аналитика территорий GeoAtlas</h1>", status_code=200)
 
 
@@ -1246,8 +1396,7 @@ def analytics_page():
 def maps3d_page():
     html_path = os.path.join(BASE_DIR, "maps3d.html")
     if os.path.exists(html_path):
-        with open(html_path, "r", encoding="utf-8") as f:
-            return HTMLResponse(content=f.read(), headers={"Cache-Control": "no-cache, must-revalidate"})
+        return HTMLResponse(content=_read_cached_text_file(html_path), headers={"Cache-Control": "no-cache, must-revalidate"})
     return HTMLResponse("<h1>3D-карты муниципальной статистики GeoAtlas</h1>", status_code=200)
 
 
@@ -1391,8 +1540,8 @@ def api_analytics_catalog() -> Dict[str, Any]:
     return {"datasets": geodata_catalog.get_geodata_catalog()}
 
 
-@app.get("/api/analytics/geometry")
-def api_analytics_geometry(request: Request, region: str = "rostov") -> Response:
+@lru_cache(maxsize=8)
+def _cached_geometry_payload(region: str, bundle_id: int) -> Tuple[bytes, str]:
     bundle = _load_analytics_region_bundle(region)
     payload = {
         "region": bundle["region"], "bounds": bundle["bounds"],
@@ -1400,6 +1549,13 @@ def api_analytics_geometry(request: Request, region: str = "rostov") -> Response
     }
     body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
     etag = '"' + hashlib.sha256(body).hexdigest() + '"'
+    return body, etag
+
+
+@app.get("/api/analytics/geometry")
+def api_analytics_geometry(request: Request, region: str = "rostov") -> Response:
+    bundle = _load_analytics_region_bundle(region)
+    body, etag = _cached_geometry_payload(bundle["region"], id(bundle))
     headers = {"ETag": etag, "Cache-Control": "public, max-age=3600"}
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers=headers)
@@ -1416,8 +1572,7 @@ def api_passport_profile(region: str, oktmo: str) -> Dict[str, Any]:
     feature = next((f for f in bundle["features"] if f["oktmo"] == oktmo and not f["geometry_error"]), None)
     by_name = {_norm_territory_name(f["name"]): f for f in bundle["features"] if f["oktmo"] and not f["geometry_error"]}
     meta_path = os.path.join(BASE_DIR, "public", "maps", f"{bundle['region']}_meta.json")
-    with open(meta_path, encoding="utf-8") as source:
-        map_meta = json.load(source)
+    map_meta = _load_cached_json_file(meta_path)
     neighbor_entry = next((n for n in map_meta.get("EMBEDDED_NEIGHBORS", [])
                            if _norm_territory_name(n.get("name", "")) == _norm_territory_name(territory["name"])), {})
     neighbors = []
@@ -1435,8 +1590,7 @@ def api_passport_profile(region: str, oktmo: str) -> Dict[str, Any]:
         if len(matches) == 1:
             center = matches[0]
     land_path = os.path.join(BASE_DIR, "public", "maps", "land_cover_summary.json")
-    with open(land_path, encoding="utf-8") as source:
-        land = json.load(source)
+    land = _load_cached_json_file(land_path)
     land_territory = ((land.get("regions") or {}).get(bundle["region"]) or {}).get("territories", {}).get(oktmo)
     import hydrology_runtime
     hydrology_profile = hydrology_runtime.municipality_hydrology(bundle["region"], feature, land_territory)
@@ -1740,8 +1894,7 @@ def api_analytics_land_cover(region: str = "rostov", include_geometry: bool = Tr
     if not os.path.isfile(lc_path):
         raise HTTPException(status_code=503, detail="Набор данных земного покрова ещё не сформирован (ETL)")
 
-    with open(lc_path, "r", encoding="utf-8") as f:
-        lc_data = json.load(f)
+    lc_data = _load_cached_json_file(lc_path)
     bundle = _load_analytics_region_bundle(rk)
     reg_lc = (lc_data.get("regions") or {}).get(rk)
     if not reg_lc:
@@ -2176,8 +2329,10 @@ def register_account(req: RegisterRequest, request: Request) -> Dict[str, Any]:
     try:
         auth_service.send_auth_email(email, code, "register", full_name=req.full_name.strip())
     except auth_service.EmailNotConfiguredError as exc:
+        _rollback_failed_email_code(email, "register", code_hash)
         raise HTTPException(status_code=503, detail=str(exc))
     except auth_service.EmailDeliveryError as exc:
+        _rollback_failed_email_code(email, "register", code_hash)
         raise HTTPException(status_code=502, detail=str(exc))
 
     db.record_audit_event("user_register", actor_role="student", summary="Регистрация нового пользователя")
@@ -2186,12 +2341,20 @@ def register_account(req: RegisterRequest, request: Request) -> Dict[str, Any]:
 
 @app.post("/api/auth/send-code")
 def send_code(req: AuthRequest, request: Request) -> Dict[str, Any]:
+    import legal_store
     client_ip = request.client.host if request.client else "unknown"
     email = auth_service.normalize_email(req.email)
     if not check_rate_limit(f"send:{client_ip}") or not check_rate_limit(f"send:{email}"):
         raise HTTPException(status_code=429, detail="Слишком много запросов. Подождите минуту.")
+    reg_policy = legal_store.registration_policy()
+    if not reg_policy["allowed"]:
+        raise HTTPException(status_code=503, detail=reg_policy["notice"])
     if not auth_service.is_valid_email(email):
         raise HTTPException(status_code=400, detail="Введите корректный адрес электронной почты.")
+
+    existing = db.get_user_by_email(email)
+    if not existing or existing.get("email_verified"):
+        return {"status": "ok", "message": "Если адрес ожидает подтверждения регистрации, код отправлен на указанную почту."}
 
     code = f"{secrets.randbelow(900000) + 100000}"
     code_hash = auth_service.hash_token(code, f"register:{email}")
@@ -2199,20 +2362,13 @@ def send_code(req: AuthRequest, request: Request) -> Dict[str, Any]:
     if not created:
         raise HTTPException(status_code=429, detail=f"Повторная отправка кода возможна через {retry_after} сек.")
 
-    # Create pending unverified user if none exists yet (legacy send-code compatibility)
-    if not db.get_user_by_email(email):
-        db.upsert_pending_registration_user(
-            email=email,
-            full_name=req.full_name.strip() or email.split("@", 1)[0],
-            password_hash="",
-            grp=req.group_num.strip(),
-        )
-
     try:
-        auth_service.send_auth_email(email, code, "register", full_name=req.full_name.strip())
+        auth_service.send_auth_email(email, code, "register", full_name=existing.get("full_name") or req.full_name.strip())
     except auth_service.EmailNotConfiguredError as exc:
+        _rollback_failed_email_code(email, "register", code_hash)
         raise HTTPException(status_code=503, detail=str(exc))
     except auth_service.EmailDeliveryError as exc:
+        _rollback_failed_email_code(email, "register", code_hash)
         raise HTTPException(status_code=502, detail=str(exc))
 
     return {"status": "ok", "message": "Код подтверждения отправлен на указанную почту."}
@@ -2245,7 +2401,7 @@ def verify_code(req: VerifyRequest, request: Request, response: Response) -> Dic
 def login_account(req: LoginRequest, request: Request, response: Response) -> Dict[str, Any]:
     client_ip = request.client.host if request.client else "unknown"
     identifier = auth_service.normalize_email(req.email)
-    if not check_rate_limit(f"login:{client_ip}") or not check_rate_limit(f"login:{identifier}"):
+    if not check_rate_limit(f"login:{client_ip}") or not check_rate_limit(f"login:{client_ip}:{identifier}"):
         raise HTTPException(status_code=429, detail="Слишком много попыток входа. Подождите минуту.")
 
     user = db.get_user_by_email(identifier)
@@ -2261,11 +2417,12 @@ def login_account(req: LoginRequest, request: Request, response: Response) -> Di
         return {"status": "ok", "user": _build_public_user_dict(user)}
 
     # Teacher / admin fallback login via username
-    for t in db.load_teachers_db():
+    for t in _get_cached_teachers():
         stored_hash = t.get("password_hash", "")
         if secrets.compare_digest(req.email.strip(), t.get("username", "")) and stored_hash and auth_service.verify_password(req.password, stored_hash):
             if auth_service.needs_password_upgrade(stored_hash) and t.get("teacher_id"):
                 db.update_teacher_password_hash(t["teacher_id"], auth_service.hash_password(req.password))
+                _invalidate_teachers_cache()
             teacher_email = f"{t['username'].lower()}@geoatlas.local"
             existing_u = db.get_user_by_email(teacher_email)
             if not existing_u:
@@ -2326,11 +2483,13 @@ def forgot_password(req: ForgotPasswordRequest, request: Request) -> Dict[str, s
     try:
         auth_service.send_auth_email(email, code, "password_reset", full_name=user.get("full_name", ""))
     except auth_service.EmailNotConfiguredError as exc:
+        _rollback_failed_email_code(email, "password_reset", code_hash)
         raise HTTPException(status_code=503, detail=str(exc))
     except auth_service.EmailDeliveryError as exc:
+        _rollback_failed_email_code(email, "password_reset", code_hash)
         raise HTTPException(status_code=502, detail=str(exc))
 
-    db.record_audit_event("user_register", actor_role="student", summary="Регистрация нового пользователя")
+    db.record_audit_event("password_reset_request", actor_role="student", summary="Запрос сброса пароля")
     return {"status": "ok", "message": generic_msg}
 
 
@@ -2857,7 +3016,22 @@ def get_admin_system_health(
     db_ok = sqlite_info["sqlite_ok"]
     geo_info = _collect_geodata_health_summary()
 
-    backup = backup_service.backup_status(db.DB_FILE, run_check=run_quick_check)
+    try:
+        backup = backup_service.backup_status(db.DB_FILE, run_check=run_quick_check)
+    except (ValueError, OSError) as exc:
+        logger.warning("Ошибка конфигурации каталога резервных копий: %s", exc)
+        backup = {
+            "verified": False,
+            "count": 0,
+            "latest_at": None,
+            "integrity": "config_error",
+            "restore_at": None,
+            "items": [],
+            "sha256": None,
+            "maps_archive": None,
+            "maps_verified": False,
+            "error": "Некорректная конфигурация каталога резервных копий",
+        }
     backups_configured = os.environ.get("GEOATLAS_BACKUP_SCHEDULE", "").strip().lower() == "daily"
 
     api_reqs = _http_metrics["api_requests"]
@@ -2885,7 +3059,7 @@ def get_admin_system_health(
     return {
         "checked_at_msk": checked_at_msk,
         "app_status": "ok" if db_ok else "degraded",
-        "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "3.5.0",
+        "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "3.6.0",
         "git_commit": git_commit if git_commit and git_commit != "unknown" else None,
         "image_build_date": os.environ.get("GEOATLAS_BUILD_DATE") or None,
         "app_started_at_msk": datetime.fromtimestamp(started_at, msk).strftime("%Y-%m-%d %H:%M:%S"),
@@ -3009,7 +3183,7 @@ def get_admin_overview(
         "system": {
             "checked_at_msk": health["checked_at_msk"],
             "app_status": health["app_status"],
-            "app_version": health.get("app_version", "3.5.0"),
+            "app_version": health.get("app_version", "3.6.0"),
             "sqlite_ok": health["sqlite_ok"],
             "geodata_available": health["geodata_available"],
             "worldcover_mbtiles_ok": health["geodata"]["worldcover_mbtiles_ok"],
@@ -3243,7 +3417,7 @@ def get_admin_data_quality(
             "generated_at": datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
             "check_remote": bool(check_remote),
             "monitor_available": False,
-            "message": f"Модуль мониторинга геоданных (Data Monitor) недоступен: {type(exc).__name__}: {exc}",
+            "message": f"Модуль мониторинга геоданных (Data Monitor) недоступен ({type(exc).__name__}).",
             "summary": {
                 "total_datasets": 0,
                 "passed": 0,
@@ -3287,10 +3461,10 @@ def get_passport_demo_district() -> Dict[str, Any]:
     if not os.path.exists(passports_file):
         raise HTTPException(status_code=404, detail="Демонстрационный набор паспортов не найден")
     try:
-        with open(passports_file, "r", encoding="utf-8") as f:
-            payload = json.load(f)
+        payload = _load_cached_json_file(passports_file)
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Ошибка чтения набора паспортов: {exc}")
+        logger.warning("Ошибка чтения демонстрационного набора паспортов: %s", exc)
+        raise HTTPException(status_code=500, detail="Ошибка чтения демонстрационного набора паспортов")
 
     territories = payload.get("territories") or {}
     territory = territories.get("60601000") or next(iter(territories.values()), None)
@@ -3431,7 +3605,7 @@ def admin_panel(request: Request, credentials: Optional[HTTPBasicCredentials] = 
     active_session = db.load_exam_session(teacher_id=None if is_super else t_id)
     all_teachers = [
         {key: value for key, value in record.items() if key != "password_hash"}
-        for record in db.load_teachers_db()
+        for record in _get_cached_teachers()
         if is_super or record.get("teacher_id") == t_id
     ]
 
@@ -3444,14 +3618,14 @@ def admin_panel(request: Request, credentials: Optional[HTTPBasicCredentials] = 
 
     admin_path = os.path.join(os.path.dirname(__file__), "admin.html")
     if os.path.exists(admin_path):
-        with open(admin_path, "r", encoding="utf-8") as f:
-            template = f.read()
-        results_json = json.dumps(results, ensure_ascii=False)
-        groups_json = json.dumps(groups, ensure_ascii=False)
-        session_json = json.dumps(teacher_session, ensure_ascii=False)
-        teacher_json = json.dumps({key: value for key, value in teacher.items() if key != "password_hash"}, ensure_ascii=False)
-        all_teachers_json = json.dumps(all_teachers, ensure_ascii=False)
-        branding_json = json.dumps(db.load_branding_db(), ensure_ascii=False)
+        template = _read_cached_text_file(admin_path)
+        results_json = _safe_inline_json(results)
+        groups_json = _safe_inline_json(groups)
+        session_json = _safe_inline_json(teacher_session)
+        teacher_json = _safe_inline_json({key: value for key, value in teacher.items() if key != "password_hash"})
+        all_teachers_json = _safe_inline_json(all_teachers)
+        branding_data, _ = _get_cached_branding()
+        branding_json = _safe_inline_json(branding_data)
 
         rendered = template.replace("__SERVER_RESULTS_JSON__", results_json)
         rendered = rendered.replace("__SERVER_GROUPS_JSON__", groups_json)
@@ -3464,24 +3638,31 @@ def admin_panel(request: Request, credentials: Optional[HTTPBasicCredentials] = 
 
     total_tests = len(results)
     avg_accuracy = round(sum(r.get("accuracy", 0) for r in results) / total_tests, 1) if total_tests else 0
-    return HTMLResponse(f"<h2>{teacher.get('organization', 'Институт наук о Земле ЮФУ')}</h2><p>Преподаватель: {teacher.get('full_name')}</p><p>Всего сдано тестов: {total_tests}, средняя точность: {avg_accuracy}%</p>")
+    return HTMLResponse(
+        f"<h2>{html_lib.escape(str(teacher.get('organization', 'Институт наук о Земле ЮФУ')))}</h2>"
+        f"<p>Преподаватель: {html_lib.escape(str(teacher.get('full_name', '')))}</p>"
+        f"<p>Всего сдано тестов: {total_tests}, средняя точность: {avg_accuracy}%</p>"
+    )
 
 @app.get("/api/branding")
 def get_branding_endpoint() -> Dict[str, Any]:
-    return db.load_branding_db()
+    branding, _ = _get_cached_branding()
+    return branding
 
 @app.post("/api/branding")
 def update_branding_endpoint(payload: Dict[str, Any], teacher: Dict[str, Any] = Depends(check_admin)) -> Dict[str, Any]:
     if not is_dean_or_admin(teacher):
         raise HTTPException(status_code=403, detail="Недостаточно прав для изменения настроек платформы")
     db.save_branding_db(payload)
+    _invalidate_branding_cache()
     db.record_audit_event(
         "branding_updated",
         actor_role=teacher.get("role", "admin"),
         summary="Обновлены настройки брендирования платформы",
         meta={"entity": "branding", "status": "success"},
     )
-    return {"status": "ok", "branding": db.load_branding_db()}
+    branding, _ = _get_cached_branding()
+    return {"status": "ok", "branding": branding}
 
 @app.get("/api/student/dashboard")
 def get_student_dashboard(
@@ -3707,24 +3888,25 @@ def export_csv(teacher: Dict[str, Any] = Depends(check_admin)):
         verification = r.get('verification_status') or 'legacy_unverified'
         status_text = 'Проверено сервером' if verification == 'verified_exam' else 'Непроверенный результат'
         writer.writerow([
-            r.get('date', ''),
-            r.get('name', 'Анонимно'),
-            r.get('email', '-'),
-            r.get('group', '-'),
-            r.get('quiz_type', 'Общий'),
+            safe_csv_cell(r.get('date', '')),
+            safe_csv_cell(r.get('name', 'Анонимно')),
+            safe_csv_cell(r.get('email', '-')),
+            safe_csv_cell(r.get('group', '-')),
+            safe_csv_cell(r.get('quiz_type', 'Общий')),
             'Исторический контрольный срез' if is_exam else 'Практика',
             status_text,
-            verification,
+            safe_csv_cell(verification),
             r.get('violations', 0),
-            r.get('exam_token', '-'),
+            safe_csv_cell(r.get('exam_token', '-')),
             r.get('score', 0),
             r.get('max_score', 0),
             f"{r.get('accuracy', 0)}%",
-            r.get('time_spent', '-'),
-            r.get('teacher_id', t_id)
+            safe_csv_cell(r.get('time_spent', '-')),
+            safe_csv_cell(r.get('teacher_id', t_id))
         ])
     response = PlainTextResponse(output.getvalue(), media_type="text/csv; charset=utf-8")
-    response.headers["Content-Disposition"] = f"attachment; filename=vedomost_{teacher.get('username', 'export')}.csv"
+    safe_user = re.sub(r'[^A-Za-z0-9_.-]+', '_', str(teacher.get('username', 'export')))
+    response.headers["Content-Disposition"] = f"attachment; filename=vedomost_{safe_user}.csv"
     return response
 
 @app.get("/api/admin/export-moodle")
@@ -3783,20 +3965,23 @@ def export_moodle(
         '  <gradebook>',
         '    <generator>GeoAtlas B2B SaaS LMS Exporter</generator>',
         '    <institution>Южный федеральный университет (ЮФУ)</institution>',
-        f'    <faculty>{teacher.get("organization", "Институт наук о Земле ЮФУ")}</faculty>',
-        f'    <teacher>{teacher.get("full_name", "Преподаватель")}</teacher>',
+        f'    <faculty>{xml_escape(str(teacher.get("organization", "Институт наук о Земле ЮФУ")))}</faculty>',
+        f'    <teacher>{xml_escape(str(teacher.get("full_name", "Преподаватель")))}</teacher>',
         f'    <exported_at>{datetime.now().strftime("%d.%m.%Y %H:%M:%S")}</exported_at>',
         f'    <is_dean_summary>{str(is_super).lower()}</is_dean_summary>',
         '    <items>'
     ]
 
     for idx, r in enumerate(results, start=1):
-        clean_email = (r.get("email") or "student@sfedu.ru").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        clean_name = (r.get("name") or "Студент").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        clean_group = (r.get("group") or "-").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        clean_type = (r.get("quiz_type") or "Общий").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-        id_num = clean_email.split("@")[0]
-        
+        clean_email = xml_escape(str(r.get("email") or "student@sfedu.ru"))
+        clean_name = xml_escape(str(r.get("name") or "Студент"))
+        clean_group = xml_escape(str(r.get("group") or "-"))
+        clean_type = xml_escape(str(r.get("quiz_type") or "Общий"))
+        id_num = xml_escape(str((r.get("email") or "student@sfedu.ru").split("@")[0]))
+        clean_status = xml_escape(str(r.get("exam_status", "Сдано")))
+        clean_token = xml_escape(str(r.get("exam_token", "")))
+        clean_date = xml_escape(str(r.get("date", "")))
+
         xml_lines.extend([
             f'      <result id="{idx}">',
             f'        <assignment id="geoatlas_exam_{idx}">{clean_type}</assignment>',
@@ -3809,11 +3994,11 @@ def export_moodle(
             f'        <score>{r.get("score", 0)}</score>',
             f'        <maxscore>{r.get("max_score", 0)}</maxscore>',
             f'        <percentage>{r.get("accuracy", 0)}</percentage>',
-            f'        <status>{r.get("exam_status", "Сдано")}</status>',
+            f'        <status>{clean_status}</status>',
             f'        <violations>{r.get("violations", 0)}</violations>',
-            f'        <token>{r.get("exam_token", "")}</token>',
+            f'        <token>{clean_token}</token>',
             '        <feedback>Сдано в системе интерактивного геоатласа GeoAtlas ЮФУ</feedback>',
-            f'        <timestamp>{r.get("date", "")}</timestamp>',
+            f'        <timestamp>{clean_date}</timestamp>',
             '      </result>'
         ])
 
@@ -3827,7 +4012,9 @@ def export_moodle(
     response.headers["Content-Disposition"] = "attachment; filename=moodle_grades_sfedu.xml"
     return response
 
-REGION_DATA_CACHE = {}
+REGION_DATA_CACHE: "collections.OrderedDict[str, Dict[str, Any]]" = collections.OrderedDict()
+_REGION_DATA_CACHE_LOCK = threading.Lock()
+_REGION_DATA_CACHE_MAX = 16
 
 def find_map_file(filename_or_slug: str) -> Optional[str]:
     clean = str(filename_or_slug).strip().replace('/', os.sep).replace('\\', os.sep)
@@ -3850,8 +4037,11 @@ def find_map_file(filename_or_slug: str) -> Optional[str]:
 def get_region_data(region_key: str) -> Optional[Dict[str, Any]]:
     clean = region_key.lower().strip()
     clean = clean.replace('_meta.json', '').replace('_quiz_map.html', '').replace('.html', '').replace('.json', '').strip()
-    if clean in REGION_DATA_CACHE:
-        return REGION_DATA_CACHE[clean]
+    with _REGION_DATA_CACHE_LOCK:
+        cached = REGION_DATA_CACHE.get(clean)
+        if cached is not None:
+            REGION_DATA_CACHE.move_to_end(clean)
+            return cached
 
     target_meta_file = None
     if os.path.exists(MAPS_DIR):
@@ -3902,7 +4092,11 @@ def get_region_data(region_key: str) -> Optional[Dict[str, Any]]:
             "EMBEDDED_PUZZLE_DATA": meta.get("EMBEDDED_PUZZLE_DATA"),
             "REGION_OUTLINE_GEOJSON": meta.get("REGION_OUTLINE_GEOJSON")
         }
-        REGION_DATA_CACHE[clean] = data
+        with _REGION_DATA_CACHE_LOCK:
+            REGION_DATA_CACHE[clean] = data
+            REGION_DATA_CACHE.move_to_end(clean)
+            while len(REGION_DATA_CACHE) > _REGION_DATA_CACHE_MAX:
+                REGION_DATA_CACHE.popitem(last=False)
         return data
     except Exception as e:
         logger.warning("Ошибка чтения метаданных региона %s: %s", region_key, e)
@@ -3995,67 +4189,55 @@ def resolve_region_info(region_query: Optional[str] = None) -> Dict[str, Any]:
 
     raise HTTPException(status_code=404, detail=f"Регион '{region_query}' не найден")
 
-def render_dynamic_map_response(region_query: Optional[str] = None) -> HTMLResponse:
-    require_osm_pilot_enabled(region_query)
-    if not RUSSIA_MAP_ENABLED and is_russia_map_target(region_query):
-        return render_russia_unavailable_page(status_code=503)
-    if region_query and re.fullmatch(r"map-[0-9a-f]{32}", str(region_query)):
-        try:
-            map_manager.get_by_slug(str(region_query))
-        except map_manager.MapError as exc:
-            raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
-        page = os.path.join(BASE_DIR, "user_map.html")
-        return HTMLResponse(Path(page).read_text(encoding="utf-8"), headers={"Cache-Control": "private, no-store"})
-    info = resolve_region_info(region_query)
-    if not RUSSIA_MAP_ENABLED and (info.get("is_rf") or info.get("id") == "russia"):
-        return render_russia_unavailable_page(status_code=503)
-    map_file = find_map_file(info.get("map_file", ""))
-    if not map_file or not os.path.exists(map_file):
-        return HTMLResponse(
-            "<h2>Карта еще не сгенерирована. Запустите 'python main.py' локально.</h2>",
-            status_code=503
-        )
-
-    try:
-        with open(map_file, "r", encoding="utf-8", errors="ignore") as f:
-            html = f.read()
-    except Exception as e:
-        logger.error("Ошибка чтения карты %s: %s", map_file, e)
-        raise HTTPException(status_code=500, detail=f"Ошибка чтения файла карты: {map_file}")
-
-    web_map_url = info.get("map_file", "").replace("\\", "/")
-    if "public/maps/" in web_map_url:
-        web_map_url = "/public/maps/" + web_map_url.split("public/maps/")[-1]
-    elif not web_map_url.startswith("/") and web_map_url:
-        web_map_url = "/" + web_map_url
-
+@lru_cache(maxsize=8)
+def _render_cached_dynamic_map_html(
+    map_file: str,
+    mtime_ns: int,
+    size: int,
+    region_id: str,
+    title: str,
+    center_lat: float,
+    center_lng: float,
+    zoom: int,
+    web_map_url: str,
+    geojson_file: str,
+    is_rf: bool,
+    css_ver: int,
+    quiz_ver: int,
+    branding_rev: int,
+    russia_enabled: bool,
+) -> str:
+    html = _read_text_file_cached(map_file, mtime_ns, size)
     context_obj = {
-        "region": info["id"],
-        "title": info["title"],
-        "center": info["center"],
-        "zoom": info["zoom"],
+        "region": region_id,
+        "title": title,
+        "center": [center_lat, center_lng],
+        "zoom": zoom,
         "map_url": web_map_url,
-        "geojson_file": info.get("geojson_file", ""),
-        "is_rf": info.get("is_rf", False)
+        "geojson_file": geojson_file,
+        "is_rf": is_rf,
     }
-    context_json = json.dumps(context_obj, ensure_ascii=False)
+    context_json = _safe_inline_json(context_obj)
 
+    esc_id = html_lib.escape(str(region_id), quote=True)
+    esc_title = html_lib.escape(str(title), quote=True)
+    esc_url = html_lib.escape(str(web_map_url), quote=True)
     body_attrs = (
-        f'data-region="{info["id"]}" '
-        f'data-region-title="{info["title"]}" '
-        f'data-center-lat="{info["center"][0]}" '
-        f'data-center-lng="{info["center"][1]}" '
-        f'data-zoom="{info["zoom"]}" '
-        f'data-map-url="{web_map_url}"'
+        f'data-region="{esc_id}" '
+        f'data-region-title="{esc_title}" '
+        f'data-center-lat="{center_lat}" '
+        f'data-center-lng="{center_lng}" '
+        f'data-zoom="{zoom}" '
+        f'data-map-url="{esc_url}"'
     )
     if "<body" in html:
         if 'data-region="' in html:
-            html = re.sub(r'data-region="[^"]*"', lambda m: f'data-region="{info["id"]}"', html, count=1)
-            html = re.sub(r'data-region-title="[^"]*"', lambda m: f'data-region-title="{info["title"]}"', html, count=1)
-            html = re.sub(r'data-center-lat="[^"]*"', lambda m: f'data-center-lat="{info["center"][0]}"', html, count=1)
-            html = re.sub(r'data-center-lng="[^"]*"', lambda m: f'data-center-lng="{info["center"][1]}"', html, count=1)
-            html = re.sub(r'data-zoom="[^"]*"', lambda m: f'data-zoom="{info["zoom"]}"', html, count=1)
-            html = re.sub(r'data-map-url="[^"]*"', lambda m: f'data-map-url="{web_map_url}"', html, count=1)
+            html = re.sub(r'data-region="[^"]*"', lambda m: f'data-region="{esc_id}"', html, count=1)
+            html = re.sub(r'data-region-title="[^"]*"', lambda m: f'data-region-title="{esc_title}"', html, count=1)
+            html = re.sub(r'data-center-lat="[^"]*"', lambda m: f'data-center-lat="{center_lat}"', html, count=1)
+            html = re.sub(r'data-center-lng="[^"]*"', lambda m: f'data-center-lng="{center_lng}"', html, count=1)
+            html = re.sub(r'data-zoom="[^"]*"', lambda m: f'data-zoom="{zoom}"', html, count=1)
+            html = re.sub(r'data-map-url="[^"]*"', lambda m: f'data-map-url="{esc_url}"', html, count=1)
         else:
             html = re.sub(r'<body([^>]*)>', lambda m: f'<body{m.group(1)} {body_attrs}>', html, count=1)
 
@@ -4064,16 +4246,17 @@ def render_dynamic_map_response(region_query: Optional[str] = None) -> HTMLRespo
 </script>
 <script>
 window.SERVER_REGION_CONTEXT = {context_json};
-window.currentRegionKey = "{info['id']}";
-window.currentRegionTitle = "{info['title']}";
-window.serverMapCenter = {json.dumps(info['center'])};
-window.serverMapZoom = {info['zoom']};
+window.currentRegionKey = {_safe_inline_json(region_id)};
+window.currentRegionTitle = {_safe_inline_json(title)};
+window.serverMapCenter = {_safe_inline_json([center_lat, center_lng])};
+window.serverMapZoom = {int(zoom)};
 </script>"""
 
-    branding = db.load_branding_db()
-    brand_primary = branding.get("primary_color", "#2563EB")
-    brand_hover = branding.get("primary_hover", "#1D4ED8")
-    brand_accent = branding.get("accent_color", "#7C3AED")
+    branding, _ = _get_cached_branding()
+    safe_css = lambda val, default: val if isinstance(val, str) and re.fullmatch(r"#[0-9A-Fa-f]{3,8}", val.strip()) else default
+    brand_primary = safe_css(branding.get("primary_color"), "#2563EB")
+    brand_hover = safe_css(branding.get("primary_hover"), "#1D4ED8")
+    brand_accent = safe_css(branding.get("accent_color"), "#7C3AED")
     brand_script = f"""<style id="server-branding-style">
 :root {{
     --primary: {brand_primary};
@@ -4089,7 +4272,7 @@ window.serverMapZoom = {info['zoom']};
 }}
 </style>
 <script id="server-branding-context">
-window.GEOATLAS_BRANDING = {json.dumps(branding, ensure_ascii=False)};
+window.GEOATLAS_BRANDING = {_safe_inline_json(branding)};
 </script>"""
 
     html = re.sub(r'<script id="server-region-context"[^>]*>[\s\S]*?</script>\s*<script>[\s\S]*?window\.SERVER_REGION_CONTEXT[\s\S]*?</script>', '', html)
@@ -4107,18 +4290,12 @@ window.GEOATLAS_BRANDING = {json.dumps(branding, ensure_ascii=False)};
         r'\1"collapsed": false',
         html
     )
-    # Добавляем актуальную версию map.css для сброса кэша браузера/SW после обновления
-    map_css_path = os.path.join(BASE_DIR, "public", "map.css")
-    css_ver = int(os.path.getmtime(map_css_path)) if os.path.exists(map_css_path) else 1
     html = re.sub(
         r'href=["\']/public/map\.css(?:\?v=[^"\']*)?["\']',
         f'href="/public/map.css?v={css_ver}"',
         html
     )
 
-    # Заменяем вшитую при генерации статичную копию quiz.js на актуальный внешний /quiz.js?v=...
-    quiz_js_path = os.path.join(BASE_DIR, "quiz.js")
-    quiz_ver = int(os.path.getmtime(quiz_js_path)) if os.path.exists(quiz_js_path) else 1
     inline_quiz_marker = "var _root = typeof window !== 'undefined'"
     marker_idx = html.find(inline_quiz_marker)
     if marker_idx != -1:
@@ -4139,7 +4316,66 @@ window.GEOATLAS_BRANDING = {json.dumps(branding, ensure_ascii=False)};
     else:
         html = f"{full_injected}\n{html}"
 
-    html = apply_feature_flags_to_html(html, RUSSIA_MAP_ENABLED)
+    return apply_feature_flags_to_html(html, russia_enabled)
+
+
+def render_dynamic_map_response(region_query: Optional[str] = None) -> HTMLResponse:
+    require_osm_pilot_enabled(region_query)
+    if not RUSSIA_MAP_ENABLED and is_russia_map_target(region_query):
+        return render_russia_unavailable_page(status_code=503)
+    if region_query and re.fullmatch(r"map-[0-9a-f]{32}", str(region_query)):
+        try:
+            map_manager.get_by_slug(str(region_query))
+        except map_manager.MapError as exc:
+            raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
+        page = os.path.join(BASE_DIR, "user_map.html")
+        return HTMLResponse(_read_cached_text_file(page), headers={"Cache-Control": "private, no-store"})
+    info = resolve_region_info(region_query)
+    if not RUSSIA_MAP_ENABLED and (info.get("is_rf") or info.get("id") == "russia"):
+        return render_russia_unavailable_page(status_code=503)
+    map_file = find_map_file(info.get("map_file", ""))
+    if not map_file or not os.path.exists(map_file):
+        return HTMLResponse(
+            "<h2>Карта еще не сгенерирована. Запустите 'python main.py' локально.</h2>",
+            status_code=503
+        )
+
+    web_map_url = info.get("map_file", "").replace("\\", "/")
+    if "public/maps/" in web_map_url:
+        web_map_url = "/public/maps/" + web_map_url.split("public/maps/")[-1]
+    elif not web_map_url.startswith("/") and web_map_url:
+        web_map_url = "/" + web_map_url
+
+    map_css_path = os.path.join(BASE_DIR, "public", "map.css")
+    css_ver = int(os.path.getmtime(map_css_path)) if os.path.exists(map_css_path) else 1
+    quiz_js_path = os.path.join(BASE_DIR, "quiz.js")
+    quiz_ver = int(os.path.getmtime(quiz_js_path)) if os.path.exists(quiz_js_path) else 1
+    _, branding_rev = _get_cached_branding()
+
+    try:
+        st = os.stat(map_file)
+        center = info["center"]
+        html = _render_cached_dynamic_map_html(
+            map_file,
+            st.st_mtime_ns,
+            st.st_size,
+            str(info["id"]),
+            str(info["title"]),
+            float(center[0]),
+            float(center[1]),
+            int(info["zoom"]),
+            web_map_url,
+            str(info.get("geojson_file", "")),
+            bool(info.get("is_rf", False)),
+            css_ver,
+            quiz_ver,
+            branding_rev,
+            bool(RUSSIA_MAP_ENABLED),
+        )
+    except Exception as e:
+        logger.error("Ошибка чтения карты %s: %s", map_file, e)
+        raise HTTPException(status_code=500, detail="Ошибка чтения файла карты")
+
     return HTMLResponse(content=html, media_type="text/html")
 
 @app.post("/api/upload-map")
@@ -4152,7 +4388,7 @@ async def upload_map(
     """Start a private draft; upload alone never publishes a region."""
     try:
         content = await file.read(map_manager.MAX_UPLOAD + 1)
-        return map_manager.create_draft(content, file.filename or "", region_name, map_id=map_id)
+        return await run_in_threadpool(map_manager.create_draft, content, file.filename or "", region_name, map_id=map_id)
     except map_manager.MapError as exc:
         raise HTTPException(status_code=exc.status, detail=str(exc)) from exc
 
@@ -4782,6 +5018,7 @@ class DuelRoom:
         self.start_time: Optional[float] = None
         self.end_time: Optional[float] = None
         self.countdown: int = 3
+        self._countdown_task: Optional[asyncio.Task] = None
         self._round_timer_task: Optional[asyncio.Task] = None
         self._advance_task: Optional[asyncio.Task] = None
 
@@ -5491,6 +5728,17 @@ def handle_duel_action(room_id: str, req: DuelActionRequest, user: Dict[str, Any
 
 @app.websocket("/ws/duel/{room_id}/{player_id}")
 async def websocket_duel_endpoint(websocket: WebSocket, room_id: str, player_id: str):
+    origin = websocket.headers.get("origin", "")
+    if origin:
+        allowed_origins = get_csrf_trusted_origins()
+        if os.environ.get("ENVIRONMENT", "development").strip().lower() != "production":
+            req_origin = _normalize_origin(str(websocket.base_url))
+            if req_origin:
+                allowed_origins.add(req_origin)
+        norm_origin = _normalize_origin(origin)
+        if not norm_origin or norm_origin not in allowed_origins:
+            await websocket.close(code=4403)
+            return
     user = get_optional_current_user(websocket)
     if user is None:
         await websocket.close(code=4401)
@@ -5582,7 +5830,9 @@ async def websocket_duel_endpoint(websocket: WebSocket, room_id: str, player_id:
                         except asyncio.CancelledError:
                             return
 
-                    asyncio.create_task(_run_countdown())
+                    if getattr(room, "_countdown_task", None) is not None and not room._countdown_task.done():
+                        room._countdown_task.cancel()
+                    room._countdown_task = asyncio.create_task(_run_countdown())
 
             elif msg_type == "answer_center":
                 q_idx = int(data.get("question_index", room.current_round))
@@ -5766,7 +6016,8 @@ def proxy_carto_tile(style: str, z: int, x: int, y: int):
             last_err = e
 
     if data is None:
-        raise HTTPException(status_code=502, detail=f"Upstream tile error: {last_err}")
+        logger.warning("Upstream tile proxy error (%s/%s/%s/%s): %s", style, z, x, y, last_err)
+        raise HTTPException(status_code=502, detail="Ошибка загрузки внешнего картографического тайла")
 
     with _TILE_CACHE_LOCK:
         _TILE_CACHE[cache_key] = data

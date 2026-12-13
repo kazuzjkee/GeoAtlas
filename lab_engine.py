@@ -8,6 +8,7 @@ import math
 import re
 import sqlite3
 import threading
+from collections import OrderedDict
 from contextlib import closing
 from functools import lru_cache
 from pathlib import Path
@@ -72,8 +73,8 @@ _WC_NAMES = {
 _TAG_RE = re.compile(r"<[^>]+>")
 _SPATIAL_SEMAPHORE = threading.BoundedSemaphore(4)
 _LAB_CACHE_LOCK = threading.Lock()
-_MUNI_GEOM_CACHE: dict[tuple[str, int, int], list[tuple[dict[str, Any], Any, tuple[float, float, float, float], float]]] = {}
-_CENTERS_CACHE: dict[str, list[dict[str, Any]]] = {}
+_MUNI_GEOM_CACHE: "OrderedDict[tuple[str, int, int], list[tuple[dict[str, Any], Any, tuple[float, float, float, float], float]]]" = OrderedDict()
+_CENTERS_CACHE: dict[str, tuple[int, list[dict[str, Any]]]] = {}
 
 
 def _get_cached_municipalities(region: str, region_bundle: dict[str, Any]) -> list[tuple[dict[str, Any], Any, tuple[float, float, float, float], float]]:
@@ -81,28 +82,34 @@ def _get_cached_municipalities(region: str, region_bundle: dict[str, Any]) -> li
     key = (region, id(region_bundle), len(features))
     with _LAB_CACHE_LOCK:
         cached = _MUNI_GEOM_CACHE.get(key)
-    if cached is not None:
-        return cached
+        if cached is not None:
+            _MUNI_GEOM_CACHE.move_to_end(key)
+            return cached
     built: list[tuple[dict[str, Any], Any, tuple[float, float, float, float], float]] = []
     for feat in features:
         m_wgs = shape(feat["geojson"])
         m_km2 = float(shp_transform(_TO_AEA.transform, m_wgs).area) / 1_000_000.0
         built.append((feat, m_wgs, m_wgs.bounds, m_km2))
     with _LAB_CACHE_LOCK:
-        if len(_MUNI_GEOM_CACHE) > 16:
-            _MUNI_GEOM_CACHE.clear()
         _MUNI_GEOM_CACHE[key] = built
+        _MUNI_GEOM_CACHE.move_to_end(key)
+        if len(_MUNI_GEOM_CACHE) > 8:
+            _MUNI_GEOM_CACHE.popitem(last=False)
     return built
 
 
 def _get_cached_centers(region: str) -> list[dict[str, Any]]:
-    with _LAB_CACHE_LOCK:
-        if region in _CENTERS_CACHE:
-            return _CENTERS_CACHE[region]
     meta_path = BASE_DIR / "public" / "maps" / f"{region}_meta.json"
-    centers = json.loads(meta_path.read_text(encoding="utf-8")).get("EMBEDDED_CENTERS", []) if meta_path.is_file() else []
+    if not meta_path.is_file():
+        return []
+    mtime_ns = meta_path.stat().st_mtime_ns
     with _LAB_CACHE_LOCK:
-        _CENTERS_CACHE[region] = centers
+        cached = _CENTERS_CACHE.get(region)
+        if cached is not None and cached[0] == mtime_ns:
+            return cached[1]
+    centers = json.loads(meta_path.read_text(encoding="utf-8")).get("EMBEDDED_CENTERS", [])
+    with _LAB_CACHE_LOCK:
+        _CENTERS_CACHE[region] = (mtime_ns, centers)
     return centers
 
 

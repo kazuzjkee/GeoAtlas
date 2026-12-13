@@ -5,6 +5,7 @@ become public files or executable HTML.
 """
 from __future__ import annotations
 
+from contextlib import closing
 import hashlib
 import io
 import json
@@ -48,7 +49,7 @@ def cleanup_staging(max_age: int = 86400) -> None:
     """Discard abandoned temporary writes, never published versions."""
     stage = root() / ".staging"
     cutoff = time.time() - max_age
-    with db._conn() as conn:
+    with closing(db._conn()) as conn:
         referenced = {row[0] for row in conn.execute(
             "SELECT staging_name FROM user_map_versions WHERE status IN ('draft','verified')"
         ).fetchall()}
@@ -149,7 +150,7 @@ def _public(item: dict, revision: dict, *, include_fields: bool = False, inspect
 
 def list_maps(*, published_only: bool = False) -> list[dict]:
     db.init_db()
-    with db._conn() as conn:
+    with closing(db._conn()) as conn:
         where = "WHERE m.status='published' AND m.current_version>0" if published_only else ""
         rows = conn.execute(f"""SELECT m.id, m.current_version FROM user_maps m {where}
             ORDER BY m.updated_at DESC""").fetchall()
@@ -162,7 +163,7 @@ def list_maps(*, published_only: bool = False) -> list[dict]:
 
 def get_map(map_id: str, version: int | None = None, *, fields: bool = False) -> dict:
     db.init_db()
-    with db._conn() as conn:
+    with closing(db._conn()) as conn:
         item, revision = _row(conn, map_id, version)
         return _public(item, revision, include_fields=fields)
 
@@ -170,7 +171,7 @@ def get_map(map_id: str, version: int | None = None, *, fields: bool = False) ->
 def get_by_slug(slug: str) -> dict:
     if not re.fullmatch(r"map-[0-9a-f]{32}", slug):
         raise MapError("Карта не найдена", 404)
-    with db._conn() as conn:
+    with closing(db._conn()) as conn:
         item = conn.execute("SELECT id, current_version, status FROM user_maps WHERE slug=?", (slug,)).fetchone()
         if not item or item["status"] != "published" or not item["current_version"]:
             raise MapError("Карта не опубликована", 404)
@@ -265,7 +266,21 @@ def _read_source(content: bytes, filename: str):
                     raise MapError(f"В архиве отсутствуют обязательные файлы: {missing_str}. Все связанные файлы (.shp, .shx, .dbf) должны иметь одно базовое имя.")
                 if shutil.disk_usage(root()).free < max(MAX_UNPACKED, len(content) * 3):
                     raise MapError("Недостаточно свободного места на сервере для распаковки импорта.", 507)
-                archive.extractall(temp)
+                temp_root = Path(temp).resolve()
+                total_unpacked = 0
+                for member in members:
+                    dest = (temp_root / member.filename).resolve()
+                    if dest.parent != temp_root:
+                        raise MapError("Архив содержит недопустимые пути к файлам. Упакуйте файлы слоя напрямую в корень ZIP.")
+                    with archive.open(member, "r") as src, dest.open("wb") as dst:
+                        while True:
+                            chunk = src.read(65536)
+                            if not chunk:
+                                break
+                            total_unpacked += len(chunk)
+                            if total_unpacked > MAX_UNPACKED:
+                                raise MapError("Распакованный объём архива превышает 200 МБ. Упростите геометрию слоя.")
+                            dst.write(chunk)
                 source_files = sorted(m.filename for m in members)
             shp = next(Path(temp).glob("*.shp"))
             return gpd.read_file(shp), source_files
@@ -305,7 +320,7 @@ def create_draft(content: bytes, filename: str, title: str, *, map_id: str | Non
     fields, _ = _validate_source(gdf)
     new_id = uuid.uuid4().hex if map_id is None else _safe_id(map_id)
     now = time.time()
-    with db._conn() as conn:
+    with closing(db._conn()) as conn:
         conn.execute("BEGIN IMMEDIATE")
         if map_id is not None:
             item = conn.execute("SELECT status FROM user_maps WHERE id=?", (map_id,)).fetchone()
@@ -339,7 +354,7 @@ def create_draft(content: bytes, filename: str, title: str, *, map_id: str | Non
 
 def configure(map_id: str, version: int, values: dict) -> dict:
     db.init_db()
-    with db._conn() as conn:
+    with closing(db._conn()) as conn:
         conn.execute("BEGIN IMMEDIATE")
         item, revision = _row(conn, map_id, version)
         if revision["status"] not in ("draft", "verified", "error"):
@@ -363,6 +378,8 @@ def configure(map_id: str, version: int, values: dict) -> dict:
         source_date = str(values.get("source_date") or "").strip()[:40]
         if not title:
             raise MapError("Укажите название карты")
+        if any("<" in v or ">" in v or "\x00" in v for v in (title, description, source, license_label, source_date)):
+            raise MapError("Метаданные должны содержать только обычный текст")
         now = time.time()
         conn.execute("UPDATE user_maps SET title=?,description=?,updated_at=? WHERE id=?",
                      (title, description, now, map_id))
@@ -389,7 +406,7 @@ def _raw_frame(revision: dict):
 
 def _mark_version_error(map_id: str, version: int) -> None:
     now = time.time()
-    with db._conn() as conn:
+    with closing(db._conn()) as conn:
         conn.execute("BEGIN IMMEDIATE")
         item = conn.execute("SELECT current_version FROM user_maps WHERE id=?", (map_id,)).fetchone()
         conn.execute(
@@ -403,7 +420,7 @@ def _mark_version_error(map_id: str, version: int) -> None:
 
 def verify(map_id: str, version: int) -> dict:
     db.init_db()
-    with db._conn() as conn:
+    with closing(db._conn()) as conn:
         item, revision = _row(conn, map_id, version)
     if revision["status"] not in ("draft", "verified", "error"):
         raise MapError("Версия уже опубликована", 409)
@@ -454,7 +471,7 @@ def verify(map_id: str, version: int) -> dict:
     temp.write_bytes(payload)
     os.replace(temp, ready)
     now = time.time()
-    with db._conn() as conn:
+    with closing(db._conn()) as conn:
         conn.execute("BEGIN IMMEDIATE")
         _, current = _row(conn, map_id, version)
         if current["status"] not in ("draft", "verified"):
@@ -469,7 +486,7 @@ def verify(map_id: str, version: int) -> dict:
 
 def publish(map_id: str, version: int) -> dict:
     db.init_db()
-    with db._conn() as conn:
+    with closing(db._conn()) as conn:
         conn.execute("BEGIN IMMEDIATE")
         item, revision = _row(conn, map_id, version)
         if revision["status"] != "verified":
@@ -483,23 +500,40 @@ def publish(map_id: str, version: int) -> dict:
         if not source.is_file() or hashlib.sha256(source.read_bytes()).hexdigest() != revision["sha256"]:
             raise MapError("Контрольная сумма подготовленного ресурса не совпала", 409)
         version_dir.mkdir(parents=True, exist_ok=True)
-        if target.exists():
-            if ready.exists():
-                ready.unlink()
-        else:
-            os.replace(ready, target)
-        manifest = {"map_id": map_id, "version": version, "sha256": revision["sha256"],
-                    "size_bytes": revision["size_bytes"], "object_count": revision["object_count"],
-                    "source": revision["source"], "license": revision["license"],
-                    "source_date": revision["source_date"], "source_crs": revision["crs"],
-                    "geometry_crs": "EPSG:4326", "transformation": "polygon reprojection; keep id and name only"}
-        (version_dir / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
-        now = time.time()
-        conn.execute("UPDATE user_map_versions SET status='published',geometry_path=?,updated_at=? WHERE map_id=? AND version=?",
-                     (f"{map_id}/v{version}/geometry.geojson", now, map_id, version))
-        conn.execute("UPDATE user_maps SET status='published',current_version=?,updated_at=? WHERE id=?",
-                     (version, now, map_id))
-        conn.commit()
+        manifest_path = version_dir / "manifest.json"
+        created_target = False
+        moved_from_ready = False
+        try:
+            if target.exists():
+                if ready.exists():
+                    ready.unlink()
+            else:
+                os.replace(ready, target)
+                created_target = True
+                moved_from_ready = True
+            manifest = {"map_id": map_id, "version": version, "sha256": revision["sha256"],
+                        "size_bytes": revision["size_bytes"], "object_count": revision["object_count"],
+                        "source": revision["source"], "license": revision["license"],
+                        "source_date": revision["source_date"], "source_crs": revision["crs"],
+                        "geometry_crs": "EPSG:4326", "transformation": "polygon reprojection; keep id and name only"}
+            manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+            now = time.time()
+            conn.execute("UPDATE user_map_versions SET status='published',geometry_path=?,updated_at=? WHERE map_id=? AND version=?",
+                         (f"{map_id}/v{version}/geometry.geojson", now, map_id, version))
+            conn.execute("UPDATE user_maps SET status='published',current_version=?,updated_at=? WHERE id=?",
+                         (version, now, map_id))
+            conn.commit()
+        except Exception:
+            if moved_from_ready and target.exists() and not ready.exists():
+                try:
+                    os.replace(target, ready)
+                except OSError:
+                    target.unlink(missing_ok=True)
+            elif created_target:
+                target.unlink(missing_ok=True)
+            if created_target:
+                manifest_path.unlink(missing_ok=True)
+            raise
     (root() / ".staging" / revision["staging_name"]).unlink(missing_ok=True)
     return get_map(map_id, version)
 
@@ -507,7 +541,7 @@ def publish(map_id: str, version: int) -> dict:
 def update_metadata(map_id: str, values: dict) -> dict:
     """Update display and attribution metadata without altering verified geometry or checksum."""
     db.init_db()
-    with db._conn() as conn:
+    with closing(db._conn()) as conn:
         conn.execute("BEGIN IMMEDIATE")
         item_row = conn.execute("SELECT * FROM user_maps WHERE id=?", (_safe_id(map_id),)).fetchone()
         if not item_row:
@@ -546,7 +580,7 @@ def update_metadata(map_id: str, values: dict) -> dict:
 def set_visibility(map_id: str, status: str) -> dict:
     if status not in ("published", "hidden"):
         raise MapError("Недопустимый статус")
-    with db._conn() as conn:
+    with closing(db._conn()) as conn:
         conn.execute("BEGIN IMMEDIATE")
         item, revision = _row(conn, map_id, None)
         if not item["current_version"]:
@@ -557,7 +591,7 @@ def set_visibility(map_id: str, status: str) -> dict:
 
 
 def geometry_path(map_id: str, version: int | None = None) -> tuple[Path, dict]:
-    with db._conn() as conn:
+    with closing(db._conn()) as conn:
         item, revision = _row(conn, map_id, version)
     if item["status"] != "published" or revision["version"] != item["current_version"]:
         raise MapError("Карта не опубликована", 404)
@@ -568,7 +602,7 @@ def geometry_path(map_id: str, version: int | None = None) -> tuple[Path, dict]:
 
 
 def preview(map_id: str, version: int) -> dict:
-    with db._conn() as conn:
+    with closing(db._conn()) as conn:
         _, revision = _row(conn, map_id, version)
     if revision["status"] == "verified":
         path = root() / ".staging" / f"{map_id}-v{version}-ready.geojson"
@@ -612,7 +646,7 @@ def preview(map_id: str, version: int) -> dict:
 def delete(map_id: str) -> None:
     """Delete drafts, or hidden maps without references in platform materials."""
     _safe_id(map_id)
-    with db._conn() as conn:
+    with closing(db._conn()) as conn:
         conn.execute("BEGIN IMMEDIATE")
         item, _ = _row(conn, map_id)
         if item["status"] == "published":

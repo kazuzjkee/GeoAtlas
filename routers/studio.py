@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import csv
+from functools import lru_cache
 import io
 import json
 import os
+import threading
 from typing import Any, Callable
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from studio_core import MAX_CSV_BYTES, classify, finite, parse_csv, safe_csv_cell
 
@@ -47,6 +50,25 @@ def _interior_anchor(geojson: dict[str, Any]) -> dict[str, Any] | None:
     return {"coordinates": [point.x, point.y], "clearance_deg": point.distance(polygon.boundary)}
 
 
+@lru_cache(maxsize=4)
+def _cached_studio_overlays(map_dir: str, region: str, meta_mtime_ns: int) -> dict[str, Any]:
+    with open(os.path.join(map_dir, f"{region}_meta.json"), encoding="utf-8") as source:
+        metadata = json.load(source)
+    hydro = {}
+    for kind in ("rivers", "water_bodies"):
+        prefix = f"{region}_{kind}_"
+        filename = next((name for name in sorted(os.listdir(map_dir))
+                         if name.startswith(prefix) and name.endswith(".geojson.gz")), None)
+        if filename:
+            hydro[kind] = f"/public/maps/{filename[:-3]}"
+    centers = [
+        {"name": item.get("name"), "lat": item.get("lat"), "lon": item.get("lon")}
+        for item in metadata.get("EMBEDDED_CENTERS", [])
+        if isinstance(item.get("lat"), (int, float)) and isinstance(item.get("lon"), (int, float))
+    ]
+    return {"region": region, "hydro_urls": hydro, "centers": centers}
+
+
 def register_studio_routes(app: FastAPI, *, base_dir: str,
                            load_bundle: Callable[[str], dict[str, Any]],
                            load_terrain_stats: Callable[[], dict[str, Any]]) -> None:
@@ -69,36 +91,40 @@ def register_studio_routes(app: FastAPI, *, base_dir: str,
     def overlays(region: str) -> dict[str, Any]:
         bundle_for(region)
         map_dir = os.path.join(base_dir, "public", "maps")
-        with open(os.path.join(map_dir, f"{region}_meta.json"), encoding="utf-8") as source:
-            metadata = json.load(source)
-        hydro = {}
-        for kind in ("rivers", "water_bodies"):
-            prefix = f"{region}_{kind}_"
-            filename = next((name for name in sorted(os.listdir(map_dir))
-                             if name.startswith(prefix) and name.endswith(".geojson.gz")), None)
-            if filename:
-                hydro[kind] = f"/public/maps/{filename[:-3]}"
-        return {"region": region, "hydro_urls": hydro,
-                "centers": [{"name": item.get("name"), "lat": item.get("lat"), "lon": item.get("lon")}
-                            for item in metadata.get("EMBEDDED_CENTERS", [])
-                            if isinstance(item.get("lat"), (int, float)) and isinstance(item.get("lon"), (int, float))]}
+        meta_path = os.path.join(map_dir, f"{region}_meta.json")
+        return _cached_studio_overlays(map_dir, region, os.stat(meta_path).st_mtime_ns)
+
+    _anchors_lock = threading.Lock()
+    _anchors_cache: dict[tuple[str, int, int], dict[str, Any]] = {}
 
     def anchors(region: str) -> dict[str, Any]:
+        bundle = bundle_for(region)
+        features = bundle["features"]
+        key = (region, id(bundle), len(features))
+        with _anchors_lock:
+            cached = _anchors_cache.get(key)
+        if cached is not None:
+            return cached
         points = {}
-        for item in bundle_for(region)["features"]:
+        for item in features:
             if item["geometry_error"] or not item["oktmo"] or not item["geojson"]:
                 continue
             anchor = _interior_anchor(item["geojson"])
             if anchor:
                 points[item["oktmo"]] = anchor
-        return {"region": region, "points": points}
+        result = {"region": region, "points": points}
+        with _anchors_lock:
+            if len(_anchors_cache) > 8:
+                _anchors_cache.clear()
+            _anchors_cache[key] = result
+        return result
 
     async def import_csv(region: str = Form(...), column: str = Form(...),
                          file: UploadFile = File(...)) -> dict[str, Any]:
         bundle = bundle_for(region)
         content = await file.read(MAX_CSV_BYTES + 1)
         try:
-            result = parse_csv(content, set(bundle["territories"]), column)
+            result = await run_in_threadpool(parse_csv, content, set(bundle["territories"]), column)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         return {"region": region, **result}

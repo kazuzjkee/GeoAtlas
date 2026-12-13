@@ -32,6 +32,13 @@ services:
     volumes:
       - geoatlas_data:/app/data
       - geoatlas_backups:/app/backups
+    init: true
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     restart: unless-stopped
 
   backup:
@@ -46,6 +53,13 @@ services:
     volumes:
       - geoatlas_data:/app/data
       - geoatlas_backups:/app/backups
+    init: true
+    stop_grace_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
     healthcheck:
       disable: true
     restart: unless-stopped

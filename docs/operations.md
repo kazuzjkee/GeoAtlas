@@ -155,3 +155,12 @@ WHERE s.active IS NOT NULL AND
 ```
 
 В [панели администратора](data-management.md) сравните номера версий, отчёт и историю с состоянием на дату копии. Для известной территории сверьте код, значение, единицы и год в паспорте или на восстановленной карте. Не выполняйте пробный возврат версий на рабочей БД.
+
+## Обновления эксплуатации и DR с версии 3.6.0
+
+- **Пробы здоровья и graceful shutdown:** добавлен облегчённый endpoint `GET /api/health/live` (liveness без обращения к SQLite); в `Dockerfile` параметр `HEALTHCHECK` использует `${PORT:-8000}` и обращается к `/api/health`; в `lifespan()` добавлено закрытие активных комнат и фоновых таймеров `DuelRoom`.
+- **Docker Compose (`docker-compose.yml`):** добавлены `init: true`, `stop_grace_period: 25s` и ротация журналов `json-file` (`max-size: 20m`, `max-file: 5`).
+- **Кэш сборки `Dockerfile`:** аргументы `VCS_REF`/`BUILD_DATE` перенесены после `COPY requirements.txt` и `RUN pip install`, сократив время пересборки при изменении коммита с `75.35 с` до `2.64 с`.
+- **Миграция `v9` (`3.6.0_perf_indexes`):** добавляет индексы `idx_user_sessions_time`, `idx_telemetry_created_type` и `idx_results_leaderboard` в пошаговом транзакционном раннере (`_exec_sql_statements` вместо `executescript()`). Схема совместима по формату таблиц с `v8`.
+- **Пошаговая инструкция DR и отката через Portainer / Docker:** подробный регламент, результаты 16-шаговой репетиции (`100%` паритет SHA-256) и порядок отката см. в [disaster-recovery.md](disaster-recovery.md).
+- **Ограничение инфраструктуры (`*.r61.net`):** в связи с истечением TLS-сертификата `*.r61.net` `12.12.2026` автоматизированный или удалённый деплой через Portainer приостановлен до обновления сертификата; используйте фиксированный тег `ghcr.io/kazuzjkee/geoatlas:sha-<commit>`.

@@ -6,10 +6,11 @@ import re
 import shutil
 import time
 from contextlib import closing, contextmanager
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 from datetime import date
 from functools import lru_cache
 from pathlib import Path
+import threading
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -20,6 +21,24 @@ import map_manager
 from statistics_table import check, MAX_OBS
 
 BUILTIN = ("rostov", "krasnodar")
+_PUBLISHED_CACHE_LOCK = threading.Lock()
+_PUBLISHED_CACHE: "OrderedDict[tuple, tuple[dict, dict]]" = OrderedDict()
+_PUBLISHED_CACHE_MAX = 128
+
+
+def clear_published_cache() -> None:
+    """Invalidate cached published statistical overlays."""
+    with _PUBLISHED_CACHE_LOCK:
+        _PUBLISHED_CACHE.clear()
+
+
+def _cache_put(cache_key: tuple, result: tuple[dict, dict]) -> tuple[dict, dict]:
+    with _PUBLISHED_CACHE_LOCK:
+        _PUBLISHED_CACHE[cache_key] = result
+        _PUBLISHED_CACHE.move_to_end(cache_key)
+        if len(_PUBLISHED_CACHE) > _PUBLISHED_CACHE_MAX:
+            _PUBLISHED_CACHE.popitem(last=False)
+    return result
 
 
 @contextmanager
@@ -339,6 +358,7 @@ def publish(version, expected, load, actor=None, confirm=False):
         conn.execute("UPDATE stat_sets SET active=?,revision=revision+1 WHERE id=?", (version, v["dataset"]))
         conn.execute("INSERT INTO stat_events(dataset,version,previous,actor,at) VALUES(?,?,?,?,?)",
                      (v["dataset"], version, v["active"], actor, int(time.time())))
+    clear_published_cache()
     return {"published": version}
 
 
@@ -362,6 +382,13 @@ def published(region, territory=None, indicator=None, geography_id=None, version
     if region in BUILTIN:
         geography_id = builtin_geography(region)
     with connection() as conn:
+        rev = int(conn.execute("SELECT coalesce(max(id),0) FROM stat_events").fetchone()[0] or 0)
+        cache_key = (db.DB_FILE, rev, region, territory, indicator, geography_id, version, bool(metadata_only))
+        with _PUBLISHED_CACHE_LOCK:
+            cached = _PUBLISHED_CACHE.get(cache_key)
+            if cached is not None:
+                _PUBLISHED_CACHE.move_to_end(cache_key)
+                return cached
         conn.execute("BEGIN")
         versions = conn.execute("""SELECT s.id,s.title,v.id AS active,v.created,t.details AS source,
             i.code,i.details FROM stat_sets s JOIN stat_versions v ON v.dataset=s.id
@@ -370,7 +397,7 @@ def published(region, territory=None, indicator=None, geography_id=None, version
               AND (? IS NULL OR v.geography=?)""",
             (region, version, geography_id, geography_id)).fetchall()
         if not versions:
-            return {}, {}
+            return _cache_put(cache_key, ({}, {}))
         catalog, series = {}, defaultdict(dict)
         reports = {}
         for active, report in conn.execute("""SELECT v.id,v.report FROM stat_versions v JOIN stat_sets s ON v.dataset=s.id
@@ -388,7 +415,7 @@ def published(region, territory=None, indicator=None, geography_id=None, version
                             "dataset_version": row["active"], "updated_at": row["created"],
                             "years": sorted(int(y) for y, count in stat["coverage"].items() if count)}
         if not catalog or metadata_only:
-            return catalog, {}
+            return _cache_put(cache_key, (catalog, {}))
         args = [version, region]
         query = """SELECT s.id,x.territory,x.code,x.year,x.value FROM stat_sets s
                    JOIN stat_values x ON x.version=coalesce(?,s.active) AND x.region=s.region WHERE s.region=?"""
@@ -405,7 +432,7 @@ def published(region, territory=None, indicator=None, geography_id=None, version
             key = f"stat_{dataset}_{code}"
             if key in catalog:
                 series[target].setdefault(key, {"series": {}})["series"][str(year)] = value
-        return catalog, series
+        return _cache_put(cache_key, (catalog, dict(series)))
 
 
 def overlay(bundle, indicator=None, version=None, metadata_only=False):

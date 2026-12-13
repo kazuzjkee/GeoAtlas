@@ -9,10 +9,31 @@ from openpyxl import Workbook
 from openpyxl.utils import column_index_from_string
 
 MAX_BYTES = 5 * 1024**2
+MAX_XLSX_UNPACKED = 24 * 1024**2
+MAX_XLSX_PART_BYTES = 512000
 MAX_ROWS = 50000
 MAX_COLS = 64
 MAX_CELLS = 400000
 MAX_OBS = 100000
+
+
+class _BoundedZipStream:
+    """Counts actual decompressed bytes across XLSX parts to block spoofed ZIP headers."""
+
+    def __init__(self, stream, budget: list[int]):
+        self._stream = stream
+        self._budget = budget
+
+    def read(self, size: int = -1) -> bytes:
+        data = self._stream.read(size)
+        if data:
+            self._budget[0] += len(data)
+            if self._budget[0] > MAX_XLSX_UNPACKED:
+                raise ValueError("Превышен лимит распаковки XLSX (24 МиБ, 256 частей)")
+        return data
+
+    def close(self) -> None:
+        self._stream.close()
 
 
 def check(ok, message):
@@ -24,14 +45,27 @@ def xlsx(content, sheet, info):
     with zipfile.ZipFile(io.BytesIO(content)) as z:
         names = z.namelist()
         check(len(names) <= 256 and len(set(names)) == len(names)
-              and sum(i.file_size for i in z.infolist()) <= 24 * 1024**2,
+              and sum(max(0, i.file_size) for i in z.infolist()) <= MAX_XLSX_UNPACKED,
               "Превышен лимит распаковки XLSX (24 МиБ, 256 частей)")
-        check(not any(n.lower().endswith((".bin", ".exe")) or "macro" in n.lower() for n in names)
-              and b"macroenabled" not in z.read("[Content_Types].xml").lower(),
+        check(not any(n.lower().endswith((".bin", ".exe"))
+                      or any(tok in n.lower() for tok in ("macro", "activex", "externallink"))
+                      for n in names),
               "Макросы и вложения запрещены")
+        budget = [0]
+
+        def read_bounded(name: str, limit: int, err: str) -> bytes:
+            with z.open(name) as raw_stream:
+                bounded = _BoundedZipStream(raw_stream, budget)
+                data = bounded.read(limit + 1)
+            check(len(data) <= limit, err)
+            return data
+
+        check(b"macroenabled" not in read_bounded("[Content_Types].xml", MAX_XLSX_PART_BYTES, "Слишком сложная структура книги").lower(),
+              "Макросы и вложения запрещены")
+
         def small(name):
-            check(z.getinfo(name).file_size <= 512000, "Слишком сложная структура книги")
-            return xml.fromstring(z.read(name))
+            check(0 <= z.getinfo(name).file_size <= MAX_XLSX_PART_BYTES, "Слишком сложная структура книги")
+            return xml.fromstring(read_bounded(name, MAX_XLSX_PART_BYTES, "Слишком сложная структура книги"))
         rel = {r.get("Id"): r.get("Target") for r in small("xl/_rels/workbook.xml.rels")
                if r.get("Type", "").endswith("/worksheet") and not r.get("TargetMode")}
         sheets = {s.get("name"): rel.get(next((v for k, v in s.items() if k.endswith("}id")), ""))
@@ -45,7 +79,8 @@ def xlsx(content, sheet, info):
         info["sheet"] = sheet
 
         def records(name, tag):
-            with z.open(name) as stream:
+            with z.open(name) as raw_stream:
+                stream = _BoundedZipStream(raw_stream, budget)
                 root = None
                 for event, elem in xml.iterparse(stream, events=("start", "end")):
                     if root is None:
@@ -103,7 +138,9 @@ def parse(content, filename, options, *, inspect=False):
             except UnicodeDecodeError:
                 enc = "cp1251"
         text = content.decode(enc)
-        sample = text.splitlines()[header - 1]
+        lines = text.splitlines()
+        check(len(lines) >= header, "Недостаточно строк для заголовка")
+        sample = lines[header - 1]
         sep = options.separator or csv.Sniffer().sniff(sample, delimiters=",;\t").delimiter
         info.update(encoding=enc, separator=sep, bom=content.startswith(b"\xef\xbb\xbf"))
         reader = csv.reader(io.StringIO(text, newline=""), delimiter=sep, strict=True)

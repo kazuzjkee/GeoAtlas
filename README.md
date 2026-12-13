@@ -56,7 +56,7 @@ flowchart TD
         Raster["Copernicus DEM GLO-30 · ESA WorldCover · Sentinel-2 (20 м)"]
         Stats["БДМО / паспорта 99 МО · Словарь"]
         HydroOpt["Опционально: HydroSHEDS v1 (оператор, вне GHCR)"]
-        DB_SQLite["SQLite WAL (db.py, schema_migrations v1–v5)"]
+        DB_SQLite["SQLite WAL (db.py, schema_migrations v1–v9)"]
     end
 
     subgraph ServerBackend["🚀 Модульный бэкенд (FastAPI)"]
@@ -440,8 +440,13 @@ docker run -p 8000:8000 geoatlas
 
 ---
 
-## 📦 Технический комплект к релизу и защите (GeoAtlas 3.0 RC — 3.2.0)
+## 📦 Технический комплект к релизу и защите (GeoAtlas 3.0 RC — 3.6.0)
 
+- [Релиз GeoAtlas 3.6.0 (Production Stability & Reliability)](docs/release/geoatlas-3.6.0.md)
+- [Отчёт о готовности к эксплуатации (Production Readiness Report)](docs/production-readiness.md)
+- [Бенчмарк производительности и оптимизация SQLite WAL](docs/performance-benchmark.md)
+- [Валидация безопасности и реестр исправлений](docs/security-validation.md)
+- [Репетиция аварийного восстановления (DR) и регламент Portainer](docs/disaster-recovery.md)
 - [Релиз GeoAtlas 3.1.5 (UX, Education и доступность WCAG 2.2 AA)](docs/release/geoatlas-3.1.5.md)
 - [Релиз GeoAtlas 3.1.6 (административная панель, телеметрия, диагностика и резервирование)](docs/release/geoatlas-3.1.6.md)
 - [Релиз GeoAtlas 3.1.7 (диагностика паспортов и редизайн Map Manager)](docs/release/geoatlas-3.1.7.md)

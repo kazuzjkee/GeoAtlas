@@ -1,5 +1,17 @@
 # GeoAtlas Session Checkpoint
 
+## GeoAtlas 3.6.0 — Production Stability & Reliability (Этап 9, 13.12.2026)
+
+- **Текущая задача:** Завершены код, нагрузочное сравнение До/После, Docker/DR, Playwright- и `/browser`-приёмка, полный `pytest` и release-документация `3.6.0`; выполняется финальный commit/push на `main` и ожидание `scripts/watch_ci.ps1`.
+- **База:** `main` @ `b290d20e621b3c70d3005748451db3edb630775d` (`GeoAtlas 3.5.0`), Python `3.11.18`, Docker `29.9.3`.
+- **Итоги проверок финального состояния:**
+  - Полный `pytest -v --tb=short` (Python `3.11.18`, изолированный `%TEMP%`): **`305 passed, 132 skipped, 2 warnings` за `124.20 с`** (`0 failed`; `128` opt-in Playwright + `4` офлайн ETL DEM).
+  - Playwright E2E (6 ключевых сьютов, Chromium на `127.0.0.1:8176`): **`24 passed` за `219.18 с`** (`test_landing_browser`, `test_admin_316_browser`, `test_help_browser`, `test_statistics_browser`, `test_map_manager_browser`, `test_ux_32_browser`).
+  - Живая визуальная приёмка (`/browser`): подтверждены `/` (`3.2` слайд-шоу, темы, `390x844`, футер), `/register`, `/login`, `/map/rostov`, `/analytics`, `/studio`, `/laboratory`, `/help`, `/admin` (`app_version=3.6.0`, диагностика паспортов `55/55` и `44/44` с предупреждением `preschool_places` 2025 г., `0` JS-ошибок).
+  - Статика и данные: `node --check public/remote-sensing.js` и `sw.js`, проверка 6 inline-скриптов `admin.html`, изолированный `import server`, SQLite `integrity_check=ok`, `foreign_key_check=[]`, `schema_migrations=[1..9]`, `scripts/check_geodata_quality.py` (`8 pass, 1 warn, 0 fail`), `docker compose config -q` — успешно.
+  - Docker & DR (`geoatlas:stage5b-360`): пересборка при смене метаданных `75.35 с → 2.64 с`, холодный старт `1.86 с → 1.16 с`, `docker_smoke.py --require-terrain --require-sentinel` **PASSED**, 16-шаговая репетиция DR — **100% паритет SHA-256**.
+- **Следующее необходимое действие:** `git status` / `git diff --cached --check`, commit (`feat: harden GeoAtlas production stability and reliability`), `git push origin main` и контроль `scripts/watch_ci.ps1` (`CI` и `Build and Publish Docker Image`). Production автоматически не обновлять.
+
 ## GeoAtlas 3.5.0 — академическая проверка и помощь, 12.12.2026
 
 - База main `1df2113`. Реализованы /help, каталог по ролям, навигация, поиск, тур, контекстные ссылки и 8 дополнительных шаблонов Education. Первые 10 тестов Education и методологии прошли.

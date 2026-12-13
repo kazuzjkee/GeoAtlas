@@ -1,11 +1,13 @@
 """Read private regional Terrarium MBTiles without raster ETL dependencies."""
 from __future__ import annotations
 
+from collections import OrderedDict
+from functools import lru_cache
 import io
 import math
 import os
 import sqlite3
-from contextlib import closing
+import threading
 from pathlib import Path
 
 from PIL import Image
@@ -14,6 +16,51 @@ REGIONS = ("rostov", "krasnodar")
 HALF = 20037508.342789244
 SOURCE_RESOLUTION = "1 arc-second (about 30 m at the equator)"
 BASE_DIR = Path(__file__).resolve().parent
+_THREAD_CONNS = threading.local()
+_MAX_THREAD_CONNS = 24
+
+
+def _ro_conn(path: Path) -> sqlite3.Connection:
+    """Reuse a thread-local read-only MBTiles connection without holding locks across I/O."""
+    cache: OrderedDict[str, tuple[int, int, sqlite3.Connection]] | None = getattr(_THREAD_CONNS, "mbtiles", None)
+    if cache is None:
+        cache = OrderedDict()
+        _THREAD_CONNS.mbtiles = cache
+    stat = path.stat()
+    key = str(path.resolve())
+    entry = cache.get(key)
+    if entry is not None:
+        size, mtime_ns, conn = entry
+        if size == stat.st_size and mtime_ns == stat.st_mtime_ns:
+            cache.move_to_end(key)
+            return conn
+        try:
+            conn.close()
+        except Exception:
+            pass
+        cache.pop(key, None)
+    conn = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True, check_same_thread=True)
+    cache[key] = (stat.st_size, stat.st_mtime_ns, conn)
+    if len(cache) > _MAX_THREAD_CONNS:
+        _, (_, _, old_conn) = cache.popitem(last=False)
+        try:
+            old_conn.close()
+        except Exception:
+            pass
+    return conn
+
+
+def close_cached_connections() -> None:
+    """Close thread-local cached MBTiles connections on the calling thread."""
+    cache: OrderedDict[str, tuple[int, int, sqlite3.Connection]] | None = getattr(_THREAD_CONNS, "mbtiles", None)
+    if not cache:
+        return
+    while cache:
+        _, (_, _, conn) = cache.popitem(last=False)
+        try:
+            conn.close()
+        except Exception:
+            pass
 
 
 def builtin_terrain_dir() -> Path:
@@ -54,35 +101,46 @@ def available_layers(region: str) -> list[str]:
     return layers
 
 
+@lru_cache(maxsize=32)
+def _metadata_cached(path_str: str, size: int, mtime_ns: int, region: str, layer: str) -> dict | None:
+    path = Path(path_str)
+    try:
+        db = _ro_conn(path)
+        data = dict(db.execute("SELECT name,value FROM metadata"))
+        if data.get("encoding") not in ("terrarium", "quantized_uint8", "mvt") or data.get("region") != region:
+            return None
+        data["minzoom"] = int(data["minzoom"])
+        data["maxzoom"] = int(data["maxzoom"])
+        data["size_bytes"] = size
+        data["version"] = f"{size:x}-{mtime_ns:x}"
+        data["source_resolution"] = SOURCE_RESOLUTION
+        data["layer"] = layer
+        return data
+    except (OSError, sqlite3.Error, ValueError, KeyError):
+        return None
+
+
 def metadata(region: str, layer: str = "dem") -> dict | None:
     path = archive(region, layer=layer)
     if not path.is_file():
         return None
     try:
-        with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
-            data = dict(db.execute("SELECT name,value FROM metadata"))
-            if data.get("encoding") not in ("terrarium", "quantized_uint8", "mvt") or data.get("region") != region:
-                return None
-            data["minzoom"] = int(data["minzoom"])
-            data["maxzoom"] = int(data["maxzoom"])
-            stat = path.stat()
-            data["size_bytes"] = stat.st_size
-            data["version"] = f"{stat.st_size:x}-{stat.st_mtime_ns:x}"
-            data["source_resolution"] = SOURCE_RESOLUTION
-            data["layer"] = layer
-            data["available_layers"] = available_layers(region)
-            return data
-    except (OSError, sqlite3.Error, ValueError, KeyError):
+        stat = path.stat()
+        cached = _metadata_cached(str(path.resolve()), stat.st_size, stat.st_mtime_ns, region, layer)
+    except OSError:
         return None
+    if cached is None:
+        return None
+    return {**cached, "available_layers": available_layers(region)}
 
 
 def tile(region: str, z: int, x: int, y: int, layer: str = "dem") -> bytes | None:
     path = archive(region, layer=layer)
     if not path.is_file():
         return None
-    with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as db:
-        row = db.execute("SELECT tile_data FROM tiles WHERE zoom_level=? AND tile_column=? AND tile_row=?",
-                         (z, x, (1 << z) - 1 - y)).fetchone()
+    db = _ro_conn(path)
+    row = db.execute("SELECT tile_data FROM tiles WHERE zoom_level=? AND tile_column=? AND tile_row=?",
+                     (z, x, (1 << z) - 1 - y)).fetchone()
     return row[0] if row else None
 
 
@@ -146,21 +204,47 @@ def profile(region: str, start: tuple[float, float], end: tuple[float, float], z
                 math.cos(latitude) * math.sin(longitude), math.sin(latitude))
     first, last = vector(start), vector(end)
     omega = math.acos(max(-1, min(1, sum(a * b for a, b in zip(first, last)))))
+    tile_images: dict[tuple[int, int], Image.Image | None] = {}
     samples = []
-    for index in range(count):
-        fraction = index / (count - 1)
-        if omega > 1e-10:
-            a = math.sin((1 - fraction) * omega) / math.sin(omega)
-            b = math.sin(fraction * omega) / math.sin(omega)
-            xx, yy, zz = (a * first[j] + b * last[j] for j in range(3))
-            lat = math.degrees(math.atan2(zz, math.hypot(xx, yy)))
-            lon = math.degrees(math.atan2(yy, xx))
-        else:
-            lat = start[0] + (end[0] - start[0]) * fraction
-            lon = start[1] + (end[1] - start[1]) * fraction
-        height = point(region, lat, lon, zoom)
-        samples.append({"distance_m": round(length * fraction, 1), "lat": round(lat, 6),
-                        "lon": round(lon, 6), "elevation_m": height})
+    try:
+        for index in range(count):
+            fraction = index / (count - 1)
+            if omega > 1e-10:
+                a = math.sin((1 - fraction) * omega) / math.sin(omega)
+                b = math.sin(fraction * omega) / math.sin(omega)
+                xx, yy, zz = (a * first[j] + b * last[j] for j in range(3))
+                lat = math.degrees(math.atan2(zz, math.hypot(xx, yy)))
+                lon = math.degrees(math.atan2(yy, xx))
+            else:
+                lat = start[0] + (end[0] - start[0]) * fraction
+                lon = start[1] + (end[1] - start[1]) * fraction
+            height = None
+            if abs(lat) < 85.05112878:
+                fraction_x = (lon + 180) / 360 * (1 << zoom)
+                fraction_y = (1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * (1 << zoom)
+                tx, ty = math.floor(fraction_x), math.floor(fraction_y)
+                if 0 <= tx < (1 << zoom) and 0 <= ty < (1 << zoom):
+                    if (tx, ty) not in tile_images:
+                        png = tile(region, zoom, tx, ty)
+                        if png is None:
+                            tile_images[(tx, ty)] = None
+                        else:
+                            with Image.open(io.BytesIO(png)) as raw_img:
+                                tile_images[(tx, ty)] = raw_img.convert("RGBA")
+                    rgba_img = tile_images[(tx, ty)]
+                    if rgba_img is not None:
+                        pixel = rgba_img.getpixel((
+                            min(255, int((fraction_x - tx) * 256)),
+                            min(255, int((fraction_y - ty) * 256)),
+                        ))
+                        if pixel[3] != 0:
+                            height = pixel[0] * 256 + pixel[1] + pixel[2] / 256 - 32768
+            samples.append({"distance_m": round(length * fraction, 1), "lat": round(lat, 6),
+                            "lon": round(lon, 6), "elevation_m": height})
+    finally:
+        for img in tile_images.values():
+            if img is not None:
+                img.close()
     heights = [item["elevation_m"] for item in samples if item["elevation_m"] is not None]
     return {"length_m": round(length, 1), "sample_step_m": round(length / (count - 1), 1),
             "pixel_resolution_m": round(pixel_size, 1), "min_m": min(heights) if heights else None,

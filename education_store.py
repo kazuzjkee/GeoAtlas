@@ -24,6 +24,17 @@ class EducationError(ValueError):
 
 
 @contextmanager
+def _read_conn() -> Iterator[Any]:
+    """Open an isolated read connection for concurrent WAL reads without write-lock contention."""
+    conn = db._conn()
+    try:
+        conn.execute("PRAGMA foreign_keys=ON")
+        yield conn
+    finally:
+        conn.close()
+
+
+@contextmanager
 def _transaction() -> Iterator[Any]:
     conn = db._conn()
     try:
@@ -69,7 +80,7 @@ def create_group(owner_id: int, name: str, discipline: str, description: str) ->
 
 
 def list_groups(user_id: int, teacher: bool) -> list[dict[str, Any]]:
-    with _transaction() as conn:
+    with _read_conn() as conn:
         if teacher:
             rows = conn.execute("""SELECT g.*, COUNT(m.user_id) AS member_count
                 FROM edu_groups g LEFT JOIN edu_members m ON m.group_id=g.id
@@ -82,7 +93,7 @@ def list_groups(user_id: int, teacher: bool) -> list[dict[str, Any]]:
 
 
 def group_detail(group_id: str, user_id: int, teacher: bool) -> dict[str, Any]:
-    with _transaction() as conn:
+    with _read_conn() as conn:
         if teacher:
             group = _require_owner(conn, group_id, user_id)
             members = conn.execute("""SELECT u.id,u.full_name,u.email,m.joined_at FROM edu_members m
@@ -124,7 +135,7 @@ def create_invite(group_id: str, owner_id: int, ttl_hours: int) -> dict[str, Any
 
 
 def list_invites(group_id: str, owner_id: int) -> list[dict[str, Any]]:
-    with _transaction() as conn:
+    with _read_conn() as conn:
         _require_owner(conn, group_id, owner_id)
         return [dict(row) for row in conn.execute(
             "SELECT id,expires_at,revoked,created_at FROM edu_invites WHERE group_id=? ORDER BY created_at DESC",
@@ -255,7 +266,7 @@ def set_assignment_status(assignment_id: str, owner_id: int, status: str) -> dic
 
 
 def list_assignments(user_id: int, teacher: bool, group_id: str | None = None) -> list[dict[str, Any]]:
-    with _transaction() as conn:
+    with _read_conn() as conn:
         if teacher:
             rows = conn.execute("""SELECT a.id FROM edu_assignments a JOIN edu_groups g ON g.id=a.group_id
                 WHERE g.owner_id=? AND (? IS NULL OR a.group_id=?) ORDER BY a.updated_at DESC""",
@@ -284,7 +295,7 @@ def _student_assignment_state(conn: Any, assignment: dict[str, Any], student_id:
 
 
 def assignment_detail(assignment_id: str, user_id: int, teacher: bool) -> dict[str, Any]:
-    with _transaction() as conn:
+    with _read_conn() as conn:
         assignment = _assignment(conn, assignment_id)
         if teacher:
             if assignment["owner_id"] != user_id:
@@ -375,12 +386,12 @@ def _submission(conn: Any, submission_id: str, user_id: int, teacher: bool) -> d
 
 
 def submission_detail(submission_id: str, user_id: int, teacher: bool) -> dict[str, Any]:
-    with _transaction() as conn:
+    with _read_conn() as conn:
         return _submission(conn, submission_id, user_id, teacher)
 
 
 def list_submissions(user_id: int, teacher: bool, assignment_id: str | None = None) -> list[dict[str, Any]]:
-    with _transaction() as conn:
+    with _read_conn() as conn:
         if teacher:
             rows = conn.execute("""SELECT s.id FROM edu_submissions s JOIN edu_assignments a ON a.id=s.assignment_id
                 JOIN edu_groups g ON g.id=a.group_id WHERE g.owner_id=? AND (? IS NULL OR a.id=?)
@@ -416,7 +427,7 @@ def review_submission(submission_id: str, teacher_id: int, action: str,
 
 
 def gradebook_rows(group_id: str, teacher_id: int) -> list[dict[str, Any]]:
-    with _transaction() as conn:
+    with _read_conn() as conn:
         _require_owner(conn, group_id, teacher_id)
         rows = conn.execute("""SELECT u.full_name AS student,u.email,a.id AS assignment_id,
             v.specification_json,s.attempt,s.status,s.submitted_at,r.score,r.comment,r.created_at AS reviewed_at
