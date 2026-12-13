@@ -47,8 +47,19 @@ def run_unmigrated_volume_guard_check(image: str, suffix: str) -> None:
         docker(
             "run", "--rm", "--user", "0:0",
             "--mount", f"type=volume,src={legacy_volume},dst=/app/data",
-            image, "sh", "-c",
-            "chown 0:0 /app/data && chmod 700 /app/data && : > /app/data/geoatlas.db && chown 0:0 /app/data/geoatlas.db && chmod 600 /app/data/geoatlas.db",
+            image, "python", "-c", """
+import db, os, backup_service
+db.SCHEMA_MIGRATIONS = tuple(m for m in db.SCHEMA_MIGRATIONS if m[0] <= 9)
+db.init_db()
+with db._conn() as c:
+    assert c.execute('SELECT max(version) FROM schema_migrations').fetchone()[0] == 9
+    assert not c.execute("SELECT 1 FROM sqlite_master WHERE name='technical_feedback'").fetchone()
+    c.execute("INSERT INTO users(email,full_name,role,created_at,updated_at) VALUES ('legacy@example.test','Legacy','student',1,1)")
+backup_service.create_backup(db.DB_FILE)
+os.chown(db.DATA_DIR, 0, 0)
+os.chmod(db.DATA_DIR, 0o700)
+os.chmod(db.DB_FILE, 0o600)
+""",
         )
         probe = subprocess.run(
             [
@@ -82,7 +93,34 @@ def run_unmigrated_volume_guard_check(image: str, suffix: str) -> None:
             "--mount", f"type=volume,src={legacy_volume},dst=/app/data",
             image, "python", "/app/scripts/entrypoint_check.py",
         )
-        print("Non-root fail-closed exit 77 and migrate_volume_permissions.py recovery OK", flush=True)
+        docker(
+            "run", "--rm", "--read-only", "--tmpfs", "/tmp:rw,noexec,nosuid,size=256m",
+            "--security-opt", "no-new-privileges:true", "--cap-drop", "ALL",
+            "--mount", f"type=volume,src={legacy_volume},dst=/app/data",
+            image, "python", "-c", """
+import os, sqlite3, db, backup_service
+from pathlib import Path
+assert (os.getuid(), os.getgid()) == (10001, 10001)
+prior, = backup_service.backup_directory(db.DB_FILE).glob("*.db")
+assert backup_service.verify_restore(prior)
+with sqlite3.connect(f"file:{prior}?immutable=1", uri=True) as old:
+    assert old.execute("SELECT max(version) FROM schema_migrations").fetchone()[0] == 9
+    assert old.execute("SELECT full_name FROM users WHERE email='legacy@example.test'").fetchone() == ('Legacy',)
+for _ in range(2):
+    db.init_db()
+    with db._conn() as c:
+        assert [r[0] for r in c.execute("SELECT version FROM schema_migrations ORDER BY version")] == list(range(1,11))
+        assert c.execute("SELECT full_name FROM users WHERE email='legacy@example.test'").fetchone()[0] == 'Legacy'
+        assert c.execute("SELECT count(*) FROM technical_feedback").fetchone()[0] == 0
+        assert c.execute("PRAGMA journal_mode").fetchone()[0] == 'wal'
+        assert c.execute("PRAGMA integrity_check").fetchone()[0] == 'ok'
+        assert not c.execute("PRAGMA foreign_key_check").fetchall()
+        for ext in ('-wal','-shm'):
+            assert os.access(db.DB_FILE + ext, os.R_OK | os.W_OK)
+assert backup_service.verify_restore(backup_service.create_backup(db.DB_FILE))
+""",
+        )
+        print("Exit 77, migrated UID/GID 10001, v9 to v10, WAL/SHM, integrity, FK and restore OK", flush=True)
     finally:
         docker("volume", "rm", legacy_volume, check=False)
 
@@ -245,7 +283,7 @@ def main(image: str, require_terrain: bool = False, require_sentinel: bool = Fal
                "assert len(education_templates.TEMPLATES) >= 6; "
                "legal_store.ensure_legal_documents(); "
                "c=db._conn(); "
-               "assert c.execute(\"SELECT max(version) FROM schema_migrations\").fetchone()[0] >= 6; "
+               "assert c.execute(\"SELECT max(version) FROM schema_migrations\").fetchone()[0] >= 10; "
                "assert c.execute(\"SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='edu_submissions'\").fetchone()[0] == 1; "
                "assert c.execute(\"SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='edu_atlases'\").fetchone()[0] == 1; "
                "assert c.execute(\"SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='user_consents'\").fetchone()[0] == 1; "
@@ -397,6 +435,7 @@ print(slug)
         slug = docker("exec", container, "python", "-c", seed_map).strip().splitlines()[-1]
         if not slug.startswith("map-"):
             raise RuntimeError(f"Map Manager did not publish a region: {slug}")
+        docker("exec", container, "python", "/app/scripts/backup_sqlite.py", "--retention-days", "7")
         docker("rm", "--force", container)
         container_created = False
         container = "geoatlas_smoke_replacement_" + suffix

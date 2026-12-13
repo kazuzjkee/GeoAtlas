@@ -81,8 +81,16 @@ def test_laboratory_satellite_layer_and_numeric_polygon():
         page = browser.new_page(viewport={"width": 1366, "height": 900}, service_workers="block")
         page.goto(BASE + "/laboratory", wait_until="domcontentloaded")
         satellite = page.locator('#lab-layers-list input[data-lid="sentinel"]')
+        group = page.locator('#lab-layers-list details:has(input[data-lid="sentinel"])')
+        if page.locator("#lab-toggle-layers").get_attribute("aria-expanded") == "false":
+            page.locator("#lab-toggle-layers").click()
+        group.locator("summary").wait_for(timeout=30000)
+        if not group.evaluate("el => el.open"):
+            group.locator("summary").click()
         satellite.wait_for(timeout=30000)
-        satellite.check()
+        with page.expect_response(lambda r: "/api/remote-sensing/image?" in r.url and "mode=ndvi" in r.url) as image:
+            satellite.check()
+        assert image.value.status == 200 and satellite.is_checked()
         page.wait_for_function("document.querySelector('#lab-layers-notice').textContent === ''")
         assert page.request.get(BASE + "/api/remote-sensing/image?region=rostov&period=spring&mode=ndvi").status == 200
         geometry = {"type": "Polygon", "coordinates": [[[39.748, 47.179], [39.752, 47.179],

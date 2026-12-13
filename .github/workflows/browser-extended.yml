@@ -29,7 +29,7 @@ jobs:
       - name: Install runtime and Playwright dependencies
         run: |
           pip install -r requirements.txt
-          pip install pytest playwright
+          pip install pytest pytest-asyncio httpx playwright
           playwright install --with-deps chromium
 
       - name: Run extended Playwright browser suites against isolated server
@@ -39,6 +39,7 @@ jobs:
           DUEL_DATA_DIR: /tmp/geoatlas-extended-browser-data
           GEOATLAS_BROWSER_URL: http://127.0.0.1:8000
           GEOATLAS_LEGAL_BROWSER_DATA_DIR: /tmp/geoatlas-extended-browser-data
+          GEOATLAS_RC_BROWSER_DATA_DIR: /tmp/geoatlas-extended-browser-data
           GEOATLAS_UX32_DATA_DIR: /tmp/geoatlas-extended-browser-data
           GEOATLAS_ATLAS_BROWSER_DATA_DIR: /tmp/geoatlas-extended-browser-data
           GEOATLAS_EDU_BROWSER_DATA_DIR: /tmp/geoatlas-extended-browser-data
@@ -67,7 +68,19 @@ jobs:
           else:
               raise SystemExit("Isolated server did not become healthy in time")
           PY
-          pytest -v \
+          # Disposable account for the mobile passport tests, local to this runner.
+          export GEOATLAS_BROWSER_USER="passport-${GITHUB_RUN_ID}@example.test"
+          GEOATLAS_BROWSER_PASSWORD=$(openssl rand -hex 24)
+          export GEOATLAS_BROWSER_PASSWORD
+          echo "::add-mask::$GEOATLAS_BROWSER_PASSWORD"
+          python - <<'PY'
+          import os, time, auth_service, db
+          with db._conn() as conn:
+              conn.execute("INSERT INTO users(email,full_name,role,email_verified,password_hash,created_at,updated_at) VALUES (?,?,?,1,?,?,?)",
+                           (os.environ["GEOATLAS_BROWSER_USER"], "Browser QA", "student",
+                            auth_service.hash_password(os.environ["GEOATLAS_BROWSER_PASSWORD"]), time.time(), time.time()))
+          PY
+          python -m pytest -v \
             tests/test_studio_browser.py \
             tests/test_timeline_browser.py \
             tests/test_laboratory_browser.py \

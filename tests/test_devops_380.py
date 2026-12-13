@@ -218,6 +218,14 @@ def test_workflows_single_build_docs_fast_path_and_playwright():
     assert "docker_smoke.py" in pub_text
     assert "refs/heads/main" in pub_text
     assert "publish-gate:" in pub_text
+    assert "actions: read" in pub_text
+    assert "head_sha=$GITHUB_SHA" in pub_text and '.head_sha == $sha' in pub_text
+    assert pub_text.index("Smoke test verified image ID") < pub_text.index("Require successful CI") < pub_text.index("docker push")
+    for name in ("test", "playwright", "docs-check", "ci-gate"):
+        assert f'"{name}"' in pub_text
+    for workflow in (ci_text, ext_text):
+        assert "httpx playwright" in workflow
+    assert 'find("skipped")' in ci_text and "mandatory.xml" in ci_text
 
     # Extended browser workflow & freshness permissions
     assert "workflow_dispatch:" in ext_text

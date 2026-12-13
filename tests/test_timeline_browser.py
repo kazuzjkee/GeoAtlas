@@ -149,3 +149,36 @@ def test_timeline_education_submission_uses_existing_project(monkeypatch):
         assert "indicator=population_avg" in page.locator("#lab-timeline-link").get_attribute("href")
         context.close()
         browser.close()
+
+
+def test_historical_year_follows_indicator_and_links():
+    import re
+    from urllib.parse import parse_qs, urlsplit
+
+    playwright = pytest.importorskip("playwright.sync_api")
+    with playwright.sync_playwright() as driver:
+        browser = driver.chromium.launch(headless=True, args=["--enable-unsafe-swiftshader"])
+        page = browser.new_page(viewport={"width": 1366, "height": 900}, service_workers="block")
+        page.set_default_timeout(20000)
+        route = BASE + "/analytics?region=krasnodar&oktmo=03601000&indicator=population_avg&year="
+        page.goto(route + "2022", wait_until="domcontentloaded")
+        label = page.locator("#hist-year-label")
+        playwright.expect(label).to_have_text("2022")
+        for year in ("2022", "2023"):
+            page.locator("#hist-year-pills button", has_text=year).click()
+            playwright.expect(label).to_have_text(year)
+            for dest in ("timeline", "studio", "lab"):
+                link = page.locator("#an-open-" + dest).get_attribute("href")
+                params = parse_qs(urlsplit(link).query)
+                assert params["year"] == [year] and params["indicator"] == ["population_avg"]
+                assert params["region"] == ["krasnodar"] and params["oktmo"] == ["03601000"]
+        page.click("#an-open-timeline")
+        playwright.expect(page.locator("#tl-year")).to_have_value("2023")
+        playwright.expect(page.locator("#tl-top-studio")).to_have_attribute("href", re.compile("year=2023"))
+        page.click("#tl-top-studio")
+        for field, value in (("region", "krasnodar"), ("indicator", "population_avg"), ("year", "2023")):
+            playwright.expect(page.locator("#st-" + field)).to_have_value(value)
+        page.goto(route + "1901", wait_until="domcontentloaded")
+        playwright.expect(page.locator('#an-ctx-banner [data-code="invalid_year"]')).to_be_visible()
+        assert "year=1901" not in page.locator("#an-open-timeline").get_attribute("href")
+        browser.close()

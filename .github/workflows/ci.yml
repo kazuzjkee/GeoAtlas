@@ -91,7 +91,7 @@ jobs:
       - name: Install runtime and Playwright dependencies
         run: |
           pip install -r requirements.txt
-          pip install pytest playwright
+          pip install pytest pytest-asyncio httpx playwright
           playwright install --with-deps chromium
       - name: Run mandatory browser tests against isolated server
         shell: bash
@@ -124,11 +124,20 @@ jobs:
           else:
               raise SystemExit("Isolated server did not become healthy in time")
           PY
-          pytest -v \
+          python -m pytest -v --junitxml=/tmp/mandatory.xml \
             tests/test_landing_browser.py \
             tests/test_navigation_browser.py \
             tests/test_legal_browser.py \
             tests/test_help_browser.py
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          cases = ET.parse("/tmp/mandatory.xml").findall(".//testcase")
+          suites = {case.get("classname", "").split(".")[-1] for case in cases}
+          expected = {"test_landing_browser", "test_navigation_browser", "test_legal_browser", "test_help_browser"}
+          if not expected <= suites or any(c.find("skipped") is not None for c in cases):
+              raise SystemExit("Mandatory Playwright suite missing or skipped")
+          print(f"Mandatory Playwright: {len(cases)} passed, 0 skipped")
+          PY
       - name: Upload Playwright failure logs
         if: failure()
         uses: actions/upload-artifact@v6
@@ -166,10 +175,11 @@ jobs:
               exit 1
             fi
           done
-          for res in "${{ needs.test.result }}" "${{ needs.playwright.result }}" "${{ needs.pr-docker-smoke.result }}"; do
-            if [ "$res" != "success" ] && [ "$res" != "skipped" ]; then
-              echo "Conditional job did not succeed: $res"
-              exit 1
+          if [ "${{ needs.classify.outputs.docs_only }}" != "true" ]; then
+            test "${{ needs.test.result }}" = success
+            test "${{ needs.playwright.result }}" = success
+            if [ "${{ github.event_name }}" = pull_request ]; then
+              test "${{ needs.pr-docker-smoke.result }}" = success
             fi
-          done
+          fi
           echo "CI gate passed (docs_only=${{ needs.classify.outputs.docs_only }})."

@@ -1,33 +1,41 @@
 # Эксплуатация GeoAtlas
 
-## Ручное обновление 3.4.0 через Portainer
+## Ручное обновление 3.8.0 через Portainer
 
-1. Дождитесь восстановления сертификата инфраструктурой ЮФУ. Открывайте Portainer только при штатной проверке TLS без предупреждения браузера. До этого обновление отложите.
-2. Зафиксируйте прежний digest, параметры стека и фактические тома. Выберите тег `sha-<первые 7 символов SHA>` успешно проверенного коммита, сверьте digest в GHCR. Создайте и выгрузите согласованную копию по инструкции ниже, проверьте восстановление и повторное применение миграций на временном томе.
-3. В Portainer откройте существующий Stack GeoAtlas. Проверьте, что образ сервиса использует `GEOATLAS_IMAGE_TAG`. Задайте проверенный тег в переменных стека, сохранив привязки данных к `/app/data` и резервных копий к `/app/backups`. Не меняйте остальные переменные. Не создавайте другой стек.
-4. Выполните Update the stack с повторным получением образа. Проверьте статус healthy у `geoatlas_app`, журнал старта, HTTP 200 и `{"status":"ok"}` на `/api/health`. В мониторинге сверьте версию 3.4.0 и SHA. Проверьте вход, существующие результаты, обе региональные карты, реестр и паспорта без загрузки тестовых таблиц.
-5. Если обновление не прошло, остановите запись и сохраните логи. Возвращайте предыдущий digest только при подтверждённой совместимости схемы. Иначе согласуйте восстановление проверенного комплекта до обновления с учётом записей после копирования.
+1. Дождитесь подтверждения исправного TLS от инфраструктуры ЮФУ. При предупреждении браузера остановитесь. Зафиксируйте digest предыдущего образа, имя стека, переменные без публикации их значений и источники обоих подключений. Выберите SHA с зелёными CI, Playwright и Docker smoke. Образы 50a78d0 и f6202cf не подходят.
+2. Подготовьте окно обслуживания. Приостановите публикацию карт и запись данных, включая планировщик backup. Создайте согласованный комплект, скопируйте за пределы сервера, проверьте восстановление и миграцию на отдельном томе по командам ниже. До конца операции не разрешайте новые записи.
+3. Остановите приложение и остальные процессы записи. Для старых томов выполните раздел «Обновления безопасности контейнера» ниже до смены образа. Проверьте реальные имена томов. При отсутствии прежней базы, недоступности файла или неизвестном владельце прервите обновление.
+4. В существующем Stack сохраните все привязки и параметры. Сверьте настройки с docker-compose.yml, включая read_only, tmpfs, cap_drop и no-new-privileges. Установите GEOATLAS_IMAGE_TAG в проверенный sha-тег, выполните Update the stack с повторным получением образа. Не создавайте другой Stack.
+5. Сверьте digest, состояние healthcheck, /api/health и мониторинг администратора (3.8.0 и полный SHA). Сравните число пользователей, результатов, проектов и опубликованных карт, проверьте вход, обе карты, статистику, задания и резервирование. Проверьте журналы. Только после приёмки возобновите запись и расписание.
+6. При сбое сохраните журналы и остановите запись. Возвращайте прежний digest только при подтверждённой совместимости с v10 и текущими правами. Иначе восстановите проверенный комплект v9 вместе с ресурсами карт в отдельные тома и согласуйте переключение. Сохраните исходные тома и учтите записи после точки восстановления.
 
 ## Команды перед обновлением в Portainer
 
-Команды ниже выполняет оператор на Docker-хосте с доступом к Portainer. Подставьте **проверенный digest** образа из успешного Docker smoke того же коммита. Скрипт резервирования в новом образе запускается как одноразовый helper против работающей SQLite без запуска FastAPI или миграций. Фактическое имя volume берётся из контейнера, а не угадывается по имени Stack. Копия создаётся в отдельном защищённом каталоге хоста:
+Все блоки выполняются в одной защищённой оболочке Bash на Docker-хосте. Подставьте проверенный digest. До миграции используйте скрипт работающей версии и её UID. Для копии задайте новый каталог, чтобы политика хранения не удалила старые файлы.
 
 ```bash
-IMAGE='ghcr.io/kazuzjkee/geoatlas@sha256:<проверенный-digest>'
-DATA_VOLUME=$(docker inspect geoatlas_app --format '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Name}}{{end}}{{end}}')
-test -n "$DATA_VOLUME" || { echo 'Не найден volume /app/data'; exit 1; }
+set -euo pipefail
 umask 077
-mkdir -p /secure/geoatlas-backups
-docker run --rm --mount "type=volume,source=$DATA_VOLUME,target=/app/data" \
-  --mount "type=bind,source=/secure/geoatlas-backups,target=/app/backups" \
-  -e GEOATLAS_BACKUP_DIR=/app/backups "$IMAGE" \
-  python /app/scripts/backup_sqlite.py --retention-days 30
+IMAGE='ghcr.io/kazuzjkee/geoatlas@sha256:<проверенный-digest>'
+docker pull "$IMAGE"
+DATA_VOLUME=$(docker inspect geoatlas_app --format '{{range .Mounts}}{{if eq .Destination "/app/data"}}{{.Name}}{{end}}{{end}}')
+BACKUP_VOLUME=$(docker inspect geoatlas_app --format '{{range .Mounts}}{{if eq .Destination "/app/backups"}}{{.Name}}{{end}}{{end}}')
+test -n "$DATA_VOLUME" && test -n "$BACKUP_VOLUME" && test "$DATA_VOLUME" != "$BACKUP_VOLUME" || exit 1
+docker volume inspect "$DATA_VOLUME" "$BACKUP_VOLUME" --format '{{.Name}}'
+docker exec geoatlas_app test -s /app/data/geoatlas.db
+PRE="/app/backups/pre380-$(date -u +%Y%m%dT%H%M%SZ)"
+OUT=$(mktemp -d /secure/geoatlas-pre380.XXXXXXXX)
+docker exec -e GEOATLAS_BACKUP_DIR="$PRE" geoatlas_app python /app/scripts/backup_sqlite.py
+docker cp "geoatlas_app:$PRE/." "$OUT/"
+cd "$OUT"
 ```
+
+Если используются bind mounts или отсутствует отдельный том /app/backups, остановитесь и согласуйте фактические пути с оператором. Каталог /secure должен существовать и быть закрытым.
 
 Успешное завершение означает, что SQLite Backup API создал согласованную копию с учётом WAL, `integrity_check` прошёл, а SQLite и постоянные ресурсы импортированных карт были восстановлены и проверены во временных каталогах. Три файла (`.db`, `.json`, `-maps.tar.gz`) уже находятся в защищённом каталоге хоста. Если доступен только терминал контейнера Portainer, создайте копию там и выгрузите три файла через `docker cp` из `/app/backups` (после обновления Compose) либо `/app/data/backups` (старый стек).
 
 ```bash
-cd /secure/geoatlas-backups
+cd "$OUT"
 BACKUP_FILE=$(ls -t geoatlas-backup-*.db | head -1)
 test -f "$BACKUP_FILE" && test -f "${BACKUP_FILE%.db}.json" && test -f "${BACKUP_FILE%.db}-maps.tar.gz"
 sha256sum "$BACKUP_FILE" > "${BACKUP_FILE}.sha256"
@@ -37,9 +45,14 @@ sha256sum "${BACKUP_FILE%.db}-maps.tar.gz" > "${BACKUP_FILE%.db}-maps.tar.gz.sha
 Перед запуском миграций проверьте восстановление **только на новом временном volume**. Следующий блок использует экспортированный файл из текущего каталога, не подключает рабочий volume и не публикует порт:
 
 ```bash
-RESTORE_VOLUME="geoatlas_restore_$(date +%Y%m%d%H%M%S)"
+# Отдельные копии для чтения UID 10001, оригиналы остаются закрытыми.
+STAGE=$(mktemp -d "$OUT/staging.XXXXXXXX")
+install -o 10001 -g 10001 -m 0400 "$BACKUP_FILE" "${BACKUP_FILE%.db}.json" "${BACKUP_FILE%.db}-maps.tar.gz" "$STAGE/"
+cd "$STAGE"
+RESTORE_VOLUME="geoatlas_restore_${STAGE##*.}"
+if docker volume inspect "$RESTORE_VOLUME" >/dev/null 2>&1; then exit 1; fi
 docker volume create "$RESTORE_VOLUME"
-docker run --rm -i \
+docker run --rm -i --network none --read-only --tmpfs /tmp:rw,nosuid,noexec,size=256m \
   --mount "type=volume,source=$RESTORE_VOLUME,target=/app/data" \
   --mount "type=bind,source=$PWD/$BACKUP_FILE,target=/restore/source.db,readonly" \
   --mount "type=bind,source=$PWD/${BACKUP_FILE%.db}.json,target=/restore/manifest.json,readonly" \
@@ -84,7 +97,8 @@ asyncio.run(start_once())  # повтор миграций должен быть
 
 check = sqlite3.connect('/app/data/geoatlas.db')
 assert check.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
-assert check.execute('SELECT name FROM schema_migrations WHERE version=8').fetchone() == ('3.4.0_statistics',)
+assert check.execute('PRAGMA foreign_key_check').fetchall() == []
+assert check.execute('SELECT name FROM schema_migrations WHERE version=10').fetchone() == ('3.8.0_technical_feedback',)
 assert check.execute('SELECT COUNT(*) FROM results').fetchone()[0] >= original_count
 check.close()
 print('Восстановление и повторные миграции: OK')
@@ -97,7 +111,7 @@ PY
 
 `docker-compose.yml` публикует `8067:8000` без привязки к loopback, а `Dockerfile` и `docker-compose.yml` ограничивают доверенные прокси переменной `FORWARDED_ALLOW_IPS` (по умолчанию `127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16`). До обновления оператор должен подтвердить фактическую изоляцию порта правилами хоста/сети ЮФУ и при необходимости сузить `FORWARDED_ALLOW_IPS` до конкретного адреса reverse proxy. Не подставляйте вымышленные адреса.
 
-## Чек-лист перед развёртыванием GeoAtlas 3.0 (миграция v4 → v5 и HydroSHEDS)
+## Исторический чек-лист GeoAtlas 3.0 (миграция v4 → v5 и HydroSHEDS)
 
 1. **Обязательное резервное копирование рабочей БД**: до обновления контейнера в Portainer выполните `python /app/scripts/backup_sqlite.py --retention-days 30` на действующем volume `/app/data`, выгрузите `.db`, `.json` и `.sha256` во внешнее защищённое хранилище и проверьте восстановление на временном volume. **Не запускайте миграции или тесты на рабочей пользовательской SQLite.**
 2. **Проверка миграции `v4 -> v5`**: убедитесь на копии, что `schema_migrations` содержит версию `5` (`3.0.0_edu_atlases`), созданы `edu_atlases`, `edu_atlas_versions`, `edu_atlas_assignments`, `edu_atlas_progress`, сохранены старые записи и режим `WAL`.
@@ -168,22 +182,24 @@ WHERE s.active IS NOT NULL AND
 ## Обновления безопасности контейнера с версии 3.8.0 (Non-Root `10001:10001` и `read_only`)
 
 1. **Непривилегированный пользователь `10001:10001` (`geoatlas`):** контейнер больше не запускается от `root`. Файловая система `/app` доступна только для чтения (`read_only: true`), временные файлы размещаются в `tmpfs` (`/tmp`), все Linux capabilities сброшены (`cap_drop: [ALL]`), включён `no-new-privileges:true`.
-2. **Fail-closed защита при старте (`scripts/entrypoint_check.py`):** перед запуском `uvicorn` проверяются права записи в `GEOATLAS_DATA_DIR`, `DUEL_DATA_DIR`, `GEOATLAS_BACKUP_DIR` (если задан) и `/tmp`, а также доступность существующих файлов `geoatlas.db*`. При обнаружении немигрированного volume с владельцем `0:0` контейнер немедленно завершается с кодом **`77`** и печатает точную команду миграции.
+2. **Fail-closed защита при старте (`scripts/entrypoint_check.py`):** перед запуском `uvicorn` проверяются права записи в `GEOATLAS_DATA_DIR`, `DUEL_DATA_DIR`, `GEOATLAS_BACKUP_DIR` (если задан) и `/tmp`, а также доступность существующих файлов `geoatlas.db*`. При отсутствии необходимых прав контейнер завершается с кодом **`77`** и отправляет оператора к этой инструкции.
 3. **Одноразовая безопасная миграция прав legacy volume (выполняется вручную оператором после резервного копирования):**
 
 ```bash
-IMAGE='ghcr.io/kazuzjkee/geoatlas:sha-<проверенный-коммит>'
-# Предварительная проверка без изменений:
-docker run --rm --user 0:0 \
-  --mount type=volume,source=geoatlas_data,target=/app/data \
-  --mount type=volume,source=geoatlas_backups,target=/app/backups \
-  "$IMAGE" python /app/scripts/migrate_volume_permissions.py --dry-run /app/data /app/backups
+# Используйте переменные, полученные выше из существующего контейнера.
+docker volume inspect "${DATA_VOLUME:?}" "${BACKUP_VOLUME:?}" --format '{{.Name}}'
+mounts=(--mount "type=volume,source=$DATA_VOLUME,target=/app/data"
+        --mount "type=volume,source=$BACKUP_VOLUME,target=/app/backups")
+docker run --rm --network none --user 0:0 "${mounts[@]}" "$IMAGE" test -s /app/data/geoatlas.db
+docker run --rm --network none --user 0:0 "${mounts[@]}" "$IMAGE" \
+  python /app/scripts/migrate_volume_permissions.py --dry-run /app/data /app/backups
 
-# Применение прав (10001:10001, каталоги 0750, файлы 0640; симлинки и спецфайлы отклоняются):
-docker run --rm --user 0:0 \
-  --mount type=volume,source=geoatlas_data,target=/app/data \
-  --mount type=volume,source=geoatlas_backups,target=/app/backups \
-  "$IMAGE" python /app/scripts/migrate_volume_permissions.py /app/data /app/backups
+# Сверьте перечень и типы файлов. Только после успешной проверки и остановки записи
+docker run --rm --network none --user 0:0 "${mounts[@]}" "$IMAGE" \
+  python /app/scripts/migrate_volume_permissions.py /app/data /app/backups
+docker run --rm --network none --read-only --tmpfs /tmp:rw,nosuid,noexec,size=256m \
+  "${mounts[@]}" -e GEOATLAS_BACKUP_DIR=/app/backups "$IMAGE" \
+  python /app/scripts/entrypoint_check.py
 ```
 
 Утилита `scripts/migrate_volume_permissions.py` использует `os.lstat` и `os.walk(..., followlinks=False)`, никогда не изменяет `/app`, не выставляет `0777` и прерывает работу до внесения любых изменений при обнаружении символических ссылок или специальных файлов.

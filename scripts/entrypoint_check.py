@@ -145,12 +145,9 @@ def main() -> int:
     for item in issues:
         print(f"  - {item}", file=sys.stderr)
     print(
-        "\nRemediation for legacy root-owned (0:0) Docker volumes:\n"
-        "  docker run --rm --user 0:0 \\\n"
-        "    --mount type=volume,src=geoatlas_data,dst=/app/data \\\n"
-        "    --mount type=volume,src=geoatlas_backups,dst=/app/backups \\\n"
-        "    ghcr.io/kazuzjkee/geoatlas:<verified-sha-tag> \\\n"
-        "    python /app/scripts/migrate_volume_permissions.py /app/data /app/backups",
+        "For legacy volumes, follow docs/operations.md. Back up first, stop writers and verify "
+        "the actual Docker mount names before running migrate_volume_permissions.py --dry-run. "
+        "Do not mount a new empty volume.",
         file=sys.stderr,
     )
     return EXIT_UNMIGRATED_VOLUME

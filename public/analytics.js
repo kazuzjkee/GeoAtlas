@@ -434,6 +434,7 @@
         if (!histData || !histYears.length) return;
         const { indKey, mode, yrA, yrB } = getCurrentHistState();
         if (_anInitialized && ws) {
+            syncAnalyticsContextLinks(false);
             const slider = document.getElementById('hist-year-idx');
             ws.state.save('analytics', {
                 region: document.getElementById('hist-region')?.value || 'rostov',
@@ -521,6 +522,7 @@
                 layer.bindTooltip(`<strong>${escapeHtml(feat.properties.name)}</strong><br>${escapeHtml(indName)}: ${fmtNum(v, unit)}`, { sticky: true });
                 layer.on('click', () => {
                     histSelectedOktmo = ok;
+                    syncAnalyticsContextLinks(true);
                     selectHistoricalTerritory(ok, feat.properties.name, indKey, yrA, yrB, mode, unit, indName);
                 });
             },
@@ -1535,7 +1537,7 @@
             : (document.getElementById('hist-indicator')?.value || '');
         const year = isLc
             ? (document.getElementById('lc-year')?.value || '')
-            : (histData?.years?.[Number(document.getElementById('hist-year-idx')?.value || 0)] || '');
+            : (getCurrentHistState().yrA || '');
 
         const tlLink = document.getElementById('an-open-timeline');
         const stLink = document.getElementById('an-open-studio');
@@ -1789,13 +1791,17 @@
                     onHistoricalIndicatorChange();
                 }
             }
-            if (qYear && histData?.years) {
-                const yrIdx = histData.years.indexOf(Number(qYear));
+            if (qYear && histData) {
+                const yrIdx = histYears.findIndex(y => String(y) === String(qYear));
                 const slider = document.getElementById('hist-year-idx');
                 if (yrIdx >= 0 && slider) {
                     slider.value = String(yrIdx);
                     renderHistoricalYearPills();
                     renderHistoricalMap();
+                } else if (!ctxRes.notice) {
+                    ws?.showContextBanner('an-ctx-banner', {
+                        code: 'invalid_year', message: 'Для выбранного показателя нет данных за запрошенный год. Проверьте год на шкале.'
+                    });
                 }
             } else if (!qInd && Number.isFinite(Number(restored.yearIdx))) {
                 const slider = document.getElementById('hist-year-idx');

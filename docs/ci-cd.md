@@ -22,10 +22,11 @@
    - отказ с кодом `77` на немигрированном volume `0:0` и восстановление через [migrate_volume_permissions.py](../scripts/migrate_volume_permissions.py);
    - работу под не-root `10001:10001` с `--read-only`, `--tmpfs /tmp:rw,noexec,nosuid,size=256m`, `--security-opt no-new-privileges:true`, `--cap-drop ALL`;
    - `/api/health`, авторизацию, карты, аналитику, DEM, Sentinel-2, WorldCover, резервирование и пересоздание контейнера.
-4. После успешного smoke **тот же самый `Image ID`** без повторной пересборки тегируется и отправляется в GHCR:
+4. После smoke и до логина в GHCR workflow ждёт завершения `ci.yml` для push в main с точно тем же SHA. Предел ожидания 15 минут. Проверяются общий результат и успех classify, docs-check, test, playwright и ci-gate. Отсутствующий, пропущенный или неуспешный обязательный job исключает публикацию. Ручная сборка также требует полного CI для SHA.
+5. **Тот же самый `Image ID`** без повторной пересборки тегируется и отправляется в GHCR:
    - неизменяемый тег `ghcr.io/kazuzjkee/geoatlas:sha-<7-символов>`;
    - тег `ghcr.io/kazuzjkee/geoatlas:main` обновляется **только** если `github.sha` совпадает с текущим `refs/heads/main` (защита от перезаписи `:main` устаревшим или параллельным запуском; дополнительно включён `concurrency` с `cancel-in-progress: false`).
-5. Права `docker-publish.yml` ограничены принципом минимальных привилегий: `contents: read` и `packages: write`.
+6. Публикующий job имеет `contents: read`, `actions: read` для сверки CI и `packages: write`.
 
 ## 3. Ускоренный путь `docs-only`
 
@@ -33,7 +34,11 @@
 - Файлы `docs/imports/**`, `help_center.py`, `public/**`, `help_images/**`, скрипты, тесты, код и конфиги **исключены** из `docs-only` и всегда запускают полные проверки.
 - Для чисто документационных коммитов выполняется `check_docs.py`, а финальные `ci-gate` и `publish-gate` завершают оба workflow со статусом `success`, сохраняя совместимость с `scripts/watch_ci.ps1`.
 
+В защите ветки следует требовать итоговые ci-gate и publish-gate. Проверки запускаются и для документации. В этой ветви ожидается пропуск сборки и браузерного job. Для изменений кода ci-gate требует реального успеха обоих тестовых заданий, а для PR также smoke. Настройка защиты самого репозитория отдельно не менялась.
+
 ## 4. Playwright в CI и локальный контроль
+
+Оба браузерных задания устанавливают httpx для TestClient из conftest.py и используют mock-почту. Обязательный job проверяет четыре набора по JUnit XML и отклоняет пропуски. Расширенный workflow запускается по расписанию или вручную, использует отдельный тестовый аккаунт для паспортов и каталог временной БД для release_rc. Он покрывает подмножество локальных 25 файлов.
 
 - В `CI` обязательный job `playwright` поднимает изолированный сервер на `127.0.0.1:8000` с временными `GEOATLAS_DATA_DIR` / `DUEL_DATA_DIR` и прогоняет базовый набор (`test_landing_browser.py`, `test_navigation_browser.py`, `test_legal_browser.py`, `test_help_browser.py`).
 - После `git push origin main` контроль выполнения обоих workflow выполняется командой:

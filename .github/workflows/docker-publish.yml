@@ -53,6 +53,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' || needs.classify.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
       packages: write
 
@@ -93,13 +94,6 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
-        with:
-          registry: ${{ env.REGISTRY }}
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Extract Docker metadata
         id: meta
         uses: docker/metadata-action@v5
@@ -139,6 +133,36 @@ jobs:
           echo "Testing exact built image ID: ${IMAGE_ID}"
           python scripts/docker_smoke.py "${IMAGE_ID}" --require-terrain --require-sentinel
 
+      - name: Require successful CI for this exact main push
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = refs/heads/main
+          api="repos/$GITHUB_REPOSITORY/actions"
+          while true; do
+            run=$(gh api "$api/workflows/ci.yml/runs?branch=main&event=push&head_sha=$GITHUB_SHA" --jq '.workflow_runs | max_by(.id)')
+            if [ -n "$run" ] && [ "$(jq -r '.status' <<<"$run")" = completed ]; then
+              id=$(jq -r '.id' <<<"$run")
+              echo "CI run $id for $GITHUB_SHA"
+              jq -e --arg sha "$GITHUB_SHA" '.head_sha == $sha and .conclusion == "success"' <<<"$run"
+              gh api "$api/runs/$id/jobs?filter=latest&per_page=100" |
+                jq -e '(["classify","docs-check","test","playwright","ci-gate"] -
+                        [.jobs[] | select(.conclusion == "success") | .name]) == []'
+              break
+            fi
+            sleep 15
+          done
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
       - name: Promote verified image to GHCR without rebuilding
         shell: bash
         run: |
@@ -176,7 +200,7 @@ jobs:
             echo "classify job failed"
             exit 1
           fi
-          if [ "${{ needs.build-and-push.result }}" != "success" ] && [ "${{ needs.build-and-push.result }}" != "skipped" ]; then
+          if [ "${{ needs.classify.outputs.docs_only }}" != "true" ] && [ "${{ needs.build-and-push.result }}" != "success" ]; then
             echo "build-and-push job failed: ${{ needs.build-and-push.result }}"
             exit 1
           fi
