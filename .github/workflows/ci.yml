@@ -101,7 +101,6 @@ jobs:
           GEOATLAS_BROWSER_URL: http://127.0.0.1:8000
           GEOATLAS_LEGAL_BROWSER_DATA_DIR: /tmp/geoatlas-ci-playwright-data
           GEOATLAS_UX32_DATA_DIR: /tmp/geoatlas-ci-playwright-data
-          GEOATLAS_BROWSER_CHANNEL: chromium
           ENVIRONMENT: development
           CSRF_TRUSTED_ORIGINS: http://127.0.0.1:8000
           GEOATLAS_REGISTRATION_ENABLED: "true"

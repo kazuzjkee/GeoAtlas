@@ -44,7 +44,6 @@ jobs:
           GEOATLAS_EDU_BROWSER_DATA_DIR: /tmp/geoatlas-extended-browser-data
           GEOATLAS_STUDIO_BROWSER_DATA_DIR: /tmp/geoatlas-extended-browser-data
           GEOATLAS_TIMELINE_BROWSER_DATA_DIR: /tmp/geoatlas-extended-browser-data
-          GEOATLAS_BROWSER_CHANNEL: chromium
           ENVIRONMENT: development
           CSRF_TRUSTED_ORIGINS: http://127.0.0.1:8000
           GEOATLAS_REGISTRATION_ENABLED: "true"

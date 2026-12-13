@@ -15,7 +15,7 @@ def test_shared_header_layout_and_controls(width):
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(channel=os.environ.get("GEOATLAS_BROWSER_CHANNEL", "chrome"), headless=True)
+        browser = playwright.chromium.launch(headless=True, **({"channel": os.environ["GEOATLAS_BROWSER_CHANNEL"]} if os.environ.get("GEOATLAS_BROWSER_CHANNEL") else {}))
         page = browser.new_page(viewport={"width": width, "height": 800}, service_workers="block")
         errors = []
         page.on("pageerror", lambda error: errors.append(str(error)))
@@ -59,7 +59,7 @@ def test_mobile_lab_toolbar_preserves_map_space(width):
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(channel=os.environ.get("GEOATLAS_BROWSER_CHANNEL", "chrome"), headless=True)
+        browser = playwright.chromium.launch(headless=True, **({"channel": os.environ["GEOATLAS_BROWSER_CHANNEL"]} if os.environ.get("GEOATLAS_BROWSER_CHANNEL") else {}))
         page = browser.new_page(viewport={"width": width, "height": 800}, service_workers="block")
         page.goto(BASE + "/laboratory", wait_until="domcontentloaded")
         toolbar = page.locator(".lab-toolbar")
@@ -74,7 +74,7 @@ def test_education_guest_has_direct_sign_in():
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(channel=os.environ.get("GEOATLAS_BROWSER_CHANNEL", "chrome"), headless=True)
+        browser = playwright.chromium.launch(headless=True, **({"channel": os.environ["GEOATLAS_BROWSER_CHANNEL"]} if os.environ.get("GEOATLAS_BROWSER_CHANNEL") else {}))
         page = browser.new_page(viewport={"width": 390, "height": 800}, service_workers="block")
         page.goto(BASE + "/education", wait_until="domcontentloaded")
         sign_in = page.locator("#edu-signin")
@@ -89,7 +89,7 @@ def test_region_follows_navigation_between_map_modules():
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(channel=os.environ.get("GEOATLAS_BROWSER_CHANNEL", "chrome"), headless=True)
+        browser = playwright.chromium.launch(headless=True, **({"channel": os.environ["GEOATLAS_BROWSER_CHANNEL"]} if os.environ.get("GEOATLAS_BROWSER_CHANNEL") else {}))
         page = browser.new_page(viewport={"width": 1366, "height": 800}, service_workers="block")
         page.goto(BASE + "/timeline?region=krasnodar", wait_until="domcontentloaded")
         page.locator("#tl-region").wait_for(state="visible")
@@ -109,7 +109,7 @@ def test_3d_map_is_reachable_from_shared_menu():
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(channel=os.environ.get("GEOATLAS_BROWSER_CHANNEL", "chrome"), headless=True)
+        browser = playwright.chromium.launch(headless=True, **({"channel": os.environ["GEOATLAS_BROWSER_CHANNEL"]} if os.environ.get("GEOATLAS_BROWSER_CHANNEL") else {}))
         page = browser.new_page(viewport={"width": 1366, "height": 800}, service_workers="block")
         page.goto(BASE + "/dictionary", wait_until="domcontentloaded")
         page.locator("#ga-more-btn").click()
@@ -125,7 +125,7 @@ def test_header_admin_entry_follows_authenticated_role(role, visible):
     from playwright.sync_api import sync_playwright
 
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(channel=os.environ.get("GEOATLAS_BROWSER_CHANNEL", "chrome"), headless=True)
+        browser = playwright.chromium.launch(headless=True, **({"channel": os.environ["GEOATLAS_BROWSER_CHANNEL"]} if os.environ.get("GEOATLAS_BROWSER_CHANNEL") else {}))
         page = browser.new_page(viewport={"width": 1366, "height": 800}, service_workers="block")
         page.route("**/api/auth/me", lambda route: route.fulfill(status=200, json={
             "authenticated": True, "user": {"name": "Тестовый пользователь", "role": role, "group": "Тест"},
