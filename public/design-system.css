@@ -35,6 +35,8 @@
     --ga-warning-text: #78350F;
 
     --ga-danger: #B91C1C;
+    --ga-danger-solid: #DC2626;
+    --ga-danger-solid-hover: #B91C1C;
     --ga-danger-soft: rgba(185, 28, 28, 0.10);
     --ga-danger-border: rgba(185, 28, 28, 0.45);
     --ga-danger-text: #7F1D1D;
@@ -44,9 +46,16 @@
     --ga-info-text: #1E3A8A;
 
     --ga-radius-sm: 6px;
+    --ga-btn-radius: 8px;
     --ga-radius-md: 10px;
     --ga-radius-lg: 14px;
 
+    --ga-btn-height-sm: 34px;
+    --ga-btn-height-md: 40px;
+    --ga-btn-height-lg: 44px;
+    --ga-transition: 0.15s ease;
+
+    --ga-shadow-xs: 0 1px 2px rgba(15, 23, 42, 0.06);
     --ga-shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08);
     --ga-shadow-md: 0 8px 24px rgba(15, 23, 42, 0.10);
     --ga-focus-ring: 0 0 0 3px rgba(29, 78, 216, 0.35);
@@ -85,6 +94,8 @@
     --ga-warning-text: #FDE68A;
 
     --ga-danger: #DC2626;
+    --ga-danger-solid: #DC2626;
+    --ga-danger-solid-hover: #B91C1C;
     --ga-danger-soft: rgba(239, 68, 68, 0.16);
     --ga-danger-border: rgba(248, 113, 113, 0.45);
     --ga-danger-text: #FCA5A5;
@@ -93,6 +104,7 @@
     --ga-info-border: rgba(96, 165, 250, 0.45);
     --ga-info-text: #93C5FD;
 
+    --ga-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.28);
     --ga-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
     --ga-shadow-md: 0 10px 28px rgba(0, 0, 0, 0.45);
     --ga-focus-ring: 0 0 0 3px rgba(147, 197, 253, 0.48);
@@ -178,41 +190,346 @@
     align-items: center;
     justify-content: center;
     gap: 8px;
-    min-height: 44px;
-    min-width: 44px;
-    padding: 9px 15px;
-    border-radius: var(--ga-radius-sm);
-    border: 1px solid var(--ga-border);
+    min-height: var(--ga-btn-height-md);
+    min-width: 40px;
+    padding: 8px 15px;
+    border-radius: var(--ga-btn-radius);
+    border: 1px solid var(--ga-border-soft);
     background: var(--ga-surface);
     color: var(--ga-text);
     font-family: var(--ga-font-sans);
     font-size: 13.5px;
     font-weight: 600;
-    line-height: 1.3;
+    line-height: 1.25;
     text-decoration: none;
     cursor: pointer;
-    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    user-select: none;
+    box-shadow: var(--ga-shadow-xs);
+    transition: background-color var(--ga-transition), border-color var(--ga-transition), color var(--ga-transition), box-shadow var(--ga-transition), transform 0.1s ease;
 }
 
+.ga-btn svg,
+.ga-btn .ga-btn-ico {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+}
+
+.ga-btn:hover {
+    border-color: var(--ga-primary);
+    background: var(--ga-sunken);
+    color: var(--ga-text);
+}
+
+.ga-btn:active:not(:disabled):not([aria-disabled="true"]) {
+    transform: translateY(0.5px);
+}
+
+/* Sizes */
 .ga-btn-sm {
-    min-height: 36px;
-    min-width: 36px;
+    min-height: var(--ga-btn-height-sm);
+    min-width: 34px;
     padding: 6px 11px;
     font-size: 12.5px;
+    gap: 6px;
 }
 
-.ga-btn:hover { border-color: var(--ga-primary); background: var(--ga-sunken); }
-.ga-btn-primary {
+.ga-btn-md {
+    min-height: var(--ga-btn-height-md);
+    padding: 8px 15px;
+    font-size: 13.5px;
+}
+
+.ga-btn-lg {
+    min-height: var(--ga-btn-height-lg);
+    padding: 10px 18px;
+    font-size: 14.5px;
+}
+
+/* Variants */
+.ga-btn-primary,
+.ga-btn--primary {
     background: var(--ga-primary-solid);
     border-color: var(--ga-primary-solid);
     color: #FFFFFF;
 }
-.ga-btn-primary:hover {
+.ga-btn-primary:hover,
+.ga-btn--primary:hover {
     background: var(--ga-primary-solid-hover);
     border-color: var(--ga-primary-solid-hover);
     color: #FFFFFF;
 }
-.ga-btn-ghost { background: transparent; border-color: transparent; }
+
+.ga-btn-secondary,
+.ga-btn--secondary {
+    background: var(--ga-sunken);
+    border-color: var(--ga-border-soft);
+    color: var(--ga-text);
+}
+.ga-btn-secondary:hover,
+.ga-btn--secondary:hover {
+    background: var(--ga-primary-soft);
+    border-color: var(--ga-primary);
+    color: var(--ga-primary);
+}
+
+.ga-btn-outline,
+.ga-btn--outline {
+    background: transparent;
+    border-color: var(--ga-primary);
+    color: var(--ga-primary);
+    box-shadow: none;
+}
+.ga-btn-outline:hover,
+.ga-btn--outline:hover {
+    background: var(--ga-primary-soft);
+    border-color: var(--ga-primary-hover);
+    color: var(--ga-primary-hover);
+}
+
+.ga-btn-ghost,
+.ga-btn--ghost {
+    background: transparent;
+    border-color: transparent;
+    color: var(--ga-text-muted);
+    box-shadow: none;
+}
+.ga-btn-ghost:hover,
+.ga-btn--ghost:hover {
+    background: var(--ga-sunken);
+    border-color: var(--ga-border-soft);
+    color: var(--ga-text);
+}
+
+.ga-btn-danger,
+.ga-btn--danger {
+    background: var(--ga-danger-soft);
+    border-color: var(--ga-danger-border);
+    color: var(--ga-danger-text);
+    box-shadow: none;
+}
+.ga-btn-danger:hover,
+.ga-btn--danger:hover {
+    background: var(--ga-danger-solid);
+    border-color: var(--ga-danger-solid);
+    color: #FFFFFF;
+}
+.ga-btn-danger-solid {
+    background: var(--ga-danger-solid);
+    border-color: var(--ga-danger-solid);
+    color: #FFFFFF;
+}
+.ga-btn-danger-solid:hover {
+    background: var(--ga-danger-solid-hover);
+    border-color: var(--ga-danger-solid-hover);
+    color: #FFFFFF;
+}
+
+.ga-btn-icon,
+.ga-btn--icon {
+    padding: 0;
+    width: var(--ga-btn-height-md);
+    min-width: var(--ga-btn-height-md);
+    height: var(--ga-btn-height-md);
+}
+.ga-btn-icon.ga-btn-sm {
+    width: var(--ga-btn-height-sm);
+    min-width: var(--ga-btn-height-sm);
+    height: var(--ga-btn-height-sm);
+}
+
+.ga-btn-toggle[aria-pressed="true"],
+.ga-btn[aria-pressed="true"],
+.ga-btn.is-active {
+    background: var(--ga-primary-solid);
+    border-color: var(--ga-primary-solid);
+    color: #FFFFFF;
+}
+.ga-btn-toggle[aria-pressed="true"]:hover,
+.ga-btn[aria-pressed="true"]:hover,
+.ga-btn.is-active:hover {
+    background: var(--ga-primary-solid-hover);
+    border-color: var(--ga-primary-solid-hover);
+    color: #FFFFFF;
+}
+
+/* Disabled & Loading States */
+.ga-btn:disabled,
+.ga-btn[aria-disabled="true"],
+.ga-btn.is-disabled {
+    opacity: 0.52;
+    cursor: not-allowed;
+    pointer-events: none;
+    box-shadow: none;
+}
+
+.ga-btn.is-loading,
+.ga-btn[aria-busy="true"] {
+    cursor: progress;
+    pointer-events: none;
+    opacity: 0.82;
+}
+.ga-btn.is-loading::before,
+.ga-btn[aria-busy="true"]::before {
+    content: "";
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    animation: ga-spin 0.75s linear infinite;
+    flex-shrink: 0;
+}
+
+/* Unified Form Controls, Tabs, Modals & Toasts */
+.ga-input,
+.ga-select,
+.ga-textarea {
+    width: 100%;
+    box-sizing: border-box;
+    min-height: 38px;
+    padding: 8px 12px;
+    border-radius: var(--ga-btn-radius);
+    border: 1px solid var(--ga-border-soft);
+    background: var(--ga-surface);
+    color: var(--ga-text);
+    font-family: var(--ga-font-sans);
+    font-size: 13.5px;
+    line-height: 1.4;
+    transition: border-color var(--ga-transition), box-shadow var(--ga-transition);
+}
+.ga-input:hover,
+.ga-select:hover,
+.ga-textarea:hover {
+    border-color: var(--ga-border);
+}
+.ga-input:disabled,
+.ga-select:disabled,
+.ga-textarea:disabled {
+    opacity: 0.58;
+    cursor: not-allowed;
+    background: var(--ga-sunken);
+}
+
+.ga-tabs,
+.ga-segmented {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+    border-radius: var(--ga-radius-md);
+    background: var(--ga-sunken);
+    border: 1px solid var(--ga-border-soft);
+}
+.ga-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 34px;
+    padding: 6px 12px;
+    border: 1px solid transparent;
+    border-radius: var(--ga-btn-radius);
+    background: transparent;
+    color: var(--ga-text-muted);
+    font-family: var(--ga-font-sans);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color var(--ga-transition), color var(--ga-transition), border-color var(--ga-transition);
+}
+.ga-tab:hover {
+    color: var(--ga-text);
+    background: var(--ga-surface);
+}
+.ga-tab.active,
+.ga-tab[aria-selected="true"],
+.ga-tab[aria-pressed="true"] {
+    background: var(--ga-surface);
+    color: var(--ga-primary);
+    border-color: var(--ga-border-soft);
+    box-shadow: var(--ga-shadow-xs);
+}
+
+.ga-modal-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 2000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(15, 23, 42, 0.56);
+    backdrop-filter: blur(2px);
+}
+.ga-modal {
+    width: min(560px, 100%);
+    max-height: calc(100vh - 32px);
+    overflow-y: auto;
+    background: var(--ga-surface);
+    color: var(--ga-text);
+    border: 1px solid var(--ga-border-soft);
+    border-radius: var(--ga-radius-lg);
+    box-shadow: var(--ga-shadow-md);
+    padding: 20px;
+}
+
+.ga-toast {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border-radius: var(--ga-btn-radius);
+    border: 1px solid var(--ga-border-soft);
+    background: var(--ga-surface);
+    color: var(--ga-text);
+    box-shadow: var(--ga-shadow-md);
+    font-family: var(--ga-font-sans);
+    font-size: 13px;
+    font-weight: 600;
+}
+
+/* Harmonized Bridge for Existing Module Button & Tab Classes (preserves landing 3.2) */
+.lab-btn,
+.m3d-btn,
+.m3d-view-btn,
+.m3d-measure-btn,
+.m3d-panel-toggle,
+.st-panel-toggle,
+.at-ch-btn,
+.hy-btn-inline,
+.admin-tab-btn,
+.passport-tab-btn,
+.lab-tab {
+    font-family: var(--ga-font-sans);
+    border-radius: var(--ga-btn-radius);
+    transition: background-color var(--ga-transition), border-color var(--ga-transition), color var(--ga-transition), box-shadow var(--ga-transition);
+}
+.lab-btn:disabled,
+.m3d-btn:disabled,
+.at-ch-btn:disabled,
+.hy-btn-inline:disabled,
+.admin-tab-btn:disabled {
+    opacity: 0.52;
+    cursor: not-allowed;
+}
+.lab-icon-btn,
+.m3d-icon-btn {
+    border-radius: var(--ga-btn-radius);
+    transition: background-color var(--ga-transition), border-color var(--ga-transition), color var(--ga-transition);
+}
+
+@media (max-width: 768px) {
+    .ga-btn:not(.ga-btn-sm):not(.ga-btn-icon) {
+        min-height: 44px;
+    }
+    .ga-btn-icon:not(.ga-btn-sm) {
+        width: 44px;
+        min-width: 44px;
+        height: 44px;
+    }
+}
 
 .ga-card {
     background: var(--ga-surface);

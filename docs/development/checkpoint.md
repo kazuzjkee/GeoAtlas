@@ -1,5 +1,11 @@
 # GeoAtlas Session Checkpoint
 
+## GeoAtlas — UI Consistency & Design System Polish (13.12.2026)
+
+- **Текущая задача:** Централизованная унификация дизайн-системы, кнопок, состояний взаимодействия и картографических контролов без редизайна главной `3.2` и без изменения серверного кода/API/`APP_VERSION`.
+- **Изменения:** расширена система кнопок и компонентов в `public/design-system.css` (Primary, Secondary, Outline, Ghost, Danger, Icon, Toggle, Disabled, Loading, размеры sm/md/lg, мобильные `44px`, поля ввода, вкладки, модалки, тосты, мост для модульных кнопок), унифицированы контролы Leaflet/MapLibre в `public/map-controls.css` и `public/map-workspace.css`, подключён `design-system.css` в `help.html`, `laboratory.html`, `maps3d.html`, `methodology.html`, `user_map.html`, обновлён кэш `sw.js` (`geoatlas-public-v27`).
+- **Проверки:** сопоставимые скриншоты До/После на 6 репрезентативных страницах (`1920x1080` light/dark + `390x844`, `0` ошибок JS, `0` горизонтального переполнения), smoke 9 остальных страниц (`has_ds: true`, `HTTP 200`, `0` ошибок), `tests/test_landing_browser.py` (`8 passed`), `node --check sw.js` и `git diff --check` — OK.
+
 ## GeoAtlas 3.7.0 — Diploma & Research Documentation (13.12.2026)
 
 - **Текущая задача:** Подготовлен полный структурированный комплект материалов ВКР в `docs/diploma/` (16 файлов + `docs/release/geoatlas-3.7.0.md`) без изменения кода приложения, `APP_VERSION` и production.
