@@ -735,6 +735,8 @@
             const params = new URLSearchParams(window.location.search);
             params.set('region', state.region);
             params.set('view', state.view);
+            if (state.view === 'terrain') params.set('layer', state.terrainStyle);
+            else params.delete('layer');
             params.set('indicator', state.indicator);
             if (state.year) params.set('year', String(state.year));
             window.history.replaceState(null, '', `${window.location.pathname}?${params.toString()}`);
@@ -915,6 +917,7 @@
         const terrainStyleSelect = $('m3d-terrain-style');
         if (terrainStyleSelect) terrainStyleSelect.addEventListener('change', () => {
             state.terrainStyle = terrainStyleSelect.value;
+            updateUrl();
             if (state.terrainStyle === 'sentinel') updateSentinelLayer();
             applyViewVisibility();
             updateViewUI();
@@ -2473,14 +2476,20 @@
         const requestedRegion = (ctxRes.context.region || '').trim().toLowerCase();
         const urlOverrides = {};
         if (REGION_TITLES[requestedRegion]) urlOverrides.region = requestedRegion;
-        if (params.get('view') === 'terrain' || ctxRes.context.view === 'terrain') urlOverrides.view = 'terrain';
-        else if (params.get('view') === 'topo' || window.location.pathname === '/topo') {
+        const requestedView = params.get('view') || (window.location.pathname === '/topo' ? 'topo' : '');
+        if (requestedView === 'topo') {
             urlOverrides.view = 'terrain';
             urlOverrides.terrainStyle = 'topo';
-        } else if (params.get('view') === 'statistics') {
+        } else if (requestedView === 'terrain') {
+            urlOverrides.view = 'terrain';
+            urlOverrides.terrainStyle = 'map';
+        } else if (requestedView === 'statistics') {
             urlOverrides.view = 'statistics';
+        } else if (ctxRes.context.view === 'terrain') {
+            urlOverrides.view = 'terrain';
         }
-        const requestedLayer = (params.get('layer') || ctxRes.context.layer || '').trim();
+        // A saved layer belongs to the previous view, not an explicit guide URL.
+        const requestedLayer = (params.get('layer') || urlOverrides.terrainStyle || ctxRes.context.layer || '').trim();
         if (['map', 'topo', 'hypsometric', 'worldcover', 'sentinel', ...DERIVED_TERRAIN_LAYERS].includes(requestedLayer)) {
             urlOverrides.terrainStyle = requestedLayer;
         }

@@ -63,7 +63,13 @@ def test_help_navigation_search_tour(pages):
     for width in (320, 390, 768, 1366, 1920):
         page.set_viewport_size(dict(width=width, height=820))
         page.emulate_media(color_scheme="dark" if width in (390, 1366) else "light")
-        assert page.evaluate("document.documentElement.scrollWidth<=window.innerWidth+1"), width
+        scroll_width = page.evaluate("document.documentElement.scrollWidth")
+        assert scroll_width <= width + 1, (width, scroll_width)
+        if width == 320:
+            # Exercise wider font metrics even on desktops with narrow system fonts.
+            spacing = page.add_style_tag(content=".brand-title, #auth-top-btn span {letter-spacing: 1px}")
+            assert page.locator("#ga-mobile-toggle").evaluate("el => el.getBoundingClientRect().right <= innerWidth")
+            spacing.evaluate("el => el.remove()")
         page.click("#next")
     expect(page.locator("#tour")).to_be_hidden()
     page.select_option("#task", "studio")
@@ -103,7 +109,14 @@ def test_help_guide_destinations(pages):
             expect(target, key).to_be_visible()
             if key in ("manager", "data"):
                 target.click()
+            if key in ("terrain", "topo"):
+                # The buttons exist before the async DEM request can fall back to statistics.
+                expect(page.locator("#m3d-terrain-resolution")).to_contain_text("EGM2008", timeout=15000)
+                expect(target, key).to_have_attribute("aria-pressed", "true")
             if key == "topo":
+                page.reload(wait_until="domcontentloaded")
+                expect(page.locator("#m3d-terrain-resolution")).to_contain_text("EGM2008", timeout=15000)
+                expect(target).to_have_attribute("aria-pressed", "true")
                 if page.locator("#m3d-panel-toggle").get_attribute("aria-expanded") == "false":
                     page.click("#m3d-panel-toggle")
             if key in ("manager", "data", "teaching", "lab", "remote", "studio", "timeline", "topo", "education"):

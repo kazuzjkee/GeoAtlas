@@ -93,6 +93,15 @@ jobs:
           pip install -r requirements.txt
           pip install pytest pytest-asyncio httpx playwright
           playwright install --with-deps chromium
+      - name: Restore the Docker terrain cache for the 3D help guides
+        uses: actions/cache/restore@v5
+        with:
+          path: geodata/terrain
+          key: terrain-${{ hashFiles('scripts/terrain_manifest.json', 'scripts/topo_manifest.json') }}
+      - name: Verify DEM and contour archives before starting the browser server
+        run: |
+          python scripts/fetch_terrain_assets.py --manifest scripts/terrain_manifest.json --target-dir geodata/terrain
+          python scripts/fetch_terrain_assets.py --manifest scripts/topo_manifest.json --target-dir geodata/terrain
       - name: Run mandatory browser tests against isolated server
         shell: bash
         env:
@@ -134,7 +143,7 @@ jobs:
           cases = ET.parse("/tmp/mandatory.xml").findall(".//testcase")
           suites = {case.get("classname", "").split(".")[-1] for case in cases}
           expected = {"test_landing_browser", "test_navigation_browser", "test_legal_browser", "test_help_browser"}
-          if not expected <= suites or any(c.find("skipped") is not None for c in cases):
+          if len(cases) < 25 or not expected <= suites or any(c.find("skipped") is not None for c in cases):
               raise SystemExit("Mandatory Playwright suite missing or skipped")
           print(f"Mandatory Playwright: {len(cases)} passed, 0 skipped")
           PY

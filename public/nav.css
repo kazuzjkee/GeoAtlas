@@ -487,6 +487,15 @@
     }
 }
 
+/* Leave room for wider system fonts without shrinking the mobile controls. */
+@media (max-width: 360px) {
+    .top-navbar .nav-inner { padding-inline: 6px; gap: 4px; }
+    .top-navbar .brand-block,
+    .top-navbar .nav-actions { gap: 4px; }
+    .top-navbar .brand-text-link { padding-inline: 0; }
+    .top-navbar .brand-logo-wrap { padding-inline: 3px; }
+}
+
 /* Shared GeoAtlas Footer */
 .ga-site-footer {
     margin-top: 28px;
