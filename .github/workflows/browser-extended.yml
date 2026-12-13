@@ -1,0 +1,90 @@
+name: Extended Browser Tests
+
+on:
+  schedule:
+    - cron: "0 4 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-extended-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser-extended:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install runtime and Playwright dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install pytest playwright
+          playwright install --with-deps chromium
+
+      - name: Run extended Playwright browser suites against isolated server
+        shell: bash
+        env:
+          GEOATLAS_DATA_DIR: /tmp/geoatlas-extended-browser-data
+          DUEL_DATA_DIR: /tmp/geoatlas-extended-browser-data
+          GEOATLAS_BROWSER_URL: http://127.0.0.1:8000
+          GEOATLAS_LEGAL_BROWSER_DATA_DIR: /tmp/geoatlas-extended-browser-data
+          GEOATLAS_UX32_DATA_DIR: /tmp/geoatlas-extended-browser-data
+          GEOATLAS_ATLAS_BROWSER_DATA_DIR: /tmp/geoatlas-extended-browser-data
+          GEOATLAS_EDU_BROWSER_DATA_DIR: /tmp/geoatlas-extended-browser-data
+          GEOATLAS_STUDIO_BROWSER_DATA_DIR: /tmp/geoatlas-extended-browser-data
+          GEOATLAS_TIMELINE_BROWSER_DATA_DIR: /tmp/geoatlas-extended-browser-data
+          GEOATLAS_BROWSER_CHANNEL: chromium
+          ENVIRONMENT: development
+          CSRF_TRUSTED_ORIGINS: http://127.0.0.1:8000
+          GEOATLAS_REGISTRATION_ENABLED: "true"
+          MAIL_PROVIDER: mock
+          GEOATLAS_APP_VERSION: "3.8.0"
+        run: |
+          set -euo pipefail
+          mkdir -p "$GEOATLAS_DATA_DIR"
+          uvicorn server:app --host 127.0.0.1 --port 8000 > /tmp/geoatlas-extended-uvicorn.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+          python - <<'PY'
+          import time, urllib.request
+          for _ in range(60):
+              try:
+                  with urllib.request.urlopen("http://127.0.0.1:8000/api/health", timeout=2) as r:
+                      if r.status == 200:
+                          break
+              except Exception:
+                  time.sleep(0.5)
+          else:
+              raise SystemExit("Isolated server did not become healthy in time")
+          PY
+          pytest -v \
+            tests/test_studio_browser.py \
+            tests/test_timeline_browser.py \
+            tests/test_laboratory_browser.py \
+            tests/test_education_browser.py \
+            tests/test_atlases_browser.py \
+            tests/test_ux_32_browser.py \
+            tests/test_worldcover_browser.py \
+            tests/test_passport_mobile_browser.py \
+            tests/test_map_workspace_browser.py \
+            tests/test_statistics_browser.py \
+            tests/test_release_rc_browser.py
+
+      - name: Upload extended browser diagnostics on failure
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: extended-browser-diagnostics
+          path: /tmp/geoatlas-extended-uvicorn.log
+          if-no-files-found: ignore

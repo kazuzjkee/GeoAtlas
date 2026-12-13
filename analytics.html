@@ -227,9 +227,14 @@
                 <span class="eyebrow">Научно-учебный модуль</span>
                 <h1 class="page-title">Аналитика территорий Юга России</h1>
                 <p class="page-desc">Муниципальные временные ряды (БД ПМО Росстата и опубликованные наборы), спутниковый земной покров (ESA WorldCover 10m) и сопоставление муниципальных образований.</p>
-                <p><a href="/timeline">⏳ Открыть интерактивный атлас во времени</a></p>
+                <div class="an-cross-links" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;max-width:100%;box-sizing:border-box;">
+                    <a id="an-open-timeline" class="btn btn-sm" style="max-width:100%;box-sizing:border-box;padding:3px 8px;font-size:0.78rem;min-height:28px;" href="/timeline">⏳ Атлас во времени</a>
+                    <a id="an-open-studio" class="btn btn-sm" style="max-width:100%;box-sizing:border-box;padding:3px 8px;font-size:0.78rem;min-height:28px;" href="/studio">🎨 Map Studio</a>
+                    <a id="an-open-lab" class="btn btn-sm" style="max-width:100%;box-sizing:border-box;padding:3px 8px;font-size:0.78rem;min-height:28px;" href="/laboratory">🧪 Лаборатория</a>
+                </div>
             </div>
         </div>
+        <div id="an-ctx-banner"></div>
 
         <div class="tabs-bar" role="tablist" aria-label="Разделы аналитики">
             <button type="button" class="tab-btn active" role="tab" aria-selected="true" id="tab-btn-historical" data-an-tab="tab-historical" onclick="switchAnalyticsTab('tab-historical')">🕰️ Исторические карты</button>

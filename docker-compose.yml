@@ -32,6 +32,13 @@ services:
     volumes:
       - geoatlas_data:/app/data
       - geoatlas_backups:/app/backups
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     init: true
     stop_grace_period: 30s
     logging:
@@ -53,6 +60,13 @@ services:
     volumes:
       - geoatlas_data:/app/data
       - geoatlas_backups:/app/backups
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     init: true
     stop_grace_period: 30s
     logging:

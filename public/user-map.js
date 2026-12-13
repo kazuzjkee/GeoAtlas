@@ -2,10 +2,20 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const slug = location.pathname.split('/').pop();
-  const status = message => { $('um-status').textContent = message; };
-  if (!/^map-[0-9a-f]{32}$/.test(slug)) { status('Карта не найдена'); return; }
-
   const ws = window.GeoAtlasWorkspace;
+  const status = message => { $('um-status').textContent = message; };
+  if (!/^map-[0-9a-f]{32}$/.test(slug)) {
+    status('Карта не найдена');
+    ws?.showContextBanner(document.querySelector('.um-shell'), {
+      code: 'invalid_user_map',
+      severity: 'error',
+      title: 'Некорректный адрес пользовательской карты',
+      message: 'Указанный идентификатор карты не соответствует формату опубликованных карт.',
+      actions: [{ label: '← Все регионы', href: '/#regions-section' }, { label: 'Учебный кабинет', href: '/education' }],
+    });
+    return;
+  }
+
   const stateId = `user_map:${slug}`;
   const saved = ws ? ws.state.load(stateId, { layers: { polygons: true, labels: false, opacity: 0.35 } }, {}) : { layers: { polygons: true, labels: false, opacity: 0.35 } };
 
@@ -82,6 +92,8 @@
     status(`${label(layer.feature)} · ID: ${p.id ?? '—'}`);
     showStatistics();
     if (ws && mapMeta) {
+      const hasStats = Boolean(statistics && Object.keys(statistics.catalog || {}).length);
+      const effectiveCaps = { ...(mapMeta.capabilities || {}), statistics: hasStats };
       ws.showObjectCard($('um-object-card'), {
         name: label(layer.feature),
         type_label: 'Объект импортированной карты',
@@ -89,9 +101,9 @@
         region_title: mapMeta.title,
         metrics: { object_id: p.id, license: mapMeta.license },
         source: mapMeta.source,
-        capabilities: mapMeta.capabilities || {},
+        capabilities: effectiveCaps,
       }, {
-        capabilities: mapMeta.capabilities || {},
+        capabilities: effectiveCaps,
         onClose: () => { selectedLayer = null; applyPolygonStyles(); },
       });
     }
@@ -149,15 +161,39 @@
 
   map.on('moveend zoomend', saveViewState);
 
+  function updateUserMapCapabilityNote() {
+    const noteEl = document.querySelector('.um-note');
+    if (!noteEl || !mapMeta) return;
+    const supported = ['просмотр и поиск объектов'];
+    if (mapMeta.capabilities?.practicum) supported.push('практикум на карте');
+    if (statistics && Object.keys(statistics.catalog || {}).length) supported.push('подключённая статистика');
+    noteEl.textContent = `Доступно для этой пользовательской карты: ${supported.join(', ')}. Инструменты встроенных регионов (паспорта МО, Map Studio, Атлас во времени, 3D-рельеф DEM, спутниковый анализ Sentinel-2, Пространственная лаборатория) для импортированных карт не поддерживаются.`;
+  }
+
   Promise.all([
-    fetch(`/api/user-maps/${slug}`, { credentials: 'same-origin', cache: 'no-store' }).then(r => { if (!r.ok) throw Error(`HTTP ${r.status}`); return r.json(); }),
-    fetch(`/api/user-maps/${slug}/geometry`, { credentials: 'same-origin' }).then(r => { if (!r.ok) throw Error(`HTTP ${r.status}`); return r.json(); })
+    fetch(`/api/user-maps/${slug}`, { credentials: 'same-origin', cache: 'no-store' }).then(async r => {
+      if (!r.ok) { const d = await r.json().catch(() => ({})); const e = Error(d.detail || `HTTP ${r.status}`); e.status = r.status; throw e; }
+      return r.json();
+    }),
+    fetch(`/api/user-maps/${slug}/geometry`, { credentials: 'same-origin' }).then(async r => {
+      if (!r.ok) { const d = await r.json().catch(() => ({})); const e = Error(d.detail || `HTTP ${r.status}`); e.status = r.status; throw e; }
+      return r.json();
+    })
   ]).then(([meta, data]) => {
     mapMeta = meta;
+    updateUserMapCapabilityNote();
+    ws?.context?.save({
+      region: slug,
+      regionTitle: meta.title,
+      module: 'user_map',
+      label: meta.title,
+      path: `/region/${encodeURIComponent(slug)}`,
+    });
     const loadStatistics = async () => {
       const response = await fetch('/api/user-maps/' + slug + '/statistics');
       if (!response.ok) throw Error('Статистика карты недоступна');
       statistics = await response.json();
+      updateUserMapCapabilityNote();
       const box = $('um-stats'), menu = document.createElement('select');
       box.replaceChildren();
       box.hidden = true;
@@ -214,5 +250,14 @@
     $('um-practicum').hidden = !meta.capabilities.practicum;
     status(`Загружено объектов: ${order.length}.`);
     window.GeoAtlasTelemetry?.open(`user_map:${slug}`);
-  }).catch(error => { status(`Не удалось открыть карту: ${error.message}`); });
+  }).catch(error => {
+    status(`Не удалось открыть карту: ${error.message}`);
+    ws?.showContextBanner(document.querySelector('.um-shell'), {
+      code: error.status === 404 ? 'not_found' : (error.status === 409 ? 'archived' : 'unavailable'),
+      severity: 'error',
+      title: error.status === 404 ? 'Пользовательская карта не найдена или скрыта' : 'Пользовательская карта временно недоступна',
+      message: error.message,
+      actions: [{ label: '← Все регионы', href: '/#regions-section' }, { label: 'Учебный кабинет', href: '/education' }],
+    });
+  });
 })();

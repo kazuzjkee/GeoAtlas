@@ -535,7 +535,12 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
 )
-app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=4)
+try:
+    _gzip_level = int(os.environ.get("GEOATLAS_GZIP_LEVEL", "4").strip())
+except ValueError:
+    _gzip_level = 4
+_gzip_level = max(1, min(9, _gzip_level))
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=_gzip_level)
 
 def _normalize_origin(raw_url: Optional[str]) -> Optional[str]:
     if not raw_url:
@@ -3059,7 +3064,7 @@ def get_admin_system_health(
     return {
         "checked_at_msk": checked_at_msk,
         "app_status": "ok" if db_ok else "degraded",
-        "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "3.6.0",
+        "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "3.8.0",
         "git_commit": git_commit if git_commit and git_commit != "unknown" else None,
         "image_build_date": os.environ.get("GEOATLAS_BUILD_DATE") or None,
         "app_started_at_msk": datetime.fromtimestamp(started_at, msk).strftime("%Y-%m-%d %H:%M:%S"),
@@ -3183,7 +3188,7 @@ def get_admin_overview(
         "system": {
             "checked_at_msk": health["checked_at_msk"],
             "app_status": health["app_status"],
-            "app_version": health.get("app_version", "3.6.0"),
+            "app_version": health.get("app_version", "3.8.0"),
             "sqlite_ok": health["sqlite_ok"],
             "geodata_available": health["geodata_available"],
             "worldcover_mbtiles_ok": health["geodata"]["worldcover_mbtiles_ok"],

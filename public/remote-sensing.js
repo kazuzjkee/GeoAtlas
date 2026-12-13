@@ -192,6 +192,7 @@
   }
   async function inspectMunicipality(oktmo) {
     state.selected = oktmo; $('rs-csv').disabled = !available($('rs-period').value);
+    syncRsContext(true);
     state.muniAbort?.abort();
     const muniCtrl = state.muniAbort = new AbortController();
     const signal = AbortSignal.any ? AbortSignal.any([pageAbort.signal, muniCtrl.signal]) : muniCtrl.signal;
@@ -223,7 +224,34 @@
     }
     redraw();
   }
-  function redraw() { state.maps.forEach(applyMap); updateLegend(); updateMeta(); compareLayout();
+  function syncRsContext(save = false) {
+    const ws = window.GeoAtlasWorkspace;
+    if (!ws?.context) return;
+    const period = $('rs-period')?.value || 'spring';
+    const curMode = mode();
+    const labLink = document.querySelector('.rs-actions a[href^="/laboratory"]');
+    if (labLink) {
+      labLink.href = ws.context.buildUrl('/laboratory', {
+        region: state.region,
+        oktmo: state.selected || '',
+        layer: 'sentinel',
+        period,
+        mode: curMode,
+      });
+    }
+    if (save) {
+      ws.context.save({
+        region: state.region,
+        oktmo: state.selected || '',
+        period,
+        mode: curMode,
+        layer: 'sentinel',
+        module: 'remote-sensing',
+        path: ws.context.buildUrl('/remote-sensing', { region: state.region, oktmo: state.selected || '', period, mode: curMode }),
+      });
+    }
+  }
+  function redraw() { state.maps.forEach(applyMap); updateLegend(); updateMeta(); compareLayout(); syncRsContext(true);
     if (state.selectedPoint) inspectPoint(...state.selectedPoint); if (state.selected) inspectMunicipality(state.selected); }
 
   async function exportPng() {
@@ -267,9 +295,16 @@
     catch (error) { if (!isAbort(error)) status(`Каталог недоступен: ${error.message}`); return; }
     const ws = window.GeoAtlasWorkspace;
     const params = new URLSearchParams(location.search);
-    const reqReg = params.get('region');
+    const ctxRes = ws?.context
+      ? ws.context.resolve('remote-sensing', { defaults: { region: 'rostov' } })
+      : { context: { region: params.get('region') || 'rostov', oktmo: params.get('oktmo') || '', period: params.get('period') || '', mode: params.get('mode') || '' }, notice: null };
+    if (ws && ctxRes.notice) {
+      ws.showContextBanner(document.querySelector('.rs-shell'), ctxRes.notice);
+    }
+    const reqReg = ctxRes.context.region;
     const overrides = (reqReg && state.catalog.regions[reqReg]) ? { region: reqReg } : {};
-    const restored = ws ? ws.state.load('remote-sensing', { region: 'rostov' }, overrides) : { region: overrides.region || 'rostov' };
+    if (ctxRes.context.mode) overrides.mode = ctxRes.context.mode;
+    const restored = ws ? ws.state.load('remote-sensing', { region: 'rostov' }, overrides) : { region: overrides.region || 'rostov', mode: overrides.mode };
     state.region = state.catalog.regions[restored.region] ? restored.region : 'rostov';
     $('rs-region').value = state.region;
     if (restored.mode && Array.from($('rs-mode').options).some(o => o.value === restored.mode)) {
@@ -278,7 +313,10 @@
     for (const id of ['rs-period', 'rs-period-b']) {
       Object.entries(state.catalog.regions[state.region]).forEach(([period, info]) => {
         const option = new Option(`${titles[period]} · ${info.date.slice(0, 10)}`, period); $(id).add(option); }); }
-    $('rs-period').value = 'spring'; $('rs-period-b').value = 'summer';
+    const reqPeriod = ctxRes.context.period;
+    $('rs-period').value = (reqPeriod && state.catalog.regions[state.region]?.[reqPeriod]) ? reqPeriod : 'spring';
+    $('rs-period-b').value = 'summer';
+    const initialOktmo = /^\d{8}$/.test(ctxRes.context.oktmo || '') ? ctxRes.context.oktmo : '';
     state.maps = [createMap('rs-map-a'), createMap('rs-map-b')];
     $('rs-region').onchange = async () => { for (const id of ['rs-period', 'rs-period-b']) {
       $(id).replaceChildren(); Object.entries(state.catalog.regions[$('rs-region').value]).forEach(([period, info]) =>
@@ -319,9 +357,11 @@
           }
           if (state.maps[0]) ws.adaptMap(state.maps[0]).focus(item);
           ws.showObjectCard($('rs-object-card'), item, {
-            capabilities: { passport: Boolean(item.oktmo), laboratory: true, analytics: Boolean(item.oktmo), terrain3d: Boolean(item.oktmo) },
+            capabilities: { passport: Boolean(item.oktmo), laboratory: true, analytics: Boolean(item.oktmo), terrain3d: Boolean(item.oktmo), studio: true, timeline: true },
+            layer: 'sentinel',
             onClose: () => ws.showObjectCard($('rs-object-card'), null),
           });
+          if (item.oktmo) inspectMunicipality(item.oktmo);
         },
       });
       ws.mountExportMenu($('rs-ws-export'), [
@@ -361,6 +401,8 @@
       observer.disconnect();
     }, { once: true });
     await changeRegion();
+    if (initialOktmo) await inspectMunicipality(initialOktmo);
+    syncRsContext(true);
   }
   main();
 })();

@@ -61,7 +61,19 @@
   const option = (select, value, text) => select.add(new Option(text, value));
   const setOptions = (select, entries, chosen) => { select.replaceChildren(); entries.forEach(([value, label]) => option(select, String(value), label));
     if (chosen != null && entries.some(([value]) => String(value) === String(chosen))) select.value = String(chosen); };
-  const memo = async (map, key, loader) => { if (!map.has(key)) map.set(key, loader().catch(error => { map.delete(key); throw error; })); return map.get(key); };
+  const memo = async (map, key, loader) => {
+    if (!map.has(key)) map.set(key, loader().catch(error => { map.delete(key); throw error; }));
+    try { return await map.get(key); }
+    catch (error) {
+      if (error?.name === 'AbortError' && !state.abort?.signal?.aborted) {
+        map.delete(key);
+        const retry = loader().catch(err => { map.delete(key); throw err; });
+        map.set(key, retry);
+        return await retry;
+      }
+      throw error;
+    }
+  };
   const anySignal = () => state.abort?.signal;
   const style = () => ({ version: 8, sources: {
     light: { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, attribution: '© Esri' },
@@ -435,6 +447,7 @@
       }
       secondaryOptions(); await secondaryDataset(signal); if (sequence !== state.sequence) return;
       updateDataMeta(); await classify(); await updateOverlays();
+      syncStudioContext();
       window.GeoAtlasTelemetry?.open(`studio:${state.region}`);
     } catch (error) { if (error.name !== 'AbortError' && sequence === state.sequence) status(error.message, true); }
   }
@@ -736,7 +749,9 @@
           }
           if (state.map) ws.adaptMap(state.map).focus(item);
           ws.showObjectCard($('st-object-card'), item, {
-            capabilities: { passport: Boolean(item.oktmo), laboratory: true, analytics: Boolean(item.oktmo), terrain3d: Boolean(item.oktmo) },
+            capabilities: { passport: Boolean(item.oktmo), laboratory: true, analytics: Boolean(item.oktmo), terrain3d: Boolean(item.oktmo), timeline: true },
+            indicator: state.source === 'history' ? state.indicator : '',
+            year: state.year,
             onClose: () => ws.showObjectCard($('st-object-card'), null),
           });
         },
@@ -791,19 +806,58 @@
       observer.disconnect();
     }, { once: true });
   }
+  function syncStudioContext() {
+    const ws = window.GeoAtlasWorkspace;
+    if (!ws?.context) return;
+    const ctx = {
+      region: state.region,
+      oktmo: state.selected || '',
+      source: state.source,
+      indicator: state.source === 'custom' ? '' : (state.indicator || ''),
+      year: state.year || '',
+    };
+    const tlLink = $('st-open-timeline');
+    const labLink = $('st-open-lab');
+    if (tlLink) tlLink.href = ws.context.buildUrl('/timeline', { region: ctx.region, oktmo: ctx.oktmo, indicator: state.source === 'history' ? ctx.indicator : '', year: state.source === 'history' ? ctx.year : '' });
+    if (labLink) labLink.href = ws.context.buildUrl('/laboratory', { region: ctx.region, oktmo: ctx.oktmo, layer: state.source === 'landcover' ? 'worldcover' : (state.source === 'terrain' ? 'hypsometric' : 'stats') });
+    if (!state.assignment && !state.projectId && !state.pendingSnapshot) {
+      ws.context.save({
+        ...ctx,
+        module: 'studio',
+        label: state.data?.name || '',
+        path: ws.context.buildUrl('/studio', ctx),
+      });
+    }
+  }
   async function start() {
     const ws = window.GeoAtlasWorkspace;
-    const overrides = {};
-    if (regions.has(params.get('region'))) overrides.region = params.get('region');
-    if (params.get('indicator')) overrides.indicator = params.get('indicator');
     const projectId = params.get('project');
-    if (ws && !(projectId && /^\d+$/.test(projectId))) {
+    const isPinned = Boolean((projectId && /^\d+$/.test(projectId)) || params.get('assignment'));
+    const ctxRes = ws?.context
+      ? ws.context.resolve('studio', { defaults: { region: 'rostov', source: 'history', indicator: 'population_density' }, pinned: isPinned })
+      : { context: { region: regions.has(params.get('region')) ? params.get('region') : 'rostov', source: params.get('source') || 'history', indicator: params.get('indicator') || 'population_density', year: params.get('year') || '', oktmo: params.get('oktmo') || '' }, notice: null };
+    if (ws && ctxRes.notice && !isPinned) {
+      ws.showContextBanner($('st-ctx-banner'), ctxRes.notice);
+    }
+    const overrides = {};
+    if (regions.has(ctxRes.context.region)) overrides.region = ctxRes.context.region;
+    if (ctxRes.context.indicator) overrides.indicator = ctxRes.context.indicator;
+    if (ws && !isPinned) {
+      const domRegion = $('st-region')?.value;
       const restored = ws.state.load('studio', { region: 'rostov' }, overrides);
-      if (regions.has(restored.region)) {
+      if (domRegion && domRegion !== 'rostov' && regions.has(domRegion) && !params.get('region')) {
+        state.region = domRegion;
+      } else if (regions.has(restored.region)) {
         state.region = restored.region;
         $('st-region').value = restored.region;
       }
       if (restored.indicator) state.indicator = restored.indicator;
+      if (ctxRes.context.source && ['history', 'terrain', 'landcover'].includes(ctxRes.context.source)) {
+        state.source = ctxRes.context.source;
+        $('st-source').value = state.source;
+      }
+      if (ctxRes.context.year) state.year = String(ctxRes.context.year);
+      if (ctxRes.context.oktmo) state.selected = ctxRes.context.oktmo;
     }
     controls(); initMap(); await educationContext();
     ws?.watchStatistics?.(() => {
@@ -811,10 +865,23 @@
       cache.series.clear();
       if (state.source === 'history' && !revision().version) return load();
     });
-    if (projectId && /^\d+$/.test(projectId)) await openProject(projectId);
+    if (projectId && /^\d+$/.test(projectId)) {
+      try { await openProject(projectId); }
+      catch (err) {
+        status(err.message, true);
+        ws?.showContextBanner($('st-ctx-banner'), {
+          code: err.status === 404 ? 'not_found' : 'project_unavailable',
+          severity: 'error',
+          title: 'Сохранённая карта недоступна',
+          message: err.message,
+          actions: [{ label: '← Вернуться в кабинет', href: '/education' }],
+        });
+      }
+    }
     else { showSource(); await load(true); }
-    $('st-region')?.addEventListener('change', () => ws && ws.state.save('studio', { region: state.region }));
-    $('st-indicator')?.addEventListener('change', () => ws && ws.state.save('studio', { indicator: state.indicator }));
+    $('st-region')?.addEventListener('change', () => { ws && ws.state.save('studio', { region: state.region }); syncStudioContext(); });
+    $('st-indicator')?.addEventListener('change', () => { ws && ws.state.save('studio', { indicator: state.indicator }); syncStudioContext(); });
+    $('st-year')?.addEventListener('change', syncStudioContext);
     window._studioReady = true;
   }
   start().catch(error => status(error.message, true));

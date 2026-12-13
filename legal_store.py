@@ -22,6 +22,25 @@ VALID_CONSENT_PURPOSES = (
     "optional_notifications",
 )
 VALID_REPORT_TARGETS = ("atlas", "lab_project", "comment", "other")
+VALID_FEEDBACK_CATEGORIES = (
+    "map_layer",
+    "data_stats",
+    "ui_a11y",
+    "auth_access",
+    "performance",
+    "education",
+    "other",
+)
+VALID_FEEDBACK_STATUSES = ("new", "in_review", "resolved", "closed")
+FEEDBACK_CATEGORY_LABELS = {
+    "map_layer": "Карта и слои",
+    "data_stats": "Данные и статистика",
+    "ui_a11y": "Интерфейс и доступность",
+    "auth_access": "Вход и доступ",
+    "performance": "Производительность",
+    "education": "Обучение и задания",
+    "other": "Другое",
+}
 CONSENT_PROOF_RETENTION_DAYS = 1095  # 3 years (ГК РФ ст. 196, ч. 3 ст. 9 152-ФЗ)
 
 
@@ -1010,3 +1029,212 @@ def resolve_content_report_admin(admin_id: int, report_id: str, *, action: str, 
         )
     db.record_audit_event("content_report_resolved", actor_role="admin", summary=f"Жалоба {report_id}: {action}")
     return {"id": report_id, "status": new_status, "admin_note": note, "updated_at": now}
+
+
+def _parse_feedback_history(raw: Any) -> list[dict[str, Any]]:
+    if isinstance(raw, list):
+        return [item for item in raw if isinstance(item, dict)]
+    try:
+        parsed = json.loads(raw or "[]")
+        return [item for item in parsed if isinstance(item, dict)] if isinstance(parsed, list) else []
+    except Exception:
+        return []
+
+
+def _sanitize_feedback_module(raw: Any) -> str:
+    txt = _clean(raw, field="Модуль", max_len=120, required=False)
+    # Strip query strings and fragments so tokens/params are never stored in metadata
+    txt = txt.split("?", 1)[0].split("#", 1)[0].strip()
+    return txt[:80]
+
+
+def create_technical_feedback(
+    user_id: int | None,
+    *,
+    category: str,
+    summary: str,
+    details: str = "",
+    module: str = "",
+    app_version: str = "",
+    region: str = "",
+) -> dict[str, Any]:
+    cat = str(category or "").strip().lower()
+    if cat not in VALID_FEEDBACK_CATEGORIES:
+        raise LegalError(400, "Недопустимая категория технического обращения")
+    clean_summary = _clean(summary, field="Краткое описание проблемы", max_len=200, required=True)
+    clean_details = _clean(details, field="Подробности и шаги воспроизведения", max_len=2000, required=False)
+    clean_module = _sanitize_feedback_module(module)
+    clean_version = _clean(app_version, field="Версия приложения", max_len=40, required=False)
+    clean_region = _clean(region, field="Регион", max_len=80, required=False)
+    fb_id = f"fb_{uuid.uuid4().hex[:12]}"
+    now = time.time()
+    history = [
+        {
+            "ts": now,
+            "actor_role": "user",
+            "from_status": None,
+            "to_status": "new",
+            "note": "Обращение зарегистрировано",
+        }
+    ]
+    with _transaction() as conn:
+        conn.execute(
+            """INSERT INTO technical_feedback
+               (id, user_id, category, module, app_version, region, summary, details,
+                status, admin_note, history_json, reviewed_by, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'new', '', ?, NULL, ?, ?)""",
+            (
+                fb_id,
+                user_id,
+                cat,
+                clean_module,
+                clean_version,
+                clean_region,
+                clean_summary,
+                clean_details,
+                json.dumps(history, ensure_ascii=False),
+                now,
+                now,
+            ),
+        )
+    db.record_audit_event(
+        "technical_feedback_created",
+        actor_role="user",
+        summary=f"Техническое обращение {fb_id} ({cat})",
+        meta={"feedback_id": fb_id, "category": cat, "module": clean_module},
+    )
+    return {
+        "id": fb_id,
+        "category": cat,
+        "category_label": FEEDBACK_CATEGORY_LABELS.get(cat, cat),
+        "module": clean_module,
+        "app_version": clean_version,
+        "region": clean_region,
+        "summary": clean_summary,
+        "details": clean_details,
+        "status": "new",
+        "admin_note": "",
+        "history": history,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+
+def list_user_technical_feedback(user_id: int, limit: int = 50) -> list[dict[str, Any]]:
+    lim = max(1, min(int(limit), 100))
+    with _read_conn() as conn:
+        rows = conn.execute(
+            """SELECT id, category, module, app_version, region, summary, details,
+                      status, admin_note, history_json, created_at, updated_at
+               FROM technical_feedback
+               WHERE user_id=?
+               ORDER BY created_at DESC
+               LIMIT ?""",
+            (user_id, lim),
+        ).fetchall()
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        item = dict(r)
+        item["category_label"] = FEEDBACK_CATEGORY_LABELS.get(item["category"], item["category"])
+        item["history"] = _parse_feedback_history(item.pop("history_json", "[]"))
+        out.append(item)
+    return out
+
+
+def list_technical_feedback_admin(
+    *,
+    status: str = "",
+    category: str = "",
+    limit: int = 200,
+) -> dict[str, Any]:
+    st = str(status or "").strip().lower()
+    cat = str(category or "").strip().lower()
+    if st and st not in VALID_FEEDBACK_STATUSES:
+        raise LegalError(400, "Недопустимый фильтр статуса")
+    if cat and cat not in VALID_FEEDBACK_CATEGORIES:
+        raise LegalError(400, "Недопустимый фильтр категории")
+    lim = max(1, min(int(limit), 500))
+    clauses: list[str] = []
+    params: list[Any] = []
+    if st:
+        clauses.append("f.status = ?")
+        params.append(st)
+    if cat:
+        clauses.append("f.category = ?")
+        params.append(cat)
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    with _read_conn() as conn:
+        rows = conn.execute(
+            f"""SELECT f.*, u.email AS reporter_email, u.full_name AS reporter_name
+                FROM technical_feedback f
+                LEFT JOIN users u ON u.id = f.user_id
+                {where}
+                ORDER BY f.created_at DESC
+                LIMIT ?""",
+            (*params, lim),
+        ).fetchall()
+        count_rows = conn.execute(
+            "SELECT status, COUNT(*) AS cnt FROM technical_feedback GROUP BY status"
+        ).fetchall()
+    counts = {s: 0 for s in VALID_FEEDBACK_STATUSES}
+    for cr in count_rows:
+        if cr["status"] in counts:
+            counts[cr["status"]] = int(cr["cnt"])
+    counts["total"] = sum(counts.values())
+    items: list[dict[str, Any]] = []
+    for r in rows:
+        item = dict(r)
+        item["category_label"] = FEEDBACK_CATEGORY_LABELS.get(item["category"], item["category"])
+        item["history"] = _parse_feedback_history(item.pop("history_json", "[]"))
+        items.append(item)
+    return {"items": items, "counts": counts}
+
+
+def update_technical_feedback_admin(
+    admin_id: int | None,
+    feedback_id: str,
+    *,
+    status: str,
+    admin_note: str = "",
+) -> dict[str, Any]:
+    st = str(status or "").strip().lower()
+    if st not in VALID_FEEDBACK_STATUSES:
+        raise LegalError(400, "Допустимые статусы: new, in_review, resolved, closed")
+    clean_note = _clean(admin_note, field="Комментарий администратора", max_len=1500, required=False)
+    reviewer_id = int(admin_id) if admin_id and int(admin_id) > 0 else None
+    now = time.time()
+    with _transaction() as conn:
+        row = conn.execute("SELECT * FROM technical_feedback WHERE id=?", (feedback_id,)).fetchone()
+        if not row:
+            raise LegalError(404, "Техническое обращение не найдено")
+        history = _parse_feedback_history(row["history_json"])
+        history.append(
+            {
+                "ts": now,
+                "actor_id": reviewer_id,
+                "actor_role": "admin",
+                "from_status": row["status"],
+                "to_status": st,
+                "note": clean_note,
+            }
+        )
+        conn.execute(
+            """UPDATE technical_feedback
+               SET status=?, admin_note=?, history_json=?, reviewed_by=?, updated_at=?
+               WHERE id=?""",
+            (st, clean_note, json.dumps(history, ensure_ascii=False), reviewer_id, now, feedback_id),
+        )
+    db.record_audit_event(
+        "technical_feedback_updated",
+        actor_role="admin",
+        summary=f"Техническое обращение {feedback_id}: {row['status']} -> {st}",
+        meta={"feedback_id": feedback_id, "from_status": row["status"], "to_status": st},
+    )
+    return {
+        "id": feedback_id,
+        "status": st,
+        "admin_note": clean_note,
+        "history": history,
+        "reviewed_by": reviewer_id,
+        "updated_at": now,
+    }

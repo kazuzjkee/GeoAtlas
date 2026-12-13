@@ -593,8 +593,12 @@
             el.cardAnalytics.href = `/analytics?region=${encodeURIComponent(state.region)}&oktmo=${encodeURIComponent(props.oktmo)}`;
         }
         if ($('m3d-card-lab')) {
-            $('m3d-card-lab').href = `/laboratory?region=${encodeURIComponent(state.region)}&oktmo=${encodeURIComponent(props.oktmo)}`;
+            const labLayer = state.view === 'terrain' ? (state.terrainStyle === 'map' || state.terrainStyle === 'topo' ? 'hypsometric' : state.terrainStyle) : 'stats';
+            $('m3d-card-lab').href = window.GeoAtlasWorkspace?.context
+                ? window.GeoAtlasWorkspace.context.buildUrl('/laboratory', { region: state.region, oktmo: props.oktmo, layer: labLayer, indicator: state.indicator, year: props.year })
+                : `/laboratory?region=${encodeURIComponent(state.region)}&oktmo=${encodeURIComponent(props.oktmo)}&layer=${encodeURIComponent(labLayer)}`;
         }
+        persistM3dState();
     }
 
     function clearSelection() {
@@ -1083,6 +1087,29 @@
             mode: state.mode,
             indicator: state.indicator,
         });
+        if (window.GeoAtlasWorkspace.context) {
+            const ok = state.selected?.oktmo || state.selected?.properties?.oktmo || '';
+            const label = state.selected?.name || state.selected?.properties?.name || '';
+            const layer = state.view === 'terrain' ? state.terrainStyle : '';
+            window.GeoAtlasWorkspace.context.save({
+                region: state.region,
+                oktmo: ok,
+                view: state.view,
+                layer,
+                indicator: state.indicator,
+                year: state.year || undefined,
+                module: 'maps3d',
+                label,
+                path: window.GeoAtlasWorkspace.context.buildUrl('/maps3d', {
+                    region: state.region,
+                    view: state.view,
+                    layer,
+                    oktmo: ok,
+                    indicator: state.view === 'statistics' ? state.indicator : '',
+                    year: state.view === 'statistics' ? state.year : '',
+                }),
+            });
+        }
     }
 
     function setupM3dWorkspace() {
@@ -1678,7 +1705,10 @@
                 el.cardAnalytics.href = `/analytics?region=${encodeURIComponent(state.region)}&oktmo=${encodeURIComponent(oktmo)}`;
             }
             if ($('m3d-card-lab')) {
-                $('m3d-card-lab').href = `/laboratory?region=${encodeURIComponent(state.region)}&oktmo=${encodeURIComponent(oktmo)}`;
+                const labLayer = state.terrainStyle === 'map' || state.terrainStyle === 'topo' ? 'hypsometric' : state.terrainStyle;
+                $('m3d-card-lab').href = window.GeoAtlasWorkspace?.context
+                    ? window.GeoAtlasWorkspace.context.buildUrl('/laboratory', { region: state.region, oktmo, layer: labLayer })
+                    : `/laboratory?region=${encodeURIComponent(state.region)}&oktmo=${encodeURIComponent(oktmo)}&layer=${encodeURIComponent(labLayer)}`;
             }
         } catch (err) { /* ignore optional card error */ }
     }
@@ -2433,24 +2463,30 @@
         el.toolbarYear = $('m3d-toolbar-year');
 
         const params = new URLSearchParams(window.location.search);
-        const requestedRegion = (params.get('region') || '').trim().toLowerCase();
+        const ws = window.GeoAtlasWorkspace;
+        const ctxRes = ws?.context
+            ? ws.context.resolve('maps3d', { defaults: { region: 'rostov', view: window.location.pathname === '/topo' ? 'terrain' : 'statistics', indicator: 'population_avg' } })
+            : { context: { region: (params.get('region') || 'rostov').trim().toLowerCase(), oktmo: (params.get('oktmo') || '').trim(), view: params.get('view') || '', layer: params.get('layer') || '', indicator: params.get('indicator') || '', year: params.get('year') || '' }, notice: null };
+        if (ws && ctxRes.notice) {
+            ws.showContextBanner(el.shell || document.querySelector('main'), ctxRes.notice);
+        }
+        const requestedRegion = (ctxRes.context.region || '').trim().toLowerCase();
         const urlOverrides = {};
         if (REGION_TITLES[requestedRegion]) urlOverrides.region = requestedRegion;
-        if (params.get('view') === 'terrain') urlOverrides.view = 'terrain';
+        if (params.get('view') === 'terrain' || ctxRes.context.view === 'terrain') urlOverrides.view = 'terrain';
         else if (params.get('view') === 'topo' || window.location.pathname === '/topo') {
             urlOverrides.view = 'terrain';
             urlOverrides.terrainStyle = 'topo';
         } else if (params.get('view') === 'statistics') {
             urlOverrides.view = 'statistics';
         }
-        const requestedLayer = (params.get('layer') || '').trim();
+        const requestedLayer = (params.get('layer') || ctxRes.context.layer || '').trim();
         if (['map', 'topo', 'hypsometric', 'worldcover', 'sentinel', ...DERIVED_TERRAIN_LAYERS].includes(requestedLayer)) {
             urlOverrides.terrainStyle = requestedLayer;
         }
-        const requestedIndicator = (params.get('indicator') || '').trim();
+        const requestedIndicator = (params.get('indicator') || ctxRes.context.indicator || '').trim();
         if (requestedIndicator) urlOverrides.indicator = requestedIndicator;
 
-        const ws = window.GeoAtlasWorkspace;
         const restored = ws ? ws.state.load('maps3d', {
             region: 'rostov',
             view: 'statistics',
@@ -2464,10 +2500,10 @@
             state.terrainStyle = restored.terrainStyle;
             if ($('m3d-terrain-style')) $('m3d-terrain-style').value = restored.terrainStyle;
         }
-        const requestedOktmo = (params.get('oktmo') || '').replace(/\D/g, '').slice(0, 8);
+        const requestedOktmo = String(params.get('oktmo') || ctxRes.context.oktmo || '').replace(/\D/g, '').slice(0, 8);
         if (requestedOktmo.length === 8) state.pendingOktmo = requestedOktmo;
         if (restored.indicator) state.indicator = restored.indicator;
-        const requestedYear = Number(params.get('year'));
+        const requestedYear = Number(params.get('year') || ctxRes.context.year);
         if (Number.isFinite(requestedYear) && requestedYear > 1900) state.year = requestedYear;
         if (el.region) el.region.value = state.region;
         _m3dInitialized = true;

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import os
 from typing import Any, Callable, Dict
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -51,6 +52,20 @@ class AdminPrivacyResolveRequest(BaseModel):
 
 class AdminReportResolveRequest(BaseModel):
     action: str
+    admin_note: str = ""
+
+
+class TechnicalFeedbackCreateRequest(BaseModel):
+    category: str
+    summary: str
+    details: str = ""
+    module: str = ""
+    app_version: str = ""
+    region: str = ""
+
+
+class AdminTechnicalFeedbackUpdateRequest(BaseModel):
+    status: str
     admin_note: str = ""
 
 
@@ -198,11 +213,66 @@ def register_legal_routes(
     def api_admin_resolve_content_report(report_id: str, req: AdminReportResolveRequest, admin: dict[str, Any] = adm) -> dict[str, Any]:
         return {"report": _call(store.resolve_content_report_admin, int(admin.get("id") or 0), report_id, action=req.action, admin_note=req.admin_note)}
 
+    def api_feedback_meta() -> dict[str, Any]:
+        return {
+            "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "3.8.0",
+            "categories": [
+                {"id": cid, "label": store.FEEDBACK_CATEGORY_LABELS[cid]}
+                for cid in store.VALID_FEEDBACK_CATEGORIES
+            ],
+            "statuses": list(store.VALID_FEEDBACK_STATUSES),
+        }
+
+    def api_feedback_create(req: TechnicalFeedbackCreateRequest, request: Request, user: dict[str, Any] = auth) -> dict[str, Any]:
+        if user.get("id") is None:
+            raise HTTPException(401, "Требуется личный аккаунт")
+        cip = request.client.host if request.client else "unknown"
+        if not check_rate_limit(f"feedback:{cip}:{user['id']}"):
+            raise HTTPException(429, "Слишком много обращений подряд. Подождите минуту.")
+        return {
+            "feedback": _call(
+                store.create_technical_feedback,
+                int(user["id"]),
+                category=req.category,
+                summary=req.summary,
+                details=req.details,
+                module=req.module,
+                app_version=req.app_version,
+                region=req.region,
+            )
+        }
+
+    def api_feedback_my(user: dict[str, Any] = auth) -> dict[str, Any]:
+        if user.get("id") is None:
+            raise HTTPException(401, "Требуется личный аккаунт")
+        return {"items": _call(store.list_user_technical_feedback, int(user["id"]))}
+
+    def api_admin_technical_feedback(status: str = "", category: str = "", admin: dict[str, Any] = adm) -> dict[str, Any]:
+        return _call(store.list_technical_feedback_admin, status=status, category=category)
+
+    def api_admin_update_technical_feedback(
+        feedback_id: str,
+        req: AdminTechnicalFeedbackUpdateRequest,
+        admin: dict[str, Any] = adm,
+    ) -> dict[str, Any]:
+        return {
+            "feedback": _call(
+                store.update_technical_feedback_admin,
+                int(admin.get("id") or 0),
+                feedback_id,
+                status=req.status,
+                admin_note=req.admin_note,
+            )
+        }
+
     for route in ("/privacy", "/terms", "/consent", "/cookies", "/licenses", "/legal"):
         app.add_api_route(route, legal_page, methods=["GET"], response_class=HTMLResponse, response_model=None)
     app.add_api_route("/account/privacy", privacy_cabinet_page, methods=["GET"], response_class=HTMLResponse, response_model=None)
     app.add_api_route("/api/legal/documents", api_legal_documents, methods=["GET"])
     app.add_api_route("/api/legal/reports", api_legal_report, methods=["POST"])
+    app.add_api_route("/api/feedback/meta", api_feedback_meta, methods=["GET"])
+    app.add_api_route("/api/feedback", api_feedback_create, methods=["POST"])
+    app.add_api_route("/api/feedback/my", api_feedback_my, methods=["GET"])
     app.add_api_route("/api/privacy/me", api_privacy_me, methods=["GET"])
     app.add_api_route("/api/privacy/export", api_privacy_export, methods=["GET"])
     app.add_api_route("/api/privacy/profile", api_privacy_profile, methods=["PATCH"])
@@ -217,3 +287,5 @@ def register_legal_routes(
     app.add_api_route("/api/admin/privacy-requests/{request_id}", api_admin_resolve_privacy_request, methods=["PATCH"])
     app.add_api_route("/api/admin/content-reports", api_admin_content_reports, methods=["GET"])
     app.add_api_route("/api/admin/content-reports/{report_id}", api_admin_resolve_content_report, methods=["PATCH"])
+    app.add_api_route("/api/admin/technical-feedback", api_admin_technical_feedback, methods=["GET"])
+    app.add_api_route("/api/admin/technical-feedback/{feedback_id}", api_admin_update_technical_feedback, methods=["PATCH"])

@@ -185,7 +185,7 @@ def test_studio_education_submission_and_project_restore(monkeypatch):
         assert page.locator("#st-indicator").input_value() == "population_density"
         page.locator("#st-save").click()
         page.locator("#st-status").get_by_text("Карта сохранена", exact=False).wait_for(timeout=30000)
-        project_id = int(page.url.split("project=")[1])
+        project_id = int(page.url.split("project=")[1].split("&")[0])
         page.locator("#st-submit").click()
         page.locator("#st-status").get_by_text("отправлен преподавателю", exact=False).wait_for(timeout=30000)
         sent = education_store.list_submissions(student, False, assignment["id"])

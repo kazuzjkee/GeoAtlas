@@ -4847,7 +4847,8 @@ function showDistrictInfoCard(districtName, explicitOktmo) {
             ${passportBtnHtml}
             ${analyticsLinkHtml}
             ${(analyticsRegion && oktmo8) ? `<a href="/timeline?region=${encodeURIComponent(analyticsRegion)}&oktmo=${encodeURIComponent(oktmo8)}" class="passport-trigger-btn" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;">⏳ Динамика территории</a>` : ''}
-            ${(analyticsRegion && oktmo8) ? `<a href="/studio?region=${encodeURIComponent(analyticsRegion)}" class="passport-trigger-btn" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;">🎨 Создать тематическую карту</a>` : ''}
+            ${(analyticsRegion && oktmo8) ? `<a href="/studio?region=${encodeURIComponent(analyticsRegion)}&oktmo=${encodeURIComponent(oktmo8)}&source=history" class="passport-trigger-btn" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;">🎨 Создать тематическую карту</a>` : ''}
+            ${(analyticsRegion && oktmo8) ? `<a href="/laboratory?region=${encodeURIComponent(analyticsRegion)}&oktmo=${encodeURIComponent(oktmo8)}" class="passport-trigger-btn" style="text-decoration:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;">🧪 Открыть в Лаборатории</a>` : ''}
             <div style="margin-top: 8px;">
                 <span style="color: #64748B; font-size: 11px; font-weight: 600;">Граничит с:</span>
                 <div style="margin-top: 4px; display: flex; flex-wrap: wrap;">${neighborsHtml}</div>
@@ -9794,6 +9795,15 @@ function renderActivePassportView() {
 
     const centerText = window._passportState.center ? ` · Центр: ${escapeHtml(window._passportState.center)}` : '';
     const legacyText = territory.legacy_oktmo ? ` (до 2025 г.: ${escapeHtml(territory.legacy_oktmo)})` : '';
+    if (window.GeoAtlasWorkspace?.context && rk && territory.oktmo) {
+        window.GeoAtlasWorkspace.context.save({
+            region: rk,
+            oktmo: territory.oktmo,
+            module: 'map',
+            label: territory.name,
+            path: `/map/${encodeURIComponent(rk)}?passport=${encodeURIComponent(territory.oktmo)}`,
+        });
+    }
     if (titleEl) titleEl.textContent = territory.name;
     if (subEl) {
         subEl.innerHTML = `
@@ -9827,9 +9837,13 @@ function renderActivePassportView() {
                 ${buildPassportKpiCard('Естественный прирост (убыль)', inds.natural_growth, indMeta.natural_growth, '', true)}
                 </div></div></div>
             <section class="passport-section"><h3>Краткая характеристика территории</h3>${passportSummary(data, territory, profile)}</section>
-            <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-                <a href="/practicum?region=${encodeURIComponent(window._passportState.regionKey || 'rostov')}" class="passport-trigger-btn" style="text-decoration:none;">🎯 Практикум по региону</a>
-                <a href="/dictionary/plotnost-naseleniya" class="passport-trigger-btn" style="text-decoration:none;">📖 Изучить понятия в словаре</a>
+            <div class="passport-cross-links" style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <a href="/timeline?region=${encodeURIComponent(rk)}&oktmo=${encodeURIComponent(territory.oktmo)}" class="passport-trigger-btn" style="text-decoration:none;">⏳ Атлас во времени</a>
+                <a href="/studio?region=${encodeURIComponent(rk)}&oktmo=${encodeURIComponent(territory.oktmo)}&source=history" class="passport-trigger-btn" style="text-decoration:none;">🎨 Map Studio</a>
+                <a href="/analytics?region=${encodeURIComponent(rk)}&oktmo=${encodeURIComponent(territory.oktmo)}" class="passport-trigger-btn" style="text-decoration:none;">📊 Аналитика</a>
+                <a href="/laboratory?region=${encodeURIComponent(rk)}&oktmo=${encodeURIComponent(territory.oktmo)}" class="passport-trigger-btn" style="text-decoration:none;">🧪 Лаборатория</a>
+                <a href="/practicum?region=${encodeURIComponent(rk)}" class="passport-trigger-btn" style="text-decoration:none;">🎯 Практикум</a>
+                <a href="/dictionary/plotnost-naseleniya" class="passport-trigger-btn" style="text-decoration:none;">📖 Словарь</a>
             </div>
         `;
         if (profile?.statistics && Object.keys(profile.statistics).length) {
@@ -9880,7 +9894,7 @@ function renderActivePassportView() {
                         <td>${formatPassportVal(row.p10, '')}–${formatPassportVal(row.p90, '')}</td>
                         <td>${formatPassportVal(row.valid_area_m2 / 1e6, 'км²')} / ${formatPassportVal(row.total_area_m2 / 1e6, 'км²')}</td></tr>`).join('')}</tbody></table>
                     <p>Численная сетка 20 м; облака, тени и NoData исключены. Источник: Copernicus Sentinel data 2025 / Element 84.</p>
-                    <a href="/remote-sensing?region=${encodeURIComponent(rk)}">Открыть спутниковый анализ</a></section>` :
+                    <a href="/remote-sensing?region=${encodeURIComponent(rk)}&oktmo=${encodeURIComponent(oktmo)}">Открыть спутниковый анализ</a></section>` :
                     '<div class="passport-state-box">Для этой территории подтверждённых численных наблюдений внутри пилотного участка нет.</div>';
             });
     } else if (tab === 'demography') {

@@ -221,12 +221,14 @@
         state.notifications = notifData || { items: [], unread: 0 };
 
         if (teacher()) {
-            const [tplData, atlasData] = await Promise.all([
+            const [tplData, atlasData, projData] = await Promise.all([
                 api('/api/education/templates'),
                 api('/api/atlases?scope=all').catch(() => ({ atlases: [] })),
+                api('/api/laboratory/projects').catch(() => ({ projects: [] })),
             ]);
             state.templates = tplData.templates || [];
             state.atlases = atlasData.atlases || [];
+            state.projects = projData.projects || [];
             renderTeacher();
             const submitted = state.submissions.filter((entry) => entry.status === 'submitted').length;
             const revision = state.submissions.filter((entry) => entry.status === 'revision').length;
@@ -265,7 +267,80 @@
             ]);
         }
         renderShortcuts();
+        renderWorkspaceHub();
         renderNotificationsData(state.notifications);
+    }
+
+    function renderWorkspaceHub() {
+        const hub = $('edu-workspace-hub');
+        const recentCtxBox = $('edu-recent-context');
+        const recentProjBox = $('edu-recent-projects');
+        if (!hub || !recentCtxBox || !recentProjBox) return;
+
+        const wsCtx = window.GeoAtlasWorkspace?.context;
+        const recent = wsCtx ? wsCtx.getRecent(5) : [];
+        empty(recentCtxBox, recent.length ? '' : 'Недавних переходов по картам пока нет. Откройте карту, аналитику, Map Studio или лабораторию — контекст сохранится автоматически.');
+        recent.forEach((entry) => {
+            const detailParts = [
+                entry.regionTitle || regionName(entry.region),
+                entry.oktmo ? `ОКТМО ${entry.oktmo}` : '',
+                entry.indicator ? `показатель: ${entry.indicator}` : '',
+                entry.year ? `год: ${entry.year}` : '',
+                entry.updatedAt ? new Date(entry.updatedAt).toLocaleString('ru-RU') : '',
+            ].filter(Boolean);
+            const title = entry.label ? `${entry.moduleTitle || entry.module}: ${entry.label}` : (entry.moduleTitle || entry.module);
+            const row = item(title, detailParts.join(' · '));
+            const resumeLink = text('a', 'Продолжить →', 'ga-btn ga-btn-primary');
+            resumeLink.href = entry.path || '/analytics';
+            actions(row, resumeLink);
+            recentCtxBox.append(row);
+        });
+        if ($('edu-recent-clear')) $('edu-recent-clear').hidden = !recent.length;
+
+        empty(recentProjBox);
+        const recentProjects = [...(state.projects || [])]
+            .sort((a, b) => (b.updated_at || 0) - (a.updated_at || 0))
+            .slice(0, 3);
+        recentProjects.forEach((project) => {
+            const pm = projectModule(project);
+            const row = item(project.title, `${pm.label} · ${regionName(project.region)} · обновлено ${date(project.updated_at)}`);
+            const openLink = text('a', 'Открыть проект', 'ga-btn');
+            openLink.href = `${pm.path}?${new URLSearchParams({ project: String(project.id), return: '/education' }).toString()}`;
+            actions(row, openLink);
+            recentProjBox.append(row);
+        });
+
+        if (!teacher()) {
+            const nextAsg = sortStudentAssignments(state.assignments).find((a) => ['overdue', 'revision', 'in_progress', 'not_started'].includes(a.student_status));
+            if (nextAsg) {
+                const toolInfo = assignmentToolUrl(nextAsg);
+                const row = item(`Задание: ${nextAsg.specification.title}`, `${regionName(nextAsg.specification.region)} · срок: ${date(nextAsg.specification.due_at)}`, nextAsg.student_status);
+                const openLink = text('a', toolInfo.label, 'ga-btn ga-btn-primary');
+                openLink.href = toolInfo.url;
+                actions(row, openLink);
+                recentProjBox.append(row);
+            }
+            const firstAtlas = (state.assignedAtlases || [])[0];
+            if (firstAtlas) {
+                const row = item(`Атлас: ${firstAtlas.title} (v${firstAtlas.version})`, `${firstAtlas.group_name} · ${firstAtlas.self_completed_chapters}/${firstAtlas.total_chapters} гл.`);
+                const atlasLink = text('a', 'Продолжить атлас', 'ga-btn');
+                atlasLink.href = `/atlases?${new URLSearchParams({ atlas: firstAtlas.atlas_id, version: String(firstAtlas.version), return: '/education' }).toString()}`;
+                actions(row, atlasLink);
+                recentProjBox.append(row);
+            }
+        } else {
+            const pendingSub = state.submissions.find((s) => s.status === 'submitted');
+            if (pendingSub) {
+                const row = item(`На проверке: ${pendingSub.student_name}`, `${pendingSub.snapshot?.assignment_specification?.title || pendingSub.assignment_id} · попытка ${pendingSub.attempt}`, pendingSub.status);
+                actions(row, button('Открыть работу', () => showSubmission(pendingSub.id), 'ga-btn ga-btn-primary'));
+                recentProjBox.append(row);
+            }
+        }
+
+        if (!recentProjBox.childNodes.length) {
+            empty(recentProjBox, 'Сохранённых проектов и активных задач пока нет. Начните исследование в Лаборатории или Map Studio.');
+        }
+        hub.hidden = false;
     }
 
     function renderTeacher() {
@@ -1067,6 +1142,11 @@
     }
 
     function bind() {
+        $('edu-recent-clear')?.addEventListener('click', () => {
+            window.GeoAtlasWorkspace?.context?.clearRecent();
+            renderWorkspaceHub();
+            announce('История недавних переходов очищена');
+        });
         $('edu-proj-q')?.addEventListener('input', renderFilteredProjects);
         $('edu-proj-mod')?.addEventListener('change', renderFilteredProjects);
         $('edu-proj-sort')?.addEventListener('change', renderFilteredProjects);

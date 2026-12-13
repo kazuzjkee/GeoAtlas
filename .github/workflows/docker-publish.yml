@@ -5,15 +5,55 @@ on:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: docker-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
 env:
   REGISTRY: ghcr.io
   IMAGE_NAME: kazuzjkee/geoatlas
 
 jobs:
+  classify:
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.changed.outputs.docs_only }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Classify changed files
+        id: changed
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          BEFORE_SHA="${{ github.event.before }}"
+          if [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          else
+            python scripts/check_docs.py --git-diff "${BEFORE_SHA}..${{ github.sha }}" --github-output "$GITHUB_OUTPUT"
+          fi
+
   build-and-push:
+    needs: classify
+    if: github.event_name == 'workflow_dispatch' || needs.classify.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
       packages: write
 
     steps:
@@ -25,7 +65,7 @@ jobs:
       - name: Set up Python 3.11
         uses: actions/setup-python@v6
         with:
-          python-version: '3.11'
+          python-version: "3.11"
 
       - name: Cache verified terrain MBTiles
         id: terrain_cache
@@ -33,6 +73,13 @@ jobs:
         with:
           path: geodata/terrain
           key: terrain-${{ hashFiles('scripts/terrain_manifest.json', 'scripts/topo_manifest.json') }}
+
+      - name: Cache verified Sentinel-2 pilot assets
+        id: sentinel_cache
+        uses: actions/cache@v5
+        with:
+          path: geodata/sentinel
+          key: sentinel-${{ hashFiles('scripts/sentinel_manifest.json') }}
 
       - name: Fetch and verify DEM, morphometry, and contour MBTiles
         run: |
@@ -59,29 +106,78 @@ jobs:
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
-            type=raw,value=main
             type=sha
 
       - name: Set image build date
         id: build_date
         run: echo "date=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
 
-      - name: Build and smoke test production image
-        run: |
-          docker build --build-arg APP_VERSION=3.6.0 --build-arg VCS_REF=${{ github.sha }} --build-arg BUILD_DATE=${{ steps.build_date.outputs.date }} -t geoatlas:publish-smoke .
-          python scripts/docker_smoke.py geoatlas:publish-smoke --require-terrain --require-sentinel
-
-      - name: Build and push Docker image
+      - name: Single-build production Docker image
         uses: docker/build-push-action@v6
         with:
           context: .
           file: ./Dockerfile
-          push: true
+          platforms: linux/amd64
+          load: true
+          push: false
           build-args: |
-            APP_VERSION=3.6.0
+            APP_VERSION=3.8.0
             VCS_REF=${{ github.sha }}
             BUILD_DATE=${{ steps.build_date.outputs.date }}
-          tags: ${{ steps.meta.outputs.tags }}
+          tags: geoatlas:publish-smoke
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+      - name: Smoke test verified image ID
+        id: smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMAGE_ID=$(docker image inspect --format '{{.Id}}' geoatlas:publish-smoke)
+          echo "image_id=${IMAGE_ID}" >> "$GITHUB_OUTPUT"
+          echo "Testing exact built image ID: ${IMAGE_ID}"
+          python scripts/docker_smoke.py "${IMAGE_ID}" --require-terrain --require-sentinel
+
+      - name: Promote verified image to GHCR without rebuilding
+        shell: bash
+        run: |
+          set -euo pipefail
+          IMAGE_ID="${{ steps.smoke.outputs.image_id }}"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          REPO_IMAGE="${REGISTRY}/${IMAGE_NAME}"
+          SHA_TAG="${REPO_IMAGE}:sha-${SHORT_SHA}"
+
+          docker tag "${IMAGE_ID}" "${SHA_TAG}"
+          docker push "${SHA_TAG}"
+          DIGEST=$(docker inspect --format '{{index .RepoDigests 0}}' "${SHA_TAG}")
+          echo "Published verified immutable tag: ${SHA_TAG} (${DIGEST})"
+
+          MAIN_HEAD=$(git ls-remote origin refs/heads/main | awk '{print $1}')
+          if [ -n "${MAIN_HEAD}" ] && [ "${MAIN_HEAD}" = "${GITHUB_SHA}" ]; then
+            MAIN_TAG="${REPO_IMAGE}:main"
+            docker tag "${IMAGE_ID}" "${MAIN_TAG}"
+            docker push "${MAIN_TAG}"
+            echo "Promoted verified image to ${MAIN_TAG} (head matches ${GITHUB_SHA})"
+          else
+            echo "Skipping :main tag update because refs/heads/main is ${MAIN_HEAD:-unknown} (current SHA: ${GITHUB_SHA})"
+          fi
+
+  publish-gate:
+    needs: [classify, build-and-push]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify publish gate status
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ needs.classify.result }}" != "success" ]; then
+            echo "classify job failed"
+            exit 1
+          fi
+          if [ "${{ needs.build-and-push.result }}" != "success" ] && [ "${{ needs.build-and-push.result }}" != "skipped" ]; then
+            echo "build-and-push job failed: ${{ needs.build-and-push.result }}"
+            exit 1
+          fi
+          echo "Publish gate passed (docs_only=${{ needs.classify.outputs.docs_only }})."

@@ -16,7 +16,10 @@
 <main class="help">
   <div class="help-head">
     <div><h1>Центр помощи GeoAtlas</h1><p>От выбора региона до собственного исследования</p></div>
-    <button id="tour-start" class="ga-btn ga-btn-primary">Начать экскурсию</button>
+    <div class="help-head-actions">
+      <button type="button" class="ga-btn ga-btn-secondary" data-ga-feedback-trigger="help">Сообщить о проблеме</button>
+      <button id="tour-start" class="ga-btn ga-btn-primary">Начать экскурсию</button>
+    </div>
   </div>
   <section id="tour" hidden aria-label="Экскурсия">
     <strong id="tour-text" aria-live="polite"></strong>
@@ -35,9 +38,20 @@
     </nav>
     <div id="content"></div>
   </div>
-  <dialog id="zoom" aria-label="Увеличенная иллюстрация">
-    <form method="dialog"><button class="ga-btn">Закрыть</button></form>
-    <img id="large" alt="">
+  <dialog id="zoom" aria-labelledby="zoom-caption" aria-describedby="zoom-hint">
+    <div class="zoom-bar">
+      <div class="zoom-meta">
+        <strong id="zoom-caption">Увеличенная иллюстрация</strong>
+        <span id="zoom-counter" aria-live="polite"></span>
+      </div>
+      <div class="zoom-controls">
+        <button type="button" class="ga-btn ga-btn-sm" id="zoom-prev" aria-label="Предыдущая иллюстрация">← Назад</button>
+        <button type="button" class="ga-btn ga-btn-sm" id="zoom-next" aria-label="Следующая иллюстрация">Далее →</button>
+        <button type="button" class="ga-btn ga-btn-sm" id="zoom-close" aria-label="Закрыть иллюстрацию">Закрыть (Esc)</button>
+      </div>
+    </div>
+    <p id="zoom-hint" class="ga-sr-only">Используйте стрелки влево и вправо для переключения иллюстраций, клавишу Escape для закрытия.</p>
+    <div class="zoom-stage"><img id="large" alt=""></div>
   </dialog>
 </main>
 </body></html>

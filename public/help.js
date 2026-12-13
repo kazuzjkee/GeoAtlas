@@ -33,7 +33,8 @@
     .replace(/ндви/g,'ndvi').replace(/дзз/g,'зондирование').replace(/рельефа?/g,'рельеф')
     .replace(/населени[а-я]+|жител[а-я]+/g,'населен').replace(/сравн[а-я]+|сопостав[а-я]+/g,'сравн')
     .replace(/высот[а-я]+/g,'высот').replace(/трехмерн[а-я]+/g,'3d').replace(/[^a-zа-я0-9]+/g,' ').trim();
-  let guides, index, works, authenticated, position=-1;
+  let guides, index, works, authenticated, aliases = {}, gallery = [], lightboxIdx = -1, lightboxTrap = null, position = -1;
+  const BASE_TITLE = 'Центр помощи GeoAtlas';
   const related = keys => keys.filter(k=>index[k]).map(k=>'<a href="#'+k+'">'+esc(index[k].title)+'</a>').join(' · ');
   const cards = items => '<div class="help-grid">'+items.map(g=>'<a href="#'+g.id+'"><b>'+esc(g.title)+'</b><small>'+esc(g.task)+'</small></a>').join('')+'</div>';
   const method = g => '<a href="/methodology#'+g.method+'">Методика и источники ↗</a>';
@@ -55,19 +56,73 @@
     };
     $('task').onchange();
   }
+  function openLightbox(guideId, triggerEl) {
+    if (!gallery.length) return;
+    const idx = Math.max(0, gallery.findIndex(item => item.id === guideId));
+    lightboxIdx = idx;
+    renderLightboxSlide();
+    const dlg = $('zoom');
+    if (!dlg.open) dlg.showModal();
+    if (lightboxTrap) {
+      lightboxTrap(true);
+      lightboxTrap = null;
+    }
+    if (window.GeoAtlasA11y && typeof window.GeoAtlasA11y.trapFocus === 'function') {
+      lightboxTrap = window.GeoAtlasA11y.trapFocus(dlg, triggerEl, {
+        initialFocus: $('zoom-close'),
+        onClose: () => closeLightbox(),
+      });
+    } else {
+      $('zoom-close')?.focus();
+    }
+  }
+  function closeLightbox() {
+    const dlg = $('zoom');
+    if (dlg && dlg.open) dlg.close();
+  }
+  function renderLightboxSlide() {
+    const item = gallery[lightboxIdx];
+    if (!item) return;
+    const img = $('large');
+    img.src = '/api/help/image/' + item.picture + '.jpg';
+    img.alt = item.title + ' — элементы управления';
+    if ($('zoom-caption')) $('zoom-caption').textContent = item.title;
+    if ($('zoom-counter')) $('zoom-counter').textContent = (lightboxIdx + 1) + ' / ' + gallery.length;
+    if ($('zoom-prev')) $('zoom-prev').disabled = gallery.length <= 1;
+    if ($('zoom-next')) $('zoom-next').disabled = gallery.length <= 1;
+    window.GeoAtlasA11y?.announce(`Иллюстрация ${lightboxIdx + 1} из ${gallery.length}: ${item.title}`, 'polite');
+  }
+  function stepLightbox(delta) {
+    if (gallery.length <= 1) return;
+    lightboxIdx = (lightboxIdx + delta + gallery.length) % gallery.length;
+    renderLightboxSlide();
+  }
   function showGuide(g){
     const href=authenticated||['account','home','dictionary'].includes(g.id)?g.url:'/login?next='+encodeURIComponent(g.url);
-    $('content').innerHTML='<article id="guide"><a href="#tools">← Каталог инструментов</a><h2 tabindex="-1">'+esc(g.title)+'</h2><p>'+esc(g.purpose)+'</p>'+
+    document.title = g.title + ' — ' + BASE_TITLE;
+    $('content').innerHTML='<article id="guide"><div class="guide-top-bar"><a href="#tools">← Каталог инструментов</a><button type="button" class="ga-btn ga-btn-sm ga-btn-ghost" id="copy-guide-link">Скопировать ссылку</button></div><h2 tabindex="-1">'+esc(g.title)+'</h2><p>'+esc(g.purpose)+'</p>'+
       '<p><b>Задача</b> · '+esc(g.task)+'</p><p><b>Данные</b> · '+esc(g.data)+'</p>'+
       '<a class="ga-btn ga-btn-primary" id="open-tool" href="'+esc(href)+'">'+(href.startsWith('/login?')?'Войти и открыть инструмент':'Открыть инструмент')+' ↗</a>'+
       '<h3>Как пользоваться</h3><ol>'+g.steps.map(s=>'<li>'+esc(s)+'</li>').join('')+'</ol>'+
       (authenticated && g.picture?'<button class="preview" type="button"><img loading="lazy" src="/api/help/image/'+g.picture+'.jpg" alt="'+esc(g.title)+' — элементы управления">Увеличить снимок ↗</button>':'')+
       '<h3>Попробуйте</h3><p>'+esc(g.example)+'</p><h3>Как читать результат</h3><p>'+esc(g.interpretation)+'</p>'+
       '<aside><b>На что обратить внимание</b><br>'+esc(g.warning)+'</aside>'+method(g)+'<h3>Связанные руководства</h3>'+related(g.related)+'</article>';
+    const copyBtn = $('copy-guide-link');
+    if (copyBtn) {
+      copyBtn.onclick = () => {
+        const deepUrl = location.origin + '/help#' + g.id;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(deepUrl).then(() => {
+            copyBtn.textContent = 'Ссылка скопирована ✓';
+            window.GeoAtlasA11y?.announce('Ссылка на руководство скопирована', 'polite');
+            setTimeout(() => { copyBtn.textContent = 'Скопировать ссылку'; }, 2000);
+          }).catch(() => {});
+        }
+      };
+    }
     const preview=document.querySelector('.preview');
-    if(preview)preview.onclick=()=>{
-      $('large').src=preview.firstChild.src;$('large').alt=preview.firstChild.alt;$('zoom').showModal();
-    };
+    if(preview)preview.onclick=()=>{ openLightbox(g.id, preview); };
+    window.GeoAtlasA11y?.announce('Открыто руководство: ' + g.title, 'polite');
   }
   function search(){
     stopTour();
@@ -90,13 +145,42 @@
     position=-1;$('tour').hidden=true;
     document.querySelector('.tour-target')?.classList.remove('tour-target');
   }
+  function resolveDeepLinkKey(raw) {
+    const clean = String(raw || '').trim().toLowerCase();
+    if (!clean) return '';
+    if (Object.hasOwn(index, clean)) return clean;
+    if (Object.hasOwn(aliases, clean) && Object.hasOwn(index, aliases[clean])) return aliases[clean];
+    return clean;
+  }
   function route(){
     stopTour();
+    const params = new URLSearchParams(location.search);
+    const qParam = (params.get('q') || '').trim();
+    const topicParam = (params.get('topic') || params.get('guide') || params.get('section') || '').trim();
+    if (qParam && !location.hash) {
+      $('query').value = qParam;
+      document.title = 'Поиск: ' + qParam + ' — ' + BASE_TITLE;
+      search();
+      return;
+    }
     $('query').value='';$('count').textContent='';
-    const key=location.hash.slice(1);
-    document.querySelectorAll('.help-nav a').forEach(a=>a.hash && a.hash===location.hash?a.setAttribute('aria-current','location'):a.removeAttribute('aria-current'));
-    if(Object.hasOwn(index,key)){showGuide(index[key]);scrollToElement($('guide'));}
-    else{catalogue();if(key)scrollToElement($('content').contains($(key))?$(key):$('start'));}
+    const rawKey = location.hash ? location.hash.slice(1) : topicParam;
+    const key = resolveDeepLinkKey(rawKey);
+    if (topicParam && !location.hash && key) {
+      history.replaceState(null, '', '/help#' + key);
+    } else if (rawKey && key !== rawKey && Object.hasOwn(index, key)) {
+      history.replaceState(null, '', '/help#' + key);
+    }
+    const currentHash = key ? '#' + key : '';
+    document.querySelectorAll('.help-nav a').forEach(a=>a.hash && a.hash===currentHash?a.setAttribute('aria-current','location'):a.removeAttribute('aria-current'));
+    if(Object.hasOwn(index,key)){
+      showGuide(index[key]);
+      scrollToElement($('guide')?.querySelector('h2') || $('guide'));
+    } else {
+      document.title = BASE_TITLE;
+      catalogue();
+      if(key)scrollToElement($('content').contains($(key))?$(key):$('start'));
+    }
   }
   function step(n){
     stopTour();
@@ -109,14 +193,38 @@
     target.scrollIntoView({block:'start'});$('next').focus({preventScroll:true});
   }
   fetch('/api/help',{cache:'no-store'}).then(r=>{if(!r.ok)throw Error();return r.json();}).then(data=>{
-    ({guides,works,authenticated}=data);index=Object.fromEntries(guides.map(g=>[g.id,g]));
+    ({guides,works,authenticated}=data);
+    aliases = data.aliases || {};
+    index=Object.fromEntries(guides.map(g=>[g.id,g]));
+    gallery = authenticated ? guides.filter(g => g.picture) : [];
     $('layout').hidden=false;
     $('query').oninput=search;$('lookup').onsubmit=e=>{e.preventDefault();search();};
     $('lookup').onreset=()=>{history.replaceState(null,'','/help');route();$('query').focus();};
     $('tour-start').onclick=()=>{history.replaceState(null,'','/help');route();step(0);};
     $('prev').onclick=()=>step(position-1);$('next').onclick=()=>step(position+1);$('skip').onclick=()=>step(-1);
+    const zoomDlg = $('zoom');
+    if ($('zoom-prev')) $('zoom-prev').onclick = () => stepLightbox(-1);
+    if ($('zoom-next')) $('zoom-next').onclick = () => stepLightbox(1);
+    if ($('zoom-close')) $('zoom-close').onclick = () => closeLightbox();
+    if (zoomDlg) {
+      zoomDlg.addEventListener('click', (e) => { if (e.target === zoomDlg) closeLightbox(); });
+      zoomDlg.addEventListener('close', () => {
+        if (lightboxTrap) {
+          const rel = lightboxTrap;
+          lightboxTrap = null;
+          rel(false);
+        }
+      });
+      zoomDlg.addEventListener('keydown', (e) => {
+        if (!zoomDlg.open) return;
+        if (e.key === 'ArrowLeft') { e.preventDefault(); stepLightbox(-1); }
+        else if (e.key === 'ArrowRight') { e.preventDefault(); stepLightbox(1); }
+        else if (e.key === 'Home' && gallery.length > 1) { e.preventDefault(); lightboxIdx = 0; renderLightboxSlide(); }
+        else if (e.key === 'End' && gallery.length > 1) { e.preventDefault(); lightboxIdx = gallery.length - 1; renderLightboxSlide(); }
+      });
+    }
     window.addEventListener('resize',()=>{if(position>=0)$(tour[position][0]).scrollIntoView({block:'start'});});
-    window.addEventListener('keydown',e=>{if(e.key==='Escape'&&position>=0)step(-1);});
+    window.addEventListener('keydown',e=>{if(e.key==='Escape'&&position>=0&&!zoomDlg?.open)step(-1);});
     window.addEventListener('hashchange',route);
     $('layout').onclick=e=>{const link=e.target.closest('a');if(link?.hash===location.hash&&link.pathname==='/help')route();};
     route();

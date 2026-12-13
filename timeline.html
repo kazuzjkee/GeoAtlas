@@ -31,7 +31,8 @@
   <main class="tl-shell">
     <header class="tl-heading"><div><p class="tl-eyebrow">GeoAtlas · аналитика</p><h1>Атлас во времени</h1> <a class="ga-help-link" href="/help#timeline" target="_blank" rel="noopener" aria-label="Как пользоваться? Справка в новой вкладке">Как пользоваться?</a>
       <p>Историческая муниципальная статистика на современных границах. Это не реконструкция границ прошлых лет.</p></div>
-      <div class="tl-links"><a href="/analytics">Муниципальная аналитика</a><a href="/laboratory">Лаборатория</a><button id="tl-save" type="button">Сохранить исследование</button></div></header>
+      <div class="tl-links"><a id="tl-top-analytics" href="/analytics">Муниципальная аналитика</a><a id="tl-top-studio" href="/studio">Map Studio</a><a id="tl-top-laboratory" href="/laboratory">Лаборатория</a><button id="tl-save" type="button">Сохранить исследование</button></div></header>
+    <div id="tl-ctx-banner"></div>
     <div id="tl-status" role="status" aria-live="polite">Загрузка данных…</div>
     <section class="tl-controls" aria-label="Параметры атласа">
       <label>Регион <select id="tl-region"><option value="rostov">Ростовская область</option><option value="krasnodar">Краснодарский край</option></select></label>
@@ -85,7 +86,7 @@
         <div class="tl-chart"><canvas id="tl-chart"></canvas></div><div id="tl-selected-list"></div>
         <p id="tl-metrics"></p><p id="tl-source"></p>
         <div class="tl-table-wrap"><table id="tl-change-table"><thead><tr><th>МО</th><th>Начало</th><th>Конец</th><th>Δ</th><th>Δ, %</th></tr></thead><tbody></tbody></table></div>
-        <div class="tl-actions"><a id="tl-passport" hidden>Полный паспорт</a><a id="tl-analytics" href="/analytics">Аналитика</a>
+        <div class="tl-actions"><a id="tl-passport" hidden>Полный паспорт</a><a id="tl-studio" href="/studio">Открыть в Map Studio</a><a id="tl-analytics" href="/analytics">Аналитика</a>
           <a id="tl-laboratory" href="/laboratory">Открыть лабораторию</a></div></div>
       <div class="tl-card tl-export"><h2>Экспорт</h2><p>Выгрузка содержит год, единицы, источник и пометку о современных границах.</p>
         <button id="tl-csv" type="button">CSV рядов</button><button id="tl-png" type="button">PNG карты</button>

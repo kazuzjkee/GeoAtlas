@@ -95,7 +95,7 @@ PY
 
 ## Проверка сетевого доступа и proxy headers
 
-`docker-compose.yml` публикует `8067:8000` без привязки к loopback, а Docker CMD запускает Uvicorn с `--forwarded-allow-ips='*'`. До обновления оператор должен подтвердить фактическую изоляцию порта правилами хоста/сети ЮФУ и список доверенных IP reverse proxy. Не подставляйте вымышленные адреса.
+`docker-compose.yml` публикует `8067:8000` без привязки к loopback, а `Dockerfile` и `docker-compose.yml` ограничивают доверенные прокси переменной `FORWARDED_ALLOW_IPS` (по умолчанию `127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16`). До обновления оператор должен подтвердить фактическую изоляцию порта правилами хоста/сети ЮФУ и при необходимости сузить `FORWARDED_ALLOW_IPS` до конкретного адреса reverse proxy. Не подставляйте вымышленные адреса.
 
 ## Чек-лист перед развёртыванием GeoAtlas 3.0 (миграция v4 → v5 и HydroSHEDS)
 
@@ -159,8 +159,32 @@ WHERE s.active IS NOT NULL AND
 ## Обновления эксплуатации и DR с версии 3.6.0
 
 - **Пробы здоровья и graceful shutdown:** добавлен облегчённый endpoint `GET /api/health/live` (liveness без обращения к SQLite); в `Dockerfile` параметр `HEALTHCHECK` использует `${PORT:-8000}` и обращается к `/api/health`; в `lifespan()` добавлено закрытие активных комнат и фоновых таймеров `DuelRoom`.
-- **Docker Compose (`docker-compose.yml`):** добавлены `init: true`, `stop_grace_period: 25s` и ротация журналов `json-file` (`max-size: 20m`, `max-file: 5`).
+- **Docker Compose (`docker-compose.yml`):** настроены `init: true`, `stop_grace_period: 30s`, ротация журналов `json-file` (`max-size: "10m"`, `max-file: "5"`), а с версии 3.8.0 — `read_only: true`, `tmpfs: /tmp:rw,noexec,nosuid,size=256m`, `security_opt: [no-new-privileges:true]` и `cap_drop: [ALL]`.
 - **Кэш сборки `Dockerfile`:** аргументы `VCS_REF`/`BUILD_DATE` перенесены после `COPY requirements.txt` и `RUN pip install`, сократив время пересборки при изменении коммита с `75.35 с` до `2.64 с`.
 - **Миграция `v9` (`3.6.0_perf_indexes`):** добавляет индексы `idx_user_sessions_time`, `idx_telemetry_created_type` и `idx_results_leaderboard` в пошаговом транзакционном раннере (`_exec_sql_statements` вместо `executescript()`). Схема совместима по формату таблиц с `v8`.
 - **Пошаговая инструкция DR и отката через Portainer / Docker:** подробный регламент, результаты 16-шаговой репетиции (`100%` паритет SHA-256) и порядок отката см. в [disaster-recovery.md](disaster-recovery.md).
 - **Ограничение инфраструктуры (`*.r61.net`):** в связи с истечением TLS-сертификата `*.r61.net` `12.12.2026` автоматизированный или удалённый деплой через Portainer приостановлен до обновления сертификата; используйте фиксированный тег `ghcr.io/kazuzjkee/geoatlas:sha-<commit>`.
+
+## Обновления безопасности контейнера с версии 3.8.0 (Non-Root `10001:10001` и `read_only`)
+
+1. **Непривилегированный пользователь `10001:10001` (`geoatlas`):** контейнер больше не запускается от `root`. Файловая система `/app` доступна только для чтения (`read_only: true`), временные файлы размещаются в `tmpfs` (`/tmp`), все Linux capabilities сброшены (`cap_drop: [ALL]`), включён `no-new-privileges:true`.
+2. **Fail-closed защита при старте (`scripts/entrypoint_check.py`):** перед запуском `uvicorn` проверяются права записи в `GEOATLAS_DATA_DIR`, `DUEL_DATA_DIR`, `GEOATLAS_BACKUP_DIR` (если задан) и `/tmp`, а также доступность существующих файлов `geoatlas.db*`. При обнаружении немигрированного volume с владельцем `0:0` контейнер немедленно завершается с кодом **`77`** и печатает точную команду миграции.
+3. **Одноразовая безопасная миграция прав legacy volume (выполняется вручную оператором после резервного копирования):**
+
+```bash
+IMAGE='ghcr.io/kazuzjkee/geoatlas:sha-<проверенный-коммит>'
+# Предварительная проверка без изменений:
+docker run --rm --user 0:0 \
+  --mount type=volume,source=geoatlas_data,target=/app/data \
+  --mount type=volume,source=geoatlas_backups,target=/app/backups \
+  "$IMAGE" python /app/scripts/migrate_volume_permissions.py --dry-run /app/data /app/backups
+
+# Применение прав (10001:10001, каталоги 0750, файлы 0640; симлинки и спецфайлы отклоняются):
+docker run --rm --user 0:0 \
+  --mount type=volume,source=geoatlas_data,target=/app/data \
+  --mount type=volume,source=geoatlas_backups,target=/app/backups \
+  "$IMAGE" python /app/scripts/migrate_volume_permissions.py /app/data /app/backups
+```
+
+Утилита `scripts/migrate_volume_permissions.py` использует `os.lstat` и `os.walk(..., followlinks=False)`, никогда не изменяет `/app`, не выставляет `0777` и прерывает работу до внесения любых изменений при обнаружении символических ссылок или специальных файлов.
+4. **CI/CD и зависимости:** все пакеты в `requirements.txt` закреплены точными версиями (`==`); подробности однократной сборки Docker и проверок Playwright см. в [ci-cd.md](ci-cd.md).

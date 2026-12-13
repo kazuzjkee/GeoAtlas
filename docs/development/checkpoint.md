@@ -1,5 +1,17 @@
 # GeoAtlas Session Checkpoint
 
+## GeoAtlas 3.8.0 — Final Integration & Engineering Quality (13.12.2026)
+
+- **Текущая задача:** Завершены все этапы P0 (`@devops`), P1 (`@integration`), P2 (`@ux`), интеграция Coordinator, версия `3.8.0`, `sw.js` `geoatlas-public-v29`, сопоставимый бенчмарк `GZip=9` vs `GZip=4`, расширенный Playwright (`123 passed`), живая браузерная приёмка (`127.0.0.1:8182`, `0` ошибок консоли), полный `pytest` (`326 passed, 132 skipped, 2 warnings`) и документация релиза.
+- **База:** `main` @ `7925680f95f13a442a6861e90fc0e14720318162`, Python `3.11.18`.
+- **Ключевые артезианские результаты:**
+  - Миграция БД №10 (`3.8.0_technical_feedback`), `schema_migrations=[1..10]`, `PRAGMA integrity_check=ok`, `foreign_key_check=[]`.
+  - Single-build Docker CI/CD (`ci.yml`, `docker-publish.yml`, `browser-extended.yml`), docs fast-path (`scripts/check_docs.py`), non-root `USER 10001:10001`, fail-closed `entrypoint_check.py` (exit `77`), `migrate_volume_permissions.py`, `read_only: true` + `tmpfs /tmp` в `docker-compose.yml`.
+  - `GeoAtlasWorkspace.context` + немолчаливые баннеры (`public/map-workspace.js`, `docs/geographic-context.md`), сквозные переходы между модулями, блок «Моё рабочее пространство · Продолжить работу» в `/education`, исправлена гонка `AbortError` в `public/studio.js`.
+  - Доступность (`public/a11y.js`, `public/nav.{js,css}`, `public/design-system.css`, `docs/accessibility-validation.md`), deep-link и лайтбокс `/help`, «Сообщить о проблеме» (7 категорий, 4 статуса, история) и разбор в `/admin`.
+  - `scripts/check_geodata_quality.py`: `8 pass, 1 warn, 0 fail` (сохранён реальный пропуск `preschool_places` 2025 г. у 1 МО Ростовской области).
+- **Следующее необходимое действие:** `git diff --cached --check`, commit (`feat: finalize GeoAtlas integration and engineering quality`), `git push origin main` и контроль удалённых workflow (`CI` и `Build and Publish Docker Image`) через `scripts/watch_ci.ps1`. Production автоматически не обновлять.
+
 ## GeoAtlas — UI Consistency & Design System Polish (13.12.2026)
 
 - **Текущая задача:** Централизованная унификация дизайн-системы, кнопок, состояний взаимодействия и картографических контролов без редизайна главной `3.2` и без изменения серверного кода/API/`APP_VERSION`.

@@ -1515,6 +1515,51 @@
     const ws = window.GeoAtlasWorkspace || null;
     let _anInitialized = false;
 
+    function getActiveAnalyticsTab() {
+        const lcBtn = document.getElementById('tab-btn-land-cover');
+        const cmpBtn = document.getElementById('tab-btn-compare');
+        if (lcBtn?.classList.contains('active')) return 'land-cover';
+        if (cmpBtn?.classList.contains('active')) return 'compare';
+        return 'historical';
+    }
+
+    function syncAnalyticsContextLinks(saveToHistory = false) {
+        const tab = getActiveAnalyticsTab();
+        const isLc = tab === 'land-cover';
+        const region = isLc
+            ? (document.getElementById('lc-region')?.value || 'rostov')
+            : (document.getElementById('hist-region')?.value || 'rostov');
+        const oktmo = isLc ? (lcSelectedOktmo || '') : (histSelectedOktmo || '');
+        const ind = isLc
+            ? (document.getElementById('lc-class')?.value ? `${document.getElementById('lc-class').value}:share` : '')
+            : (document.getElementById('hist-indicator')?.value || '');
+        const year = isLc
+            ? (document.getElementById('lc-year')?.value || '')
+            : (histData?.years?.[Number(document.getElementById('hist-year-idx')?.value || 0)] || '');
+
+        const tlLink = document.getElementById('an-open-timeline');
+        const stLink = document.getElementById('an-open-studio');
+        const labLink = document.getElementById('an-open-lab');
+        if (ws?.context) {
+            if (tlLink) tlLink.href = ws.context.buildUrl('/timeline', { region, oktmo, indicator: isLc ? '' : ind, year: isLc ? '' : year });
+            if (stLink) stLink.href = ws.context.buildUrl('/studio', { region, oktmo, source: isLc ? 'landcover' : 'history', indicator: ind, year });
+            if (labLink) labLink.href = ws.context.buildUrl('/laboratory', { region, oktmo, layer: isLc ? 'worldcover' : 'stats', indicator: isLc ? '' : ind, year });
+            if (saveToHistory && _anInitialized) {
+                const label = (isLc ? lcData?.territories?.[oktmo]?.name : histData?.territories?.[oktmo]?.name) || '';
+                ws.context.save({
+                    region,
+                    oktmo,
+                    indicator: isLc ? '' : ind,
+                    year: year || undefined,
+                    tab,
+                    module: 'analytics',
+                    label,
+                    path: ws.context.buildUrl('/analytics', { region, oktmo, tab, indicator: isLc ? '' : ind, year }),
+                });
+            }
+        }
+    }
+
     function clearHistObjectCard() {
         const el = document.getElementById('an-hist-object-card');
         if (ws && el) ws.showObjectCard(el, null);
@@ -1546,19 +1591,25 @@
             type_label: t.mun_type || 'Муниципалитет',
             metrics,
         }, {
-            capabilities: { passport: true, laboratory: true, analytics: false, terrain3d: true },
+            capabilities: { passport: true, laboratory: true, analytics: false, terrain3d: true, studio: true, timeline: true },
+            indicator: document.getElementById('hist-indicator')?.value || '',
+            year: yrA,
+            source: 'history',
             onClose: () => {
                 histSelectedOktmo = null;
                 if (ws) ws.state.save('analytics', { oktmo: '' });
+                syncAnalyticsContextLinks(false);
                 renderHistoricalMap(true);
             },
         });
+        syncAnalyticsContextLinks(true);
     }
 
     function showLcObjectCard(oktmo, t, yr, selName, selCls) {
         const el = document.getElementById('an-lc-object-card');
         if (!ws || !el || !t || !lcData) return;
         const region = lcData.region || document.getElementById('lc-region')?.value || 'rostov';
+        const lcClass = document.getElementById('lc-class')?.value || '';
         ws.showObjectCard(el, {
             id: oktmo,
             oktmo,
@@ -1571,12 +1622,18 @@
                 'Площадь МО': fmtNum(t.area_km2, 'км²'),
             },
         }, {
-            capabilities: { passport: true, laboratory: true, analytics: false, terrain3d: true },
+            capabilities: { passport: true, laboratory: true, analytics: false, terrain3d: true, studio: true, timeline: true },
+            source: 'landcover',
+            indicator: lcClass ? `${lcClass}:share` : '',
+            year: yr,
+            layer: 'worldcover',
             onClose: () => {
                 lcSelectedOktmo = null;
+                syncAnalyticsContextLinks(false);
                 renderLandCoverView(false);
             },
         });
+        syncAnalyticsContextLinks(true);
     }
 
     function setupAnalyticsWorkspace() {
@@ -1681,11 +1738,18 @@
             });
         }
         const params = new URLSearchParams(window.location.search);
-        const qRegion = (params.get('region') || '').trim().toLowerCase();
-        const qOktmo = (params.get('oktmo') || '').trim();
-        const qTab = (params.get('tab') || '').trim().toLowerCase();
-        const qInd = (params.get('indicator') || '').trim();
         const qClass = (params.get('class_id') || '').trim();
+        const ctxRes = ws?.context
+            ? ws.context.resolve('analytics', { defaults: { region: 'rostov', tab: 'historical' } })
+            : { context: { region: (params.get('region') || 'rostov').trim().toLowerCase(), oktmo: (params.get('oktmo') || '').trim(), tab: (params.get('tab') || '').trim().toLowerCase(), indicator: (params.get('indicator') || '').trim() }, notice: null };
+        if (ws && ctxRes.notice) {
+            ws.showContextBanner(document.getElementById('an-ctx-banner'), ctxRes.notice);
+        }
+        const qRegion = ctxRes.context.region || 'rostov';
+        const qOktmo = ctxRes.context.oktmo || '';
+        const qTab = ctxRes.context.tab || '';
+        const qInd = ctxRes.context.indicator || '';
+        const qYear = ctxRes.context.year || '';
 
         const overrides = {};
         if (qRegion === 'rostov' || qRegion === 'krasnodar') overrides.region = qRegion;
@@ -1725,7 +1789,15 @@
                     onHistoricalIndicatorChange();
                 }
             }
-            if (!qInd && Number.isFinite(Number(restored.yearIdx))) {
+            if (qYear && histData?.years) {
+                const yrIdx = histData.years.indexOf(Number(qYear));
+                const slider = document.getElementById('hist-year-idx');
+                if (yrIdx >= 0 && slider) {
+                    slider.value = String(yrIdx);
+                    renderHistoricalYearPills();
+                    renderHistoricalMap();
+                }
+            } else if (!qInd && Number.isFinite(Number(restored.yearIdx))) {
                 const slider = document.getElementById('hist-year-idx');
                 if (slider && Number(restored.yearIdx) >= 0 && Number(restored.yearIdx) <= Number(slider.max)) {
                     slider.value = String(restored.yearIdx);
@@ -1734,6 +1806,13 @@
                 }
             }
             _anInitialized = true;
+            syncAnalyticsContextLinks(true);
+            ['hist-region', 'hist-indicator', 'hist-year-idx', 'lc-region', 'lc-class', 'lc-year'].forEach((id) => {
+                document.getElementById(id)?.addEventListener('change', () => syncAnalyticsContextLinks(true));
+            });
+            document.querySelectorAll('.tab-btn[data-an-tab]').forEach((btn) => {
+                btn.addEventListener('click', () => setTimeout(() => syncAnalyticsContextLinks(false), 0));
+            });
         });
         const effTab = restored.tab || 'historical';
         if (effTab === 'land-cover') {

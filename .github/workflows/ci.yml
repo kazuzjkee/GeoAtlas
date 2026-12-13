@@ -6,8 +6,52 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
+  classify:
+    runs-on: ubuntu-latest
+    outputs:
+      docs_only: ${{ steps.changed.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Classify changed files
+        id: changed
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            BASE_SHA="${{ github.event.pull_request.base.sha }}"
+            HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+            python scripts/check_docs.py --git-diff "${BASE_SHA}...${HEAD_SHA}" --github-output "$GITHUB_OUTPUT"
+          else
+            BEFORE_SHA="${{ github.event.before }}"
+            if [ -z "$BEFORE_SHA" ] || [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
+              echo "docs_only=false" >> "$GITHUB_OUTPUT"
+            else
+              python scripts/check_docs.py --git-diff "${BEFORE_SHA}..${{ github.sha }}" --github-output "$GITHUB_OUTPUT"
+            fi
+          fi
+
+  docs-check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Verify documentation integrity
+        run: python scripts/check_docs.py
+
   test:
+    needs: classify
+    if: needs.classify.outputs.docs_only != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -20,10 +64,113 @@ jobs:
           pip install -r requirements.txt
           pip install pytest pytest-asyncio httpx
       - name: Run tests
-        run: pytest -v
+        env:
+          GEOATLAS_DATA_DIR: /tmp/geoatlas-ci-test-data
+          DUEL_DATA_DIR: /tmp/geoatlas-ci-test-data
+        run: |
+          mkdir -p /tmp/geoatlas-ci-test-data
+          pytest -v
       - name: Build check
-        run: python -c "import server; print('server imports OK')"
-      - name: Build production Docker image
-        run: docker build -t geoatlas:ci-smoke .
+        env:
+          GEOATLAS_DATA_DIR: /tmp/geoatlas-ci-import-check
+          DUEL_DATA_DIR: /tmp/geoatlas-ci-import-check
+        run: |
+          mkdir -p /tmp/geoatlas-ci-import-check
+          python -c "import server; print('server imports OK')"
+
+  playwright:
+    needs: classify
+    if: needs.classify.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install runtime and Playwright dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install pytest playwright
+          playwright install --with-deps chromium
+      - name: Run mandatory browser tests against isolated server
+        shell: bash
+        env:
+          GEOATLAS_DATA_DIR: /tmp/geoatlas-ci-playwright-data
+          DUEL_DATA_DIR: /tmp/geoatlas-ci-playwright-data
+          GEOATLAS_BROWSER_URL: http://127.0.0.1:8000
+          GEOATLAS_LEGAL_BROWSER_DATA_DIR: /tmp/geoatlas-ci-playwright-data
+          GEOATLAS_UX32_DATA_DIR: /tmp/geoatlas-ci-playwright-data
+          GEOATLAS_BROWSER_CHANNEL: chromium
+          ENVIRONMENT: development
+          CSRF_TRUSTED_ORIGINS: http://127.0.0.1:8000
+          GEOATLAS_REGISTRATION_ENABLED: "true"
+          MAIL_PROVIDER: mock
+          GEOATLAS_APP_VERSION: "3.8.0"
+        run: |
+          set -euo pipefail
+          mkdir -p "$GEOATLAS_DATA_DIR"
+          uvicorn server:app --host 127.0.0.1 --port 8000 > /tmp/geoatlas-ci-uvicorn.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+          python - <<'PY'
+          import time, urllib.request
+          for _ in range(60):
+              try:
+                  with urllib.request.urlopen("http://127.0.0.1:8000/api/health", timeout=2) as r:
+                      if r.status == 200:
+                          break
+              except Exception:
+                  time.sleep(0.5)
+          else:
+              raise SystemExit("Isolated server did not become healthy in time")
+          PY
+          pytest -v \
+            tests/test_landing_browser.py \
+            tests/test_navigation_browser.py \
+            tests/test_legal_browser.py \
+            tests/test_help_browser.py
+      - name: Upload Playwright failure logs
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: ci-playwright-diagnostics
+          path: /tmp/geoatlas-ci-uvicorn.log
+          if-no-files-found: ignore
+
+  pr-docker-smoke:
+    needs: classify
+    if: github.event_name == 'pull_request' && needs.classify.outputs.docs_only != 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - name: Build production Docker image (PR validation)
+        run: docker build --build-arg APP_VERSION=3.8.0 --build-arg VCS_REF=${{ github.sha }} -t geoatlas:ci-smoke .
       - name: Smoke test production Docker image
         run: python scripts/docker_smoke.py geoatlas:ci-smoke
+
+  ci-gate:
+    needs: [classify, docs-check, test, playwright, pr-docker-smoke]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify CI gate status
+        shell: bash
+        run: |
+          set -euo pipefail
+          for res in "${{ needs.classify.result }}" "${{ needs.docs-check.result }}"; do
+            if [ "$res" != "success" ]; then
+              echo "Required job failed: $res"
+              exit 1
+            fi
+          done
+          for res in "${{ needs.test.result }}" "${{ needs.playwright.result }}" "${{ needs.pr-docker-smoke.result }}"; do
+            if [ "$res" != "success" ] && [ "$res" != "skipped" ]; then
+              echo "Conditional job did not succeed: $res"
+              exit 1
+            fi
+          done
+          echo "CI gate passed (docs_only=${{ needs.classify.outputs.docs_only }})."

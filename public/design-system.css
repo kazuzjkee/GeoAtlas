@@ -83,17 +83,17 @@
     --ga-primary-soft: rgba(96, 165, 250, 0.18);
     --ga-accent: #2DD4BF;
 
-    --ga-success: #15803D;
+    --ga-success: #4ADE80;
     --ga-success-soft: rgba(34, 197, 94, 0.16);
     --ga-success-border: rgba(74, 222, 128, 0.45);
     --ga-success-text: #86EFAC;
 
-    --ga-warning: #B45309;
+    --ga-warning: #FBBF24;
     --ga-warning-soft: rgba(245, 158, 11, 0.16);
     --ga-warning-border: rgba(251, 191, 36, 0.45);
     --ga-warning-text: #FDE68A;
 
-    --ga-danger: #DC2626;
+    --ga-danger: #F87171;
     --ga-danger-solid: #DC2626;
     --ga-danger-solid-hover: #B91C1C;
     --ga-danger-soft: rgba(239, 68, 68, 0.16);
@@ -473,6 +473,79 @@
     border-radius: var(--ga-radius-lg);
     box-shadow: var(--ga-shadow-md);
     padding: 20px;
+}
+
+/* Shared Technical Feedback Dialog */
+dialog.ga-feedback-dialog {
+    width: min(560px, calc(100vw - 24px));
+    max-height: calc(100dvh - 28px);
+    overflow-y: auto;
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--ga-border-soft);
+    border-radius: var(--ga-radius-lg);
+    background: var(--ga-surface);
+    color: var(--ga-text);
+    box-shadow: var(--ga-shadow-md);
+    font-family: var(--ga-font-sans);
+    box-sizing: border-box;
+}
+dialog.ga-feedback-dialog::backdrop {
+    background: rgba(15, 23, 42, 0.62);
+    backdrop-filter: blur(2px);
+}
+.ga-fb-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 20px 12px;
+    border-bottom: 1px solid var(--ga-border-soft);
+}
+.ga-fb-head h2 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 800;
+    color: var(--ga-text);
+}
+.ga-fb-body {
+    padding: 16px 20px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+.ga-fb-field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+}
+.ga-fb-field label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ga-text);
+}
+.ga-fb-meta-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+}
+.ga-fb-actions {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 4px;
+}
+@media (max-width: 560px) {
+    .ga-fb-meta-grid {
+        grid-template-columns: 1fr;
+    }
+    .ga-fb-head,
+    .ga-fb-body {
+        padding-left: 14px;
+        padding-right: 14px;
+    }
 }
 
 .ga-toast {

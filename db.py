@@ -43,8 +43,33 @@ def _exec_sql_statements(conn: sqlite3.Connection, sql: str) -> None:
             conn.execute(clean)
 
 
+def _assert_writable_data_paths() -> None:
+    """Fail closed if DATA_DIR or DB_FILE is a symlink or not writable by the current UID."""
+    if os.path.islink(DATA_DIR):
+        raise PermissionError(
+            f"Refusing to use symlinked GEOATLAS_DATA_DIR: {DATA_DIR}"
+        )
+    if not os.path.isdir(DATA_DIR):
+        os.makedirs(DATA_DIR, exist_ok=True)
+    if os.path.exists(DB_FILE) and os.path.islink(DB_FILE):
+        raise PermissionError(
+            f"Refusing to open symlinked SQLite database: {DB_FILE}"
+        )
+    if not os.access(DATA_DIR, os.R_OK | os.W_OK):
+        raise PermissionError(
+            f"GEOATLAS_DATA_DIR is not writable ({DATA_DIR}). "
+            "If upgrading a legacy root-owned Docker volume, run scripts/migrate_volume_permissions.py."
+        )
+    if os.path.exists(DB_FILE) and not os.access(DB_FILE, os.R_OK | os.W_OK):
+        raise PermissionError(
+            f"SQLite database is not writable ({DB_FILE}). "
+            "If upgrading a legacy root-owned Docker volume, run scripts/migrate_volume_permissions.py."
+        )
+
+
 def init_db():
     with _lock:
+        _assert_writable_data_paths()
         conn = _conn()
         try:
             conn.execute("PRAGMA journal_mode=WAL;")
@@ -619,6 +644,33 @@ def _migrate_v9_perf_indexes(conn: sqlite3.Connection) -> None:
         )
 
 
+def _migrate_v10_technical_feedback(conn: sqlite3.Connection) -> None:
+    """Create technical_feedback table for safe user issue reporting and admin triage."""
+    _exec_sql_statements(conn, """
+        CREATE TABLE IF NOT EXISTS technical_feedback (
+            id TEXT PRIMARY KEY,
+            user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            category TEXT NOT NULL CHECK(category IN (
+                'map_layer','data_stats','ui_a11y','auth_access','performance','education','other'
+            )),
+            module TEXT NOT NULL DEFAULT '',
+            app_version TEXT NOT NULL DEFAULT '',
+            region TEXT NOT NULL DEFAULT '',
+            summary TEXT NOT NULL,
+            details TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'new' CHECK(status IN ('new','in_review','resolved','closed')),
+            admin_note TEXT NOT NULL DEFAULT '',
+            history_json TEXT NOT NULL DEFAULT '[]',
+            reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+            created_at REAL NOT NULL,
+            updated_at REAL NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_tech_feedback_status ON technical_feedback(status, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_tech_feedback_category ON technical_feedback(category, created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_tech_feedback_user ON technical_feedback(user_id, created_at DESC);
+    """)
+
+
 SCHEMA_MIGRATIONS = (
     (1, "2.3.1_core_and_lab_projects", _migrate_v1_core_columns_and_indexes),
     (2, "2.3.1_lab_and_error_indexes", _migrate_v2_lab_and_error_indexes),
@@ -629,6 +681,7 @@ SCHEMA_MIGRATIONS = (
     (7, "3.1.1_persistent_user_maps", _migrate_v7_user_maps),
     (8, "3.4.0_statistics", _migrate_statistics),
     (9, "3.6.0_perf_indexes", _migrate_v9_perf_indexes),
+    (10, "3.8.0_technical_feedback", _migrate_v10_technical_feedback),
 )
 
 

@@ -195,6 +195,27 @@ GUIDES = [
           "Не проводите пробное восстановление на работающей базе.", "manager data", role="admin"),
 ]
 
+DEEP_LINK_ALIASES = {
+    "map": "maps",
+    "regions": "maps",
+    "maps3d": "terrain",
+    "3d": "terrain",
+    "topography": "topo",
+    "laboratory": "lab",
+    "remote-sensing": "remote",
+    "sentinel": "remote",
+    "ndvi": "remote",
+    "practicum": "practice",
+    "time-atlas": "timeline",
+    "map-studio": "studio",
+    "statistics": "data",
+    "map-manager": "manager",
+    "privacy": "account",
+    "a11y": "home",
+    "accessibility": "home",
+}
+
+
 def catalogue(user):
     from education_templates import ACADEMIC
     role = (user or {}).get("role")
@@ -203,9 +224,14 @@ def catalogue(user):
         allowed.add("teacher")
     if role in ("admin", "dean"):
         allowed.add("admin")
-    return {"guides": [g for g in GUIDES if g["role"] in allowed],
+    visible_guides = [g for g in GUIDES if g["role"] in allowed]
+    visible_ids = {g["id"] for g in visible_guides}
+    aliases = {alias: target for alias, target in DEEP_LINK_ALIASES.items() if target in visible_ids}
+    return {"guides": visible_guides,
             "works": [{k: w[k] for k in ("title", "goal", "guide", "instruction", "questions", "report", "rubric")}
-                      for w in ACADEMIC], "authenticated": bool(user)}
+                      for w in ACADEMIC],
+            "aliases": aliases,
+            "authenticated": bool(user)}
 
 
 def register(app, current_user):

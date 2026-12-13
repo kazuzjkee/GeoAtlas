@@ -7,7 +7,10 @@ from pathlib import Path
 import pytest
 
 BASE_URL = os.environ.get("GEOATLAS_BROWSER_URL")
-pytestmark = pytest.mark.skipif(not BASE_URL, reason="Set GEOATLAS_BROWSER_URL to run browser QA")
+pytestmark = pytest.mark.skipif(
+    not BASE_URL or os.environ.get("GEOATLAS_HYDROLOGY_ENABLED") != "1",
+    reason="Requires GEOATLAS_BROWSER_URL and GEOATLAS_HYDROLOGY_ENABLED=1 (HydroSHEDS disabled by default license policy)",
+)
 
 
 def test_hydrology_e2e_regions_themes_viewports_and_exports(tmp_path):

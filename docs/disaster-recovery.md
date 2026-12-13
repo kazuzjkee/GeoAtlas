@@ -31,7 +31,7 @@
    - `ghcr.io/kazuzjkee/geoatlas:sha-<7-символов-коммита>` (публикуется workflow `Build and Publish Docker Image` только после прохождения `docker_smoke.py`).
 2. **Создайте горячую резервную копию до остановки контейнера:**
    ```bash
-   docker exec geoatlas python scripts/backup_sqlite.py
+   docker exec geoatlas_app python /app/scripts/backup_sqlite.py
    ```
    Убедитесь, что в журнале команды/в `/api/admin/system-health` статус резервной копии — `verified_copy`, а файлы `.db`, `.json` и `-maps.tar.gz` сохранены вне контейнера (в смонтированном каталоге хоста).
 3. **Обновите образ в стеке Portainer (или `docker compose pull && docker compose up -d`):**
@@ -57,3 +57,14 @@
    При наличии `-maps.tar.gz` распакуйте каталог пользовательских карт в `/app/data/user_maps` (с проверкой SHA-256).
 4. Удалите осиротевшие `-wal`/`-shm` файлы от остановленного несовместимого процесса перед запуском.
 5. Запустите стабильный тег образа, дождитесь `GET /api/health` = `200` и проверьте целостность через `/admin` → `🩺 Мониторинг`.
+
+## 4. Особенности восстановления для не-root контейнеров (3.8.0+)
+
+- При восстановлении резервной копии на новый или существующий volume для образов `3.8.0+` (`USER 10001:10001`, `read_only: true`) убедитесь, что владелец и права в `/app/data` и `/app/backups` приведены к `10001:10001` (`0750` для каталогов, `0640` для файлов).
+- Если после переноса файлов хоста владелец остался `0:0`, контейнер завершится при старте с кодом `77` (`scripts/entrypoint_check.py`). Для исправления выполните явную миграцию прав:
+  ```bash
+  docker run --rm --user 0:0 \
+    --mount type=volume,source=<restore_volume>,target=/app/data \
+    ghcr.io/kazuzjkee/geoatlas:sha-<проверенный-коммит> \
+    python /app/scripts/migrate_volume_permissions.py /app/data
+  ```

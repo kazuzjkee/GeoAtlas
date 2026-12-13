@@ -17,6 +17,8 @@
 
     const chartTables = new WeakMap();
     const observedRoots = new WeakSet();
+    const enhancedTablists = new WeakSet();
+    const trapStack = [];
     const numberFmt = new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 });
     let announceTimer = null;
     let initialized = false;
@@ -120,7 +122,10 @@
             return noop;
         }
         const restoreEl = returnTarget || (document.activeElement && document.activeElement !== document.body ? document.activeElement : null);
+        const fallbackEl = options.fallbackFocus || null;
         let active = true;
+        const entry = { dialogEl, release: null };
+        trapStack.push(entry);
 
         if (!dialogEl.hasAttribute('tabindex')) {
             dialogEl.setAttribute('tabindex', '-1');
@@ -138,12 +143,20 @@
         function release(skipRestore = false) {
             if (!active) return;
             active = false;
+            const idx = trapStack.indexOf(entry);
+            if (idx !== -1) trapStack.splice(idx, 1);
             dialogEl.removeEventListener('keydown', onKeyDown);
             dialogEl.removeEventListener('close', onNativeClose);
-            if (!skipRestore && restoreEl && restoreEl.isConnected && typeof restoreEl.focus === 'function') {
-                restoreEl.focus({ preventScroll: true });
+            if (!skipRestore) {
+                const target = (restoreEl && isElementVisible(restoreEl))
+                    ? restoreEl
+                    : (fallbackEl && isElementVisible(fallbackEl) ? fallbackEl : null);
+                if (target && typeof target.focus === 'function') {
+                    target.focus({ preventScroll: true });
+                }
             }
         }
+        entry.release = release;
 
         function onNativeClose() {
             release(false);
@@ -151,6 +164,7 @@
 
         function onKeyDown(e) {
             if (!active) return;
+            if (trapStack.length && trapStack[trapStack.length - 1] !== entry) return;
             if (e.key === 'Escape') {
                 if (typeof options.onClose === 'function') {
                     e.preventDefault();
@@ -159,6 +173,7 @@
                     release(false);
                 } else if (dialogEl.tagName === 'DIALOG' && dialogEl.open) {
                     e.preventDefault();
+                    e.stopPropagation();
                     dialogEl.close();
                 }
                 return;
@@ -407,12 +422,52 @@
         observer.observe(scanNode, { childList: true, subtree: true });
     }
 
+    function bindActionKey(el, handler) {
+        if (!el || typeof handler !== 'function') return;
+        el.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                handler(e);
+            }
+        });
+    }
+
+    function initTablistKeyboard(root) {
+        const scope = root || document;
+        if (!scope || typeof scope.querySelectorAll !== 'function') return;
+        scope.querySelectorAll('[role="tablist"]').forEach((tablist) => {
+            if (enhancedTablists.has(tablist)) return;
+            enhancedTablists.add(tablist);
+            tablist.addEventListener('keydown', (e) => {
+                const tab = e.target.closest('[role="tab"]');
+                if (!tab || !tablist.contains(tab)) return;
+                const tabs = Array.from(tablist.querySelectorAll('[role="tab"]')).filter(isElementVisible);
+                const idx = tabs.indexOf(tab);
+                if (idx === -1 || tabs.length < 2) return;
+                const vertical = tablist.getAttribute('aria-orientation') === 'vertical';
+                const nextKey = vertical ? 'ArrowDown' : 'ArrowRight';
+                const prevKey = vertical ? 'ArrowUp' : 'ArrowLeft';
+                let targetIdx = -1;
+                if (e.key === nextKey) targetIdx = (idx + 1) % tabs.length;
+                else if (e.key === prevKey) targetIdx = (idx - 1 + tabs.length) % tabs.length;
+                else if (e.key === 'Home') targetIdx = 0;
+                else if (e.key === 'End') targetIdx = tabs.length - 1;
+                if (targetIdx !== -1) {
+                    e.preventDefault();
+                    tabs[targetIdx].focus();
+                    tabs[targetIdx].click();
+                }
+            });
+        });
+    }
+
     function init() {
         if (initialized || !document.body) return;
         initialized = true;
         ensureSkipLink();
         ensureLiveRegion();
         enhanceMapControls(document);
+        initTablistKeyboard(document);
         window.dispatchEvent(new CustomEvent('geoatlas:a11y-ready'));
     }
 
@@ -420,6 +475,8 @@
         init,
         announce,
         trapFocus,
+        bindActionKey,
+        initTablistKeyboard,
         attachChartDataTable,
         detachChartDataTable,
         enhanceMapControls,

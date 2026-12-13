@@ -1,5 +1,13 @@
 # GeoAtlas 2.0 — ход работы
 
+## GeoAtlas 3.8.0 — финальная интеграция и инженерное качество (13.12.2026)
+
+- [Релиз 3.8.0](release/geoatlas-3.8.0.md) и [Production Readiness](production-readiness.md): выполнен комплексный релиз в режиме `/swarm` (`@devops`, `@integration`, `@ux`, `@coordinator`).
+- **Инфраструктура (P0):** единая сборка Docker в `docker-publish.yml` с продвижением проверенного `IMAGE_ID` без пересборки, быстрый путь `scripts/check_docs.py`, обязательный Playwright в `ci.yml` + `.github/workflows/browser-extended.yml`, non-root `USER 10001:10001`, fail-closed `scripts/entrypoint_check.py` (код `77`), безопасная утилита `scripts/migrate_volume_permissions.py`, `read_only: true` в `docker-compose.yml`, зафиксированные версии `requirements.txt`, [CI/CD](ci-cd.md).
+- **Интеграция (P1):** валидируемый контекст `GeoAtlasWorkspace.context` ([контракт](geographic-context.md)), сквозные переходы между картами, паспортами, аналитикой, Time Atlas, Map Studio, лабораторией, 3D и ДЗЗ, явные баннеры на отключённый/устаревший контекст, блок «Моё рабочее пространство · Продолжить работу» в `/education`, исправление гонки `AbortError` в `public/studio.js`.
+- **Доступность и обратная связь (P2):** улучшенная клавиатурная навигация (`public/a11y.js`, [отчёт](accessibility-validation.md)), deep-link и лайтбокс `/help`, форма «Сообщить о проблеме» (миграция БД №10 `technical_feedback`, 7 категорий, 4 статуса, история, без ПДн/cookies) и разбор в `/admin`.
+- **Проверки:** полный `pytest` Python `3.11.18` — `326 passed, 132 skipped, 2 warnings`; расширенный Playwright — `123 passed`; живая приёмка `/browser` на `127.0.0.1:8182` — `PASS` (`0` ошибок консоли); `scripts/check_geodata_quality.py` — `8 pass, 1 warn, 0 fail`; сопоставимый тест `GZip=9` vs `GZip=4` (`50/100/200 VU`).
+
 ## GeoAtlas 3.5.0 — помощь и академическая проверка (12.12.2026)
 
 - [Руководство](user-guide.md) — 21 карточка по ролям, поиск, навигатор задач, тур, контекстная помощь, восемь снимков и восемь новых шаблонов Education.

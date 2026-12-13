@@ -98,6 +98,19 @@
     const chosen=selectedData();$('tl-selection').textContent=chosen.length?chosen.map(t=>t.name).join(' · '):'Выберите до пяти муниципалитетов на карте.';
     const list=$('tl-selected-list');list.replaceChildren(...chosen.map(t=>{const b=document.createElement('button');b.textContent=`${t.name} ×`;b.onclick=()=>selectTerritory(t.oktmo);return b;}));
     const first=chosen[0];$('tl-passport').hidden=!first;if(first)$('tl-passport').href=`/map/${state.region}?passport=${encodeURIComponent(first.oktmo)}`;
+    const wsCtx=window.GeoAtlasWorkspace?.context;
+    if(wsCtx){
+      const ctxObj={region:state.region,indicator:state.indicator,year:state.year,oktmo:first?.oktmo||''};
+      const stHref=wsCtx.buildUrl('/studio',{...ctxObj,source:'history'});
+      const anHref=wsCtx.buildUrl('/analytics',ctxObj);
+      const labHref=wsCtx.buildUrl('/laboratory',{...ctxObj,layer:'stats'});
+      if($('tl-studio'))$('tl-studio').href=stHref;
+      if($('tl-top-studio'))$('tl-top-studio').href=stHref;
+      if($('tl-analytics'))$('tl-analytics').href=anHref;
+      if($('tl-top-analytics'))$('tl-top-analytics').href=anHref;
+      if($('tl-laboratory'))$('tl-laboratory').href=labHref;
+      if($('tl-top-laboratory'))$('tl-top-laboratory').href=labHref;
+    }
     const table=$('tl-change-table').querySelector('tbody');table.replaceChildren();
     (chosen.length?chosen:current.slice(0,10)).forEach(t=>{const a=t.series[$('tl-year-a').value],b=t.series[$('tl-year-end').value],delta=change(a,b,data.indicator);
       const row=document.createElement('tr');for(const value of [t.name,fmt(a),fmt(b),fmt(delta.absolute),fmt(delta.relative)]){
@@ -121,7 +134,16 @@
     if(params.has('version'))p.set('version',params.get('version'));
     if(state.selected[0])p.set('oktmo',state.selected[0]);if(state.compare){p.set('compare','1');p.set('indicator_b',state.indicatorB);p.set('year_b',String(state.yearB));}
     if(state.assignment)p.set('assignment',state.assignment.id);if(state.returnUrl)p.set('return',state.returnUrl);params=p;history.replaceState(null,'',`/timeline?${p}`);
-    if(window.GeoAtlasWorkspace)window.GeoAtlasWorkspace.state.save('timeline',{region:state.region,indicator:state.indicator}); }
+    if(window.GeoAtlasWorkspace){
+      window.GeoAtlasWorkspace.state.save('timeline',{region:state.region,indicator:state.indicator});
+      if(!state.assignment && !params.has('version') && window.GeoAtlasWorkspace.context){
+        const first=selectedData()[0];
+        window.GeoAtlasWorkspace.context.save({
+          region:state.region,indicator:state.indicator,year:state.year,oktmo:first?.oktmo||'',
+          module:'timeline',label:first?.name||state.data?.metadata?.name||'',path:`/timeline?${p}`
+        });
+      }
+    } }
   function updateYear(year) {state.year=validYear(state.data,year);$('tl-year').value=String(state.year);$('tl-year-range').value=String(state.data.years.indexOf(state.year));
     renderMap('a');renderAnalysis();updateUrl();}
   function step(direction) {const list=years(state.data),i=list.indexOf(state.year),next=i+direction;
@@ -173,7 +195,8 @@
     if(context.datasetVersion)params.set('version',context.datasetVersion);
     state.assignment={id,title:spec.title};params.set('region',spec.region);params.set('indicator',context.indicator||'population_avg');
     $('tl-save').textContent='Сохранить и отправить исследование';note(`Учебное задание: ${spec.title}`);
-  }catch(error){note(`Контекст задания недоступен: ${error.message}`,true);}}
+  }catch(error){note(`Контекст задания недоступен: ${error.message}`,true);
+    window.GeoAtlasWorkspace?.showContextBanner($('tl-ctx-banner'),{code:'assignment_unavailable',severity:'error',title:'Контекст учебного задания недоступен',message:error.message,actions:[{label:'← Вернуться в кабинет',href:'/education'}]});}}
   async function saveResearch(){if(!state.data)return;const data=state.data;
     const start=$('tl-year-a').value,end=$('tl-year-end').value;
     const observations=data.territories.map(t=>({oktmo:t.oktmo,name:t.name,value:t.series[String(state.year)]??null,
@@ -243,7 +266,8 @@
           }
           if(state.mapA)ws.adaptMap(state.mapA).focus(item);
           ws.showObjectCard($('tl-object-card'),item,{
-            capabilities:{passport:Boolean(item.oktmo),laboratory:true,analytics:Boolean(item.oktmo),terrain3d:Boolean(item.oktmo)},
+            capabilities:{passport:Boolean(item.oktmo),laboratory:true,analytics:Boolean(item.oktmo),terrain3d:Boolean(item.oktmo),studio:true},
+            indicator:state.indicator,year:state.year,source:'history',
             onClose:()=>ws.showObjectCard($('tl-object-card'),null)
           });
         }
@@ -280,10 +304,19 @@
   }
   async function init(){bind();await educationContext();
     const ws=window.GeoAtlasWorkspace;
+    const isPinned=Boolean(state.assignment||params.has('version'));
+    const ctxRes=ws?.context
+      ? ws.context.resolve('timeline',{defaults:{region:'rostov',indicator:'population_avg'},pinned:isPinned,search:params.toString()})
+      : {context:{region:validRegion(params.get('region'))?params.get('region'):'rostov',indicator:params.get('indicator')||'population_avg'},notice:null};
+    if(ws && ctxRes.notice && !isPinned){
+      ws.showContextBanner($('tl-ctx-banner'),ctxRes.notice);
+    }
     const overrides={};
-    if(validRegion(params.get('region')))overrides.region=params.get('region');
-    if(params.get('indicator'))overrides.indicator=params.get('indicator');
-    const restored=ws?ws.state.load('timeline',{region:'rostov',indicator:'population_avg'},overrides):{region:'rostov',indicator:'population_avg',...overrides};
+    if(validRegion(ctxRes.context.region))overrides.region=ctxRes.context.region;
+    if(ctxRes.context.indicator)overrides.indicator=ctxRes.context.indicator;
+    if(!isPinned && ctxRes.context.oktmo && !params.get('oktmo'))params.set('oktmo',ctxRes.context.oktmo);
+    if(!isPinned && ctxRes.context.year && !params.get('year'))params.set('year',String(ctxRes.context.year));
+    const restored=(ws && !isPinned)?ws.state.load('timeline',{region:'rostov',indicator:'population_avg'},overrides):{region:'rostov',indicator:'population_avg',...overrides};
     state.region=validRegion(restored.region)?restored.region:'rostov';
     state.indicator=restored.indicator||'population_avg';state.indicatorB=params.get('indicator_b')||state.indicator;
     ws?.watchStatistics?.(() => {

@@ -39,6 +39,54 @@ def wait_for_health(container: str, url: str) -> None:
     raise TimeoutError("Uvicorn did not pass /api/health within 60 seconds")
 
 
+def run_unmigrated_volume_guard_check(image: str, suffix: str) -> None:
+    """Verify fail-closed exit 77 on root-owned (0:0) volumes and recovery via migrate_volume_permissions.py."""
+    legacy_volume = "geoatlas_smoke_legacy_" + suffix
+    docker("volume", "create", legacy_volume)
+    try:
+        docker(
+            "run", "--rm", "--user", "0:0",
+            "--mount", f"type=volume,src={legacy_volume},dst=/app/data",
+            image, "sh", "-c",
+            "chown 0:0 /app/data && chmod 700 /app/data && : > /app/data/geoatlas.db && chown 0:0 /app/data/geoatlas.db && chmod 600 /app/data/geoatlas.db",
+        )
+        probe = subprocess.run(
+            [
+                "docker", "run", "--rm",
+                "--read-only",
+                "--tmpfs", "/tmp:rw,noexec,nosuid,size=256m",
+                "--security-opt", "no-new-privileges:true",
+                "--cap-drop", "ALL",
+                "--mount", f"type=volume,src={legacy_volume},dst=/app/data",
+                image,
+            ],
+            capture_output=True,
+            text=True,
+        )
+        if probe.returncode != 77:
+            raise RuntimeError(
+                f"Expected fail-closed exit 77 on unmigrated 0:0 volume, got {probe.returncode}:\n"
+                f"{probe.stdout}\n{probe.stderr}"
+            )
+        docker(
+            "run", "--rm", "--user", "0:0",
+            "--mount", f"type=volume,src={legacy_volume},dst=/app/data",
+            image, "python", "/app/scripts/migrate_volume_permissions.py", "/app/data",
+        )
+        docker(
+            "run", "--rm",
+            "--read-only",
+            "--tmpfs", "/tmp:rw,noexec,nosuid,size=256m",
+            "--security-opt", "no-new-privileges:true",
+            "--cap-drop", "ALL",
+            "--mount", f"type=volume,src={legacy_volume},dst=/app/data",
+            image, "python", "/app/scripts/entrypoint_check.py",
+        )
+        print("Non-root fail-closed exit 77 and migrate_volume_permissions.py recovery OK", flush=True)
+    finally:
+        docker("volume", "rm", legacy_volume, check=False)
+
+
 def main(image: str, require_terrain: bool = False, require_sentinel: bool = False,
          require_hydrology: bool = False) -> None:
     suffix = uuid.uuid4().hex[:12]
@@ -53,10 +101,16 @@ def main(image: str, require_terrain: bool = False, require_sentinel: bool = Fal
         if platform != "linux/amd64":
             raise RuntimeError(f"Unexpected image platform: {platform}")
 
+        run_unmigrated_volume_guard_check(image, suffix)
+
         docker("volume", "create", volume)
         volume_created = True
         docker(
             "run", "--detach", "--name", container,
+            "--read-only",
+            "--tmpfs", "/tmp:rw,noexec,nosuid,size=256m",
+            "--security-opt", "no-new-privileges:true",
+            "--cap-drop", "ALL",
             "--mount", f"type=volume,src={volume},dst=/app/data",
             "--publish", "127.0.0.1::8000", image,
         )
@@ -64,6 +118,10 @@ def main(image: str, require_terrain: bool = False, require_sentinel: bool = Fal
         binding = docker("port", container, "8000/tcp").splitlines()[0]
         url = "http://127.0.0.1:" + binding.rsplit(":", 1)[1]
         wait_for_health(container, url)
+        uid_gid = docker("exec", container, "sh", "-c", "echo $(id -u):$(id -g)").strip()
+        if uid_gid != "10001:10001":
+            raise RuntimeError(f"Expected non-root runtime 10001:10001, got {uid_gid}")
+        print(f"Container non-root identity & read-only rootfs OK ({uid_gid})", flush=True)
         docker("exec", container, "python", "-c",
                "import geodata_monitor as g; r=g.build_quality_report(); by_id={d['id']:d for d in r['datasets']}; "
                "assert r['summary']['failed']==0, [(d['id'],d['errors']) for d in r['datasets'] if d['check_result']=='fail']; "
@@ -88,7 +146,12 @@ def main(image: str, require_terrain: bool = False, require_sentinel: bool = Fal
         docker("exec", container, "python", "-c",
                "import backup_service, db; s=backup_service.backup_status(db.DB_FILE, run_check=True); "
                "assert s['verified'] and s['integrity']=='pass' and s['restore_at']")
-        docker("run", "--rm", "--mount", f"type=volume,src={volume},dst=/source,readonly", image,
+        docker("run", "--rm",
+               "--read-only",
+               "--tmpfs", "/tmp:rw,noexec,nosuid,size=256m",
+               "--security-opt", "no-new-privileges:true",
+               "--cap-drop", "ALL",
+               "--mount", f"type=volume,src={volume},dst=/source,readonly", image,
                "python", "-c", "from pathlib import Path; import backup_service; "
                "p=max(Path('/source/backups').glob('geoatlas-backup-*.db')); "
                "assert backup_service.verify_integrity(p) and backup_service.verify_restore(p)")
@@ -338,6 +401,10 @@ print(slug)
         container_created = False
         container = "geoatlas_smoke_replacement_" + suffix
         docker("run", "--detach", "--name", container,
+               "--read-only",
+               "--tmpfs", "/tmp:rw,noexec,nosuid,size=256m",
+               "--security-opt", "no-new-privileges:true",
+               "--cap-drop", "ALL",
                "--mount", f"type=volume,src={volume},dst=/app/data",
                "--publish", "127.0.0.1::8000", image)
         container_created = True

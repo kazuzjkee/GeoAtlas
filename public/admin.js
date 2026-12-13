@@ -2598,13 +2598,16 @@ let allResults = [];
         const kpiRow = document.getElementById('lc-kpi-row');
         if (!prBody || !repBody) return;
         try {
-            const [prRes, repRes] = await Promise.all([
+            const [prRes, repRes, fbRes] = await Promise.all([
                 fetch('/api/admin/privacy-requests', { credentials: 'same-origin', cache: 'no-store' }),
                 fetch('/api/admin/content-reports', { credentials: 'same-origin', cache: 'no-store' }),
+                fetch('/api/admin/technical-feedback', { credentials: 'same-origin', cache: 'no-store' }),
             ]);
             if (!prRes.ok || !repRes.ok) throw new Error(`HTTP ${prRes.status}/${repRes.status}`);
             const prList = (await prRes.json()).requests || [];
             const repList = (await repRes.json()).reports || [];
+            const fbData = fbRes.ok ? await fbRes.json() : { items: [], counts: {} };
+            const fbNewCount = Number((fbData.counts && fbData.counts.new) || 0);
 
             if (kpiRow) {
                 const openPr = prList.filter(r => r.status === 'open' || r.status === 'in_review').length;
@@ -2615,6 +2618,7 @@ let allResults = [];
                     { label: `Открытых обращений ПДн: ${openPr}`, bg: 'rgba(37,99,235,0.12)' },
                     { label: `Просрочено по 152-ФЗ: ${overduePr}`, bg: overduePr > 0 ? 'rgba(220,38,38,0.18)' : 'rgba(5,150,105,0.12)' },
                     { label: `Открытых жалоб 149-ФЗ: ${openRep}`, bg: openRep > 0 ? 'rgba(217,119,6,0.18)' : 'rgba(5,150,105,0.12)' },
+                    { label: `Новых тех. обращений: ${fbNewCount}`, bg: fbNewCount > 0 ? 'rgba(37,99,235,0.18)' : 'rgba(5,150,105,0.12)' },
                 ].forEach(b => {
                     const chip = document.createElement('span');
                     chip.style.cssText = `padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;background:${b.bg};`;
@@ -2752,11 +2756,173 @@ let allResults = [];
                     repBody.appendChild(tr);
                 });
             }
+            _renderTechnicalFeedbackRows(fbData.items || []);
         } catch (err) {
             showToast(`Ошибка загрузки ПДн/жалоб: ${err.message}`);
         }
     }
     window.loadLegalComplianceAdmin = loadLegalComplianceAdmin;
+
+    const _FB_STATUS_LABELS = {
+        new: 'Новое',
+        in_review: 'В работе',
+        resolved: 'Решено',
+        closed: 'Закрыто',
+    };
+
+    function _renderTechnicalFeedbackRows(items) {
+        const fbBody = document.getElementById('lc-tech-feedback-body');
+        if (!fbBody) return;
+        fbBody.replaceChildren();
+        if (!items.length) {
+            const tr = document.createElement('tr');
+            const td = document.createElement('td');
+            td.colSpan = 5;
+            td.textContent = 'Технических обращений по выбранным фильтрам нет.';
+            tr.appendChild(td);
+            fbBody.appendChild(tr);
+            return;
+        }
+        items.forEach(item => {
+            const tr = document.createElement('tr');
+            tr.dataset.feedbackId = item.id;
+
+            const tdId = document.createElement('td');
+            const codeEl = document.createElement('code');
+            codeEl.textContent = item.id;
+            const dateEl = document.createElement('div');
+            dateEl.style.cssText = 'font-size:11px;color:var(--text-light);margin-top:3px;';
+            dateEl.textContent = _lcFmtTs(item.created_at);
+            tdId.append(codeEl, dateEl);
+
+            const tdMeta = document.createElement('td');
+            const catEl = document.createElement('strong');
+            catEl.textContent = item.category_label || item.category;
+            const ctxParts = [
+                item.module ? `модуль: ${item.module}` : '',
+                item.region ? `регион: ${item.region}` : '',
+                item.app_version ? `v${item.app_version}` : '',
+            ].filter(Boolean);
+            const ctxEl = document.createElement('div');
+            ctxEl.style.cssText = 'font-size:11.5px;color:var(--text-light);margin-top:3px;';
+            ctxEl.textContent = ctxParts.join(' · ') || 'контекст не указан';
+            tdMeta.append(catEl, ctxEl);
+
+            const tdMsg = document.createElement('td');
+            const sumEl = document.createElement('div');
+            sumEl.style.fontWeight = '600';
+            sumEl.textContent = item.summary || '—';
+            tdMsg.appendChild(sumEl);
+            if (item.details) {
+                const detEl = document.createElement('div');
+                detEl.style.cssText = 'font-size:12px;color:var(--text-muted);margin-top:3px;white-space:pre-wrap;';
+                detEl.textContent = item.details;
+                tdMsg.appendChild(detEl);
+            }
+            if (item.reporter_email) {
+                const whoEl = document.createElement('div');
+                whoEl.style.cssText = 'font-size:11px;color:var(--text-light);margin-top:3px;';
+                whoEl.textContent = `Автор: ${item.reporter_name ? item.reporter_name + ' · ' : ''}${item.reporter_email}`;
+                tdMsg.appendChild(whoEl);
+            }
+
+            const tdStatus = document.createElement('td');
+            const stEl = document.createElement('div');
+            stEl.style.fontWeight = '700';
+            stEl.textContent = `${_FB_STATUS_LABELS[item.status] || item.status} (${item.status})`;
+            tdStatus.appendChild(stEl);
+            const hist = Array.isArray(item.history) ? item.history : [];
+            if (hist.length) {
+                const det = document.createElement('details');
+                det.style.cssText = 'margin-top:4px;font-size:11.5px;';
+                const sum = document.createElement('summary');
+                sum.textContent = `История (${hist.length})`;
+                sum.style.cursor = 'pointer';
+                const ul = document.createElement('ul');
+                ul.style.cssText = 'margin:4px 0 0;padding-left:16px;';
+                hist.forEach(h => {
+                    const li = document.createElement('li');
+                    const transition = h.from_status ? `${h.from_status} → ${h.to_status}` : (h.to_status || 'new');
+                    li.textContent = `${_lcFmtTs(h.ts)} · ${transition}${h.note ? ` — ${h.note}` : ''}`;
+                    ul.appendChild(li);
+                });
+                det.append(sum, ul);
+                tdStatus.appendChild(det);
+            }
+
+            const tdAct = document.createElement('td');
+            const wrap = document.createElement('div');
+            wrap.style.cssText = 'display:flex;gap:6px;flex-wrap:wrap;align-items:center;';
+            const sel = document.createElement('select');
+            sel.className = 'form-control';
+            sel.style.cssText = 'width:auto;min-width:125px;';
+            sel.dataset.role = 'fb-status';
+            sel.setAttribute('aria-label', `Статус обращения ${item.id}`);
+            Object.entries(_FB_STATUS_LABELS).forEach(([val, lbl]) => {
+                const opt = document.createElement('option');
+                opt.value = val;
+                opt.textContent = lbl;
+                if (item.status === val) opt.selected = true;
+                sel.appendChild(opt);
+            });
+            const inp = document.createElement('input');
+            inp.type = 'text';
+            inp.className = 'form-control';
+            inp.style.cssText = 'min-width:140px;max-width:210px;';
+            inp.placeholder = 'Комментарий обработки';
+            inp.value = item.admin_note || '';
+            inp.dataset.role = 'fb-note';
+            inp.setAttribute('aria-label', `Комментарий к обращению ${item.id}`);
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'btn btn-primary';
+            btn.textContent = 'Сохранить';
+            btn.onclick = () => updateTechnicalFeedbackRow(item.id, sel.value, inp.value);
+            wrap.append(sel, inp, btn);
+            tdAct.appendChild(wrap);
+
+            tr.append(tdId, tdMeta, tdMsg, tdStatus, tdAct);
+            fbBody.appendChild(tr);
+        });
+    }
+
+    async function loadTechnicalFeedbackAdmin() {
+        const statusVal = document.getElementById('lc-fb-status-filter')?.value || '';
+        const catVal = document.getElementById('lc-fb-category-filter')?.value || '';
+        const qs = new URLSearchParams();
+        if (statusVal) qs.set('status', statusVal);
+        if (catVal) qs.set('category', catVal);
+        try {
+            const res = await fetch(`/api/admin/technical-feedback${qs.toString() ? '?' + qs.toString() : ''}`, {
+                credentials: 'same-origin',
+                cache: 'no-store',
+            });
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            const data = await res.json();
+            _renderTechnicalFeedbackRows(data.items || []);
+        } catch (err) {
+            showToast(`Ошибка загрузки тех. обращений: ${err.message}`);
+        }
+    }
+    window.loadTechnicalFeedbackAdmin = loadTechnicalFeedbackAdmin;
+
+    async function updateTechnicalFeedbackRow(feedbackId, status, note) {
+        try {
+            const res = await fetch(`/api/admin/technical-feedback/${encodeURIComponent(feedbackId)}`, {
+                method: 'PATCH',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ status, admin_note: note || '' }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(data.detail || `HTTP ${res.status}`);
+            showToast(`Обращение ${feedbackId} обновлено (${status})`);
+            await loadLegalComplianceAdmin();
+        } catch (err) {
+            showToast(`Ошибка обновления ${feedbackId}: ${err.message}`);
+        }
+    }
+    window.updateTechnicalFeedbackRow = updateTechnicalFeedbackRow;
 
     async function resolvePrivacyRequestRow(reqId, status, note) {
         try {

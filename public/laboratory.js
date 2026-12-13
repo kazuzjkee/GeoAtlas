@@ -55,16 +55,28 @@
     ];
 
     const _urlParams = new URLSearchParams(location.search);
-    const _urlRegion = ['rostov', 'krasnodar'].includes(_urlParams.get('region')) ? _urlParams.get('region') : undefined;
-    const _savedWs = ws ? ws.state.load('laboratory', { region: 'rostov' }, _urlRegion ? { region: _urlRegion } : {}) : { region: _urlRegion || 'rostov' };
+    const _isPinned = Boolean(_urlParams.has('assignment') || _urlParams.has('project'));
+    const _ctxRes = ws?.context
+        ? ws.context.resolve('laboratory', { defaults: { region: 'rostov' }, pinned: _isPinned })
+        : { context: { region: ['rostov', 'krasnodar'].includes(_urlParams.get('region')) ? _urlParams.get('region') : 'rostov', oktmo: _urlParams.get('oktmo') || '', layer: _urlParams.get('layer') || '' }, notice: null };
+    const _urlRegion = ['rostov', 'krasnodar'].includes(_ctxRes.context.region) ? _ctxRes.context.region : undefined;
+    const _savedWs = (ws && !_isPinned) ? ws.state.load('laboratory', { region: 'rostov' }, _urlRegion ? { region: _urlRegion } : {}) : { region: _urlRegion || 'rostov' };
+    const _requestedLayer = !_isPinned ? (_ctxRes.context.layer || '') : '';
+    const _requestedOktmo = !_isPinned && /^\d{8}$/.test(_ctxRes.context.oktmo || '') ? _ctxRes.context.oktmo : '';
 
     const state = {
         region: ['rostov', 'krasnodar'].includes(_savedWs.region) ? _savedWs.region : 'rostov',
         mode: _savedWs.mode === '3d' ? '3d' : '2d',
+        selectedOktmo: _requestedOktmo,
         map: null,
         adapter: null,
         ready: false,
-        layers: LAYER_DEFS.map((d) => ({ ...d, visible: _savedWs.layers && _savedWs.layers[d.id] !== undefined ? !!_savedWs.layers[d.id] : d.defaultOn })),
+        layers: LAYER_DEFS.map((d) => ({
+            ...d,
+            visible: _requestedLayer && d.id === _requestedLayer
+                ? true
+                : (_savedWs.layers && _savedWs.layers[d.id] !== undefined ? !!_savedWs.layers[d.id] : d.defaultOn),
+        })),
         availability: { hydro: false, sentinel: false, terrain: {} },
         bundles: {},
         bundlePending: {},
@@ -229,9 +241,8 @@
             if (_savedWs.center && Array.isArray(_savedWs.center) && _savedWs.center.length === 2 && !_urlParams.get('oktmo') && !_urlRegion) {
                 state.map.jumpTo({ center: _savedWs.center, zoom: Number(_savedWs.zoom || 6.7), pitch: state.mode === '3d' ? 45 : 0 });
             }
-            const urlOktmo = (_urlParams.get('oktmo') || '').replace(/\D/g, '').slice(0, 8);
-            if (urlOktmo) {
-                await focusOktmo(urlOktmo);
+            if (!_isPinned && _requestedOktmo) {
+                await focusOktmo(_requestedOktmo);
             }
             state.ready = true;
             window._labReady = true;
@@ -328,6 +339,41 @@
             mode: state.mode,
             layers: lyrFlags,
         });
+        syncLabCrossLinks();
+        if (ws.context && !state.assignmentContext && !state.activeProjectId) {
+            const activeSpecial = state.layers.find((l) => l.visible && ['sentinel', 'hypsometric', 'slope', 'aspect', 'tri', 'relief', 'worldcover', 'stats'].includes(l.id));
+            ws.context.save({
+                region: state.region,
+                oktmo: state.selectedOktmo || '',
+                layer: activeSpecial ? activeSpecial.id : '',
+                mode: state.mode,
+                center: [Number(c.lng.toFixed(5)), Number(c.lat.toFixed(5))],
+                zoom: Number(state.map.getZoom().toFixed(2)),
+                module: 'laboratory',
+                path: ws.context.buildUrl('/laboratory', { region: state.region, oktmo: state.selectedOktmo || '', layer: activeSpecial ? activeSpecial.id : '' }),
+            });
+        }
+    }
+
+    function syncLabCrossLinks() {
+        if (!ws?.context) return;
+        const activeTerrain = state.layers.find((l) => l.visible && ['hypsometric', 'slope', 'aspect', 'tri', 'relief', 'worldcover'].includes(l.id));
+        const link3d = $('lab-link-3d');
+        const linkRs = $('lab-link-rs');
+        if (link3d) {
+            link3d.href = ws.context.buildUrl('/maps3d', {
+                region: state.region,
+                oktmo: state.selectedOktmo || '',
+                view: 'terrain',
+                layer: activeTerrain ? activeTerrain.id : 'hypsometric',
+            });
+        }
+        if (linkRs) {
+            linkRs.href = ws.context.buildUrl('/remote-sensing', {
+                region: state.region,
+                oktmo: state.selectedOktmo || '',
+            });
+        }
     }
 
     async function refreshLayerAvailability(region, seq = state.regionSeq) {
@@ -358,8 +404,10 @@
             metrics: { area_km2: t.area_km2 },
             capabilities: { passport: true, analytics: true, laboratory: false, terrain3d: true, studio: true, timeline: true },
         };
+        state.selectedOktmo = oktmo;
         state.adapter.focus(item);
-        ws.showObjectCard($('lab-object-card'), item, { capabilities: { ...item.capabilities, laboratory: false } });
+        ws.showObjectCard($('lab-object-card'), item, { capabilities: { ...item.capabilities, laboratory: false, studio: true, timeline: true, remoteSensing: true } });
+        syncLabCrossLinks();
     }
 
     function clearTerrainSources() {
@@ -1216,7 +1264,19 @@
 
     async function openProject(id) {
         const res = await fetch(`/api/laboratory/projects/${id}`, { credentials: 'same-origin' });
-        if (!res.ok) return;
+        if (!res.ok) {
+            const errData = await res.json().catch(() => ({}));
+            const msg = errData.detail || `Исследование недоступно (HTTP ${res.status})`;
+            setNotice(msg);
+            ws?.showContextBanner($('lab-shell') || document.querySelector('.lab-shell'), {
+                code: res.status === 404 ? 'not_found' : 'project_unavailable',
+                severity: 'error',
+                title: 'Исследование не найдено или недоступно',
+                message: msg,
+                actions: [{ label: '← Вернуться в кабинет', href: '/education' }],
+            });
+            return;
+        }
         const { project } = await res.json();
         const st = project.state || {};
         if (st.studio) { location.href = `/studio?project=${project.id}`; return; }
@@ -1537,10 +1597,12 @@
                 getRegion: () => state.region,
                 placeholder: 'Поиск МО или НП…',
                 onSelect: (it) => {
+                    if (it.oktmo) state.selectedOktmo = it.oktmo;
                     state.adapter?.focus(it);
                     ws.showObjectCard($('lab-object-card'), it, {
-                        capabilities: { ...(it.capabilities || {}), laboratory: false },
+                        capabilities: { ...(it.capabilities || {}), laboratory: false, studio: true, timeline: true, remoteSensing: true },
                     });
+                    syncLabCrossLinks();
                 },
             });
             ws.mountExportMenu($('lab-ws-export'), [
@@ -1626,6 +1688,31 @@
             $('lab-toggle-results')?.setAttribute('aria-expanded', 'false');
         }
         ws?.mountAssignmentBackLink(document.querySelector('.lab-toolbar .lab-tb-group'), { id: 'lab-assignment-back', className: 'lab-btn ga-assignment-back', position: 'prepend' });
+        const layersPanel = $('lab-layers-panel');
+        const layersList = $('lab-layers-list');
+        if (layersPanel && layersList && !$('lab-link-3d')) {
+            const wrap = document.createElement('div');
+            wrap.id = 'lab-cross-links';
+            wrap.style.cssText = 'display:flex;gap:6px;padding:0 12px 8px;flex-wrap:wrap;';
+            const a3d = document.createElement('a');
+            a3d.id = 'lab-link-3d';
+            a3d.className = 'lab-btn';
+            a3d.style.textDecoration = 'none';
+            a3d.title = '3D-карта и рельеф';
+            a3d.textContent = '🏔️ 3D / Топо';
+            const aRs = document.createElement('a');
+            aRs.id = 'lab-link-rs';
+            aRs.className = 'lab-btn';
+            aRs.style.textDecoration = 'none';
+            aRs.title = 'Спутниковые наблюдения (ДЗЗ)';
+            aRs.textContent = '🛰️ Спутник';
+            wrap.append(a3d, aRs);
+            layersPanel.insertBefore(wrap, layersList);
+            syncLabCrossLinks();
+        }
+        if (ws && _ctxRes.notice && !_isPinned) {
+            ws.showContextBanner($('lab-shell') || document.querySelector('.lab-shell'), _ctxRes.notice);
+        }
         renderLayerManager();
         renderUserObjects();
         renderScenarios();

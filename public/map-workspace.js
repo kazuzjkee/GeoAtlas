@@ -3,8 +3,55 @@
     'use strict';
 
     const STATE_PREFIX = 'geoatlas_ws_v1:';
+    const CTX_STORAGE_KEY = 'geoatlas_geo_ctx_v1';
+    const CTX_RECENT_KEY = 'geoatlas_geo_recent_v1';
+    const CTX_TTL_MS = 30 * 24 * 60 * 60 * 1000;
+    const CTX_MAX_RECENT = 8;
+    const BUILTIN_REGIONS = {
+        rostov: 'Ростовская область',
+        krasnodar: 'Краснодарский край',
+    };
+    const DISABLED_REGIONS = {
+        russia: 'Карта России временно отключена на сервере.',
+        adygey: 'Республика Адыгея относится к скрытым экспериментальным регионам и недоступна.',
+        volgograd: 'Волгоградская область относится к скрытым экспериментальным регионам и недоступна.',
+        astrakhan: 'Астраханская область относится к скрытым экспериментальным регионам и недоступна.',
+        stavropol: 'Ставропольский край относится к скрытым экспериментальным регионам и недоступен.',
+    };
+    const MODULE_TITLES = {
+        map: 'Региональная карта',
+        analytics: 'Аналитика территорий',
+        timeline: 'Атлас во времени',
+        studio: 'Map Studio',
+        laboratory: 'Пространственная лаборатория',
+        maps3d: '3D-рельеф и топография',
+        'remote-sensing': 'Спутниковый анализ',
+        user_map: 'Пользовательская карта',
+        education: 'Учебная деятельность',
+    };
+    const USER_MAP_RE = /^map-[0-9a-f]{32}$/;
+    const SAFE_SLUG_RE = /^[a-zA-Z0-9_:-]{1,80}$/;
     let uidSeq = 0;
     const pendingChartTables = new Map();
+
+    function ensureContextStyles() {
+        if (document.getElementById('ga-ctx-inline-styles')) return;
+        const style = document.createElement('style');
+        style.id = 'ga-ctx-inline-styles';
+        style.textContent = `
+.ga-ctx-banner{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:10px 14px;margin:8px 0 12px;border-radius:12px;border:1px solid var(--ga-warning, #D97706);background:color-mix(in srgb, var(--ga-warning, #D97706) 11%, var(--ga-surface, #FFFFFF));color:var(--ga-text, #0F172A);font-size:13.5px;line-height:1.45;}
+.ga-ctx-banner[data-severity="info"]{border-color:var(--ga-primary, #1D4ED8);background:color-mix(in srgb, var(--ga-primary, #1D4ED8) 10%, var(--ga-surface, #FFFFFF));}
+.ga-ctx-banner[data-severity="error"]{border-color:var(--ga-danger, #DC2626);background:color-mix(in srgb, var(--ga-danger, #DC2626) 11%, var(--ga-surface, #FFFFFF));}
+.ga-ctx-banner-body{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1 1 auto;}
+.ga-ctx-banner-title{font-weight:700;}
+.ga-ctx-banner-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px;}
+.ga-ctx-banner-link{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:8px;border:1px solid currentColor;color:inherit;text-decoration:none;font-weight:600;font-size:12.5px;background:transparent;cursor:pointer;}
+.ga-ctx-banner-close{flex:0 0 auto;min-width:32px;min-height:32px;border-radius:8px;border:1px solid transparent;background:transparent;color:inherit;font-size:16px;line-height:1;cursor:pointer;}
+.ga-ctx-banner-close:hover{border-color:currentColor;}
+.ga-ws-card-note{margin-top:8px;padding:8px 10px;border-radius:8px;font-size:12.5px;line-height:1.4;background:color-mix(in srgb, var(--ga-primary, #1D4ED8) 8%, transparent);color:var(--ga-text-muted, #475569);}
+        `.trim();
+        (document.head || document.documentElement).appendChild(style);
+    }
 
     function ensureA11yScript() {
         if (window.GeoAtlasA11y) return;
@@ -142,6 +189,472 @@
         },
         reset(moduleId) {
             try { localStorage.removeItem(STATE_PREFIX + moduleId); } catch (_) {}
+        },
+    };
+
+    function sanitizeString(value, maxLen) {
+        if (typeof value !== 'string') return '';
+        return value.trim().slice(0, maxLen);
+    }
+
+    function validateContextPatch(raw) {
+        const clean = {};
+        const issues = [];
+        if (!raw || typeof raw !== 'object') return { clean, issues };
+
+        if (raw.region !== undefined && raw.region !== null && String(raw.region).trim() !== '') {
+            const reg = String(raw.region).trim().toLowerCase();
+            if (BUILTIN_REGIONS[reg]) {
+                clean.region = reg;
+                clean.regionKind = 'builtin';
+            } else if (USER_MAP_RE.test(reg)) {
+                clean.region = reg;
+                clean.regionKind = 'user_map';
+            } else if (DISABLED_REGIONS[reg]) {
+                issues.push({ code: 'disabled_region', region: reg, message: DISABLED_REGIONS[reg] });
+            } else {
+                issues.push({ code: 'invalid_region', region: reg, message: `Регион «${reg.slice(0, 48)}» не поддерживается или не найден.` });
+            }
+        }
+
+        if (raw.oktmo !== undefined && raw.oktmo !== null && String(raw.oktmo).trim() !== '') {
+            const ok = String(raw.oktmo).trim();
+            if (/^\d{8}$/.test(ok)) clean.oktmo = ok;
+            else issues.push({ code: 'invalid_oktmo', value: ok.slice(0, 32), message: 'Код ОКТМО в ссылке имеет неверный формат (ожидается 8 цифр) и был пропущен.' });
+        } else if (raw.oktmo === '') {
+            clean.oktmo = '';
+        }
+
+        if (raw.indicator !== undefined && raw.indicator !== null && String(raw.indicator).trim() !== '') {
+            const ind = String(raw.indicator).trim();
+            if (SAFE_SLUG_RE.test(ind)) clean.indicator = ind;
+        }
+
+        if (raw.year !== undefined && raw.year !== null && String(raw.year).trim() !== '') {
+            const yrStr = String(raw.year).trim();
+            if (yrStr === 'dem') {
+                clean.year = 'dem';
+            } else {
+                const yrNum = Number(yrStr);
+                if (Number.isInteger(yrNum) && yrNum >= 1900 && yrNum <= 2100) clean.year = yrNum;
+                else issues.push({ code: 'invalid_year', value: yrStr.slice(0, 16), message: 'Некорректный год в ссылке был сброшен.' });
+            }
+        }
+
+        if (raw.source !== undefined && ['history', 'terrain', 'landcover', 'custom'].includes(String(raw.source))) {
+            clean.source = String(raw.source);
+        }
+
+        if (raw.layer !== undefined && raw.layer !== null && String(raw.layer).trim() !== '') {
+            const layer = String(raw.layer).trim();
+            if (SAFE_SLUG_RE.test(layer)) clean.layer = layer;
+        }
+
+        if (raw.period !== undefined && ['spring', 'summer', 'autumn'].includes(String(raw.period))) {
+            clean.period = String(raw.period);
+        }
+
+        if (raw.mode !== undefined && raw.mode !== null && String(raw.mode).trim() !== '') {
+            const mode = String(raw.mode).trim();
+            if (SAFE_SLUG_RE.test(mode)) clean.mode = mode;
+        }
+
+        if (raw.view !== undefined && ['statistics', 'terrain', 'topo'].includes(String(raw.view))) {
+            clean.view = String(raw.view);
+        }
+
+        if (raw.tab !== undefined && raw.tab !== null && String(raw.tab).trim() !== '') {
+            const tab = String(raw.tab).trim();
+            if (SAFE_SLUG_RE.test(tab)) clean.tab = tab;
+        }
+
+        if (Array.isArray(raw.center) && raw.center.length === 2) {
+            const lon = Number(raw.center[0]);
+            const lat = Number(raw.center[1]);
+            if (Number.isFinite(lon) && Number.isFinite(lat) && lon >= -180 && lon <= 180 && lat >= -90 && lat <= 90) {
+                clean.center = [Number(lon.toFixed(5)), Number(lat.toFixed(5))];
+            }
+        }
+
+        if (raw.zoom !== undefined && raw.zoom !== null && raw.zoom !== '') {
+            const z = Number(raw.zoom);
+            if (Number.isFinite(z) && z >= 2 && z <= 19) clean.zoom = Number(z.toFixed(2));
+        }
+
+        if (raw.module !== undefined && SAFE_SLUG_RE.test(String(raw.module))) {
+            clean.module = String(raw.module);
+        }
+
+        if (raw.label !== undefined) {
+            const lbl = sanitizeString(raw.label, 120);
+            if (lbl) clean.label = lbl;
+        }
+
+        if (raw.regionTitle !== undefined) {
+            const rt = sanitizeString(raw.regionTitle, 120);
+            if (rt) clean.regionTitle = rt;
+        }
+
+        if (raw.path !== undefined && typeof raw.path === 'string') {
+            const p = raw.path.trim();
+            if (p.startsWith('/') && !p.startsWith('//')) clean.path = p.slice(0, 320);
+        }
+
+        if (Number.isFinite(Number(raw.updatedAt)) && Number(raw.updatedAt) > 0) {
+            clean.updatedAt = Number(raw.updatedAt);
+        }
+
+        return { clean, issues };
+    }
+
+    function readStorageJson(storage, key) {
+        try {
+            const raw = storage.getItem(key);
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            return parsed && typeof parsed === 'object' ? parsed : null;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function buildContextUrl(targetPath, ctx = {}, extra = {}) {
+        const merged = { ...(ctx || {}), ...(extra || {}) };
+        const reg = merged.region;
+        const ok = merged.oktmo && /^\d{8}$/.test(String(merged.oktmo)) ? String(merged.oktmo) : '';
+
+        if (targetPath === '/map' || targetPath.startsWith('/map/')) {
+            const mapReg = BUILTIN_REGIONS[reg] ? reg : 'rostov';
+            const params = new URLSearchParams();
+            if (ok) params.set('passport', ok);
+            if (merged.centerName) params.set('center', String(merged.centerName));
+            const qs = params.toString();
+            return `/map/${encodeURIComponent(mapReg)}${qs ? '?' + qs : ''}`;
+        }
+
+        const params = new URLSearchParams();
+        if (reg && (BUILTIN_REGIONS[reg] || USER_MAP_RE.test(reg))) params.set('region', reg);
+        if (ok) params.set('oktmo', ok);
+
+        if (targetPath === '/analytics') {
+            if (merged.tab) params.set('tab', merged.tab);
+            if (merged.indicator) params.set('indicator', merged.indicator);
+            if (merged.year && merged.year !== 'dem') params.set('year', String(merged.year));
+            if (merged.class_id) params.set('class_id', String(merged.class_id));
+        } else if (targetPath === '/timeline') {
+            if (merged.indicator) params.set('indicator', merged.indicator);
+            if (merged.year && merged.year !== 'dem') params.set('year', String(merged.year));
+            if (merged.version) params.set('version', String(merged.version));
+        } else if (targetPath === '/studio') {
+            if (merged.source) params.set('source', merged.source);
+            if (merged.indicator) params.set('indicator', merged.indicator);
+            if (merged.year) params.set('year', String(merged.year));
+        } else if (targetPath === '/laboratory') {
+            if (merged.layer) params.set('layer', merged.layer);
+            if (merged.indicator) params.set('indicator', merged.indicator);
+            if (merged.year && merged.year !== 'dem') params.set('year', String(merged.year));
+            if (merged.period) params.set('period', merged.period);
+            if (merged.mode) params.set('mode', merged.mode);
+        } else if (targetPath === '/maps3d') {
+            if (merged.view) params.set('view', merged.view);
+            if (merged.layer) params.set('layer', merged.layer);
+            if (merged.indicator) params.set('indicator', merged.indicator);
+            if (merged.year && merged.year !== 'dem') params.set('year', String(merged.year));
+        } else if (targetPath === '/remote-sensing') {
+            if (merged.period) params.set('period', merged.period);
+            if (merged.mode) params.set('mode', merged.mode);
+        }
+
+        if (merged.returnUrl) params.set('return', safeReturnUrl(merged.returnUrl));
+        const qs = params.toString();
+        return `${targetPath}${qs ? '?' + qs : ''}`;
+    }
+
+    function showContextBanner(container, notice, options = {}) {
+        ensureContextStyles();
+        let host = container;
+        if (typeof host === 'string') host = document.getElementById(host);
+        if (!host) return null;
+
+        let banner = host.querySelector(':scope > .ga-ctx-banner') || (host.classList.contains('ga-ctx-banner') ? host : null);
+        if (!notice) {
+            if (banner) {
+                if (banner === host) { banner.hidden = true; banner.replaceChildren(); }
+                else banner.remove();
+            }
+            return null;
+        }
+
+        if (!banner) {
+            banner = document.createElement('div');
+            banner.className = 'ga-ctx-banner';
+            if (options.prepend !== false) host.prepend(banner);
+            else host.appendChild(banner);
+        }
+
+        const severity = notice.severity || 'warning';
+        banner.hidden = false;
+        banner.dataset.severity = severity;
+        banner.dataset.code = notice.code || 'context_notice';
+        banner.setAttribute('role', severity === 'error' ? 'alert' : 'status');
+        banner.setAttribute('aria-live', severity === 'error' ? 'assertive' : 'polite');
+        banner.replaceChildren();
+
+        const body = document.createElement('div');
+        body.className = 'ga-ctx-banner-body';
+
+        if (notice.title) {
+            const title = document.createElement('div');
+            title.className = 'ga-ctx-banner-title';
+            title.textContent = notice.title;
+            body.appendChild(title);
+        }
+
+        const msg = document.createElement('div');
+        msg.textContent = notice.message || '';
+        body.appendChild(msg);
+
+        const actions = Array.isArray(notice.actions) ? notice.actions : (Array.isArray(options.actions) ? options.actions : []);
+        if (actions.length) {
+            const actRow = document.createElement('div');
+            actRow.className = 'ga-ctx-banner-actions';
+            actions.forEach((act) => {
+                if (!act || !act.label) return;
+                if (act.href) {
+                    const a = document.createElement('a');
+                    a.className = 'ga-ctx-banner-link';
+                    a.href = act.href;
+                    a.textContent = act.label;
+                    actRow.appendChild(a);
+                } else if (typeof act.onClick === 'function') {
+                    const b = document.createElement('button');
+                    b.type = 'button';
+                    b.className = 'ga-ctx-banner-link';
+                    b.textContent = act.label;
+                    b.addEventListener('click', act.onClick);
+                    actRow.appendChild(b);
+                }
+            });
+            if (actRow.childNodes.length) body.appendChild(actRow);
+        }
+
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'ga-ctx-banner-close';
+        closeBtn.textContent = '✕';
+        closeBtn.setAttribute('aria-label', 'Скрыть уведомление о контексте');
+        closeBtn.addEventListener('click', () => {
+            if (banner === host) { banner.hidden = true; banner.replaceChildren(); }
+            else banner.remove();
+            if (typeof options.onDismiss === 'function') options.onDismiss();
+        });
+
+        banner.append(body, closeBtn);
+        if (!options.silent) announce(notice.title ? `${notice.title}. ${notice.message || ''}` : (notice.message || ''));
+        return banner;
+    }
+
+    const context = {
+        BUILTIN_REGIONS,
+        DISABLED_REGIONS,
+        MODULE_TITLES,
+        USER_MAP_RE,
+        validate: validateContextPatch,
+        buildUrl: buildContextUrl,
+        showBanner: showContextBanner,
+
+        isBuiltinRegion(region) {
+            return Boolean(region && BUILTIN_REGIONS[String(region).trim().toLowerCase()]);
+        },
+
+        isUserMapRegion(region) {
+            return Boolean(region && USER_MAP_RE.test(String(region).trim().toLowerCase()));
+        },
+
+        regionTitle(region, fallback) {
+            const key = String(region || '').trim().toLowerCase();
+            if (BUILTIN_REGIONS[key]) return BUILTIN_REGIONS[key];
+            if (fallback) return fallback;
+            if (USER_MAP_RE.test(key)) return 'Пользовательская карта';
+            return key || 'Регион';
+        },
+
+        parseUrl(search) {
+            const params = new URLSearchParams(search !== undefined ? search : location.search);
+            const raw = {};
+            const keys = ['region', 'oktmo', 'indicator', 'year', 'source', 'layer', 'period', 'mode', 'view', 'tab'];
+            keys.forEach((k) => {
+                if (params.has(k) && params.get(k) !== null && params.get(k).trim() !== '') {
+                    raw[k] = params.get(k).trim();
+                }
+            });
+            if (!raw.oktmo && params.has('passport') && params.get('passport').trim() !== '') {
+                raw.oktmo = params.get('passport').trim();
+            }
+            return raw;
+        },
+
+        readStored(ttlMs = CTX_TTL_MS) {
+            const now = Date.now();
+            const pick = (storage, src) => {
+                const parsed = readStorageJson(storage, CTX_STORAGE_KEY);
+                if (!parsed) return null;
+                if (parsed.updatedAt && now - Number(parsed.updatedAt) > ttlMs) {
+                    return { stale: true, source: src, data: parsed };
+                }
+                const { clean } = validateContextPatch(parsed);
+                return { stale: false, source: src, data: clean };
+            };
+            const sess = pick(window.sessionStorage, 'session');
+            if (sess && !sess.stale && Object.keys(sess.data).length) return sess;
+            const loc = pick(window.localStorage, 'local');
+            if (loc && !loc.stale && Object.keys(loc.data).length) return loc;
+            if (sess?.stale || loc?.stale) return { stale: true, source: sess?.stale ? 'session' : 'local', data: {} };
+            return { stale: false, source: 'none', data: {} };
+        },
+
+        resolve(moduleId, options = {}) {
+            const supported = Array.isArray(options.supportedRegions) ? options.supportedRegions : ['rostov', 'krasnodar'];
+            const allowUserMap = Boolean(options.allowUserMap);
+            const defaults = { region: 'rostov', ...(options.defaults || {}) };
+            const ttlMs = Number.isFinite(options.ttlMs) ? options.ttlMs : CTX_TTL_MS;
+            const urlRaw = options.urlParams || this.parseUrl(options.search);
+            const urlCheck = validateContextPatch(urlRaw);
+
+            let notice = null;
+            let resolvedSource = 'default';
+            let base = { ...defaults };
+
+            if (!options.pinned) {
+                const stored = this.readStored(ttlMs);
+                if (stored.stale && !Object.keys(urlRaw).length) {
+                    notice = {
+                        code: 'stale_context',
+                        severity: 'info',
+                        title: 'Сохранённый географический контекст устарел',
+                        message: `Загружен регион по умолчанию (${BUILTIN_REGIONS[defaults.region] || defaults.region}).`,
+                        fallbackRegion: defaults.region,
+                    };
+                } else if (stored.data && Object.keys(stored.data).length) {
+                    const storedReg = stored.data.region;
+                    const storedRegAllowed = !storedReg
+                        || supported.includes(storedReg)
+                        || (allowUserMap && USER_MAP_RE.test(storedReg));
+                    if (storedRegAllowed) {
+                        base = { ...base, ...stored.data };
+                        resolvedSource = stored.source;
+                    } else if (!urlRaw.region) {
+                        // Do not carry a custom user_map into builtin-only tools silently; keep default and inform only if user explicitly passed URL.
+                        const { region: _dropReg, regionKind: _dropKind, oktmo: _dropOk, ...rest } = stored.data;
+                        base = { ...base, ...rest };
+                    }
+                }
+            } else {
+                resolvedSource = 'pinned';
+            }
+
+            // Apply validated URL overrides (always highest precedence after pinned assignment/project).
+            if (Object.keys(urlCheck.clean).length) {
+                const reqReg = urlCheck.clean.region;
+                if (reqReg && !supported.includes(reqReg) && !(allowUserMap && USER_MAP_RE.test(reqReg))) {
+                    const isCustom = USER_MAP_RE.test(reqReg);
+                    notice = {
+                        code: isCustom ? 'unsupported_user_map' : 'unsupported_region',
+                        severity: 'warning',
+                        title: isCustom ? 'Модуль недоступен для пользовательской карты' : 'Регион не поддерживается модулем',
+                        message: isCustom
+                            ? `Инструмент «${MODULE_TITLES[moduleId] || moduleId}» работает только со встроенными регионами (Ростовская область, Краснодарский край). Открыт регион по умолчанию: ${BUILTIN_REGIONS[defaults.region] || defaults.region}.`
+                            : `Регион «${reqReg}» не поддерживается в «${MODULE_TITLES[moduleId] || moduleId}». Открыт регион по умолчанию: ${BUILTIN_REGIONS[defaults.region] || defaults.region}.`,
+                        requestedRegion: reqReg,
+                        fallbackRegion: defaults.region,
+                        actions: isCustom ? [{ label: '← Вернуться к пользовательской карте', href: `/region/${encodeURIComponent(reqReg)}` }] : [],
+                    };
+                    const { region: _r, regionKind: _rk, oktmo: _o, ...otherUrl } = urlCheck.clean;
+                    base = { ...base, ...otherUrl, region: defaults.region, regionKind: 'builtin' };
+                } else {
+                    base = { ...base, ...urlCheck.clean };
+                    if (resolvedSource !== 'pinned') resolvedSource = 'url';
+                }
+            }
+
+            if (urlCheck.issues.length && !notice) {
+                const first = urlCheck.issues[0];
+                const isDisabled = first.code === 'disabled_region';
+                notice = {
+                    code: first.code,
+                    severity: isDisabled ? 'warning' : 'info',
+                    title: isDisabled ? 'Выбранный регион временно недоступен' : 'Параметры перехода скорректированы',
+                    message: `${first.message} Используется: ${BUILTIN_REGIONS[base.region] || base.region}.`,
+                    requestedRegion: first.region || null,
+                    fallbackRegion: base.region,
+                };
+            }
+
+            if (!supported.includes(base.region) && !(allowUserMap && USER_MAP_RE.test(base.region))) {
+                base.region = defaults.region;
+                base.regionKind = 'builtin';
+            }
+
+            return { context: base, source: resolvedSource, notice };
+        },
+
+        save(patch, options = {}) {
+            if (!patch || typeof patch !== 'object') return null;
+            const { clean } = validateContextPatch(patch);
+            if (!Object.keys(clean).length) return null;
+            const now = Date.now();
+            const prev = readStorageJson(window.sessionStorage, CTX_STORAGE_KEY)
+                || readStorageJson(window.localStorage, CTX_STORAGE_KEY)
+                || {};
+            const merged = { ...prev, ...clean, updatedAt: now };
+            if (clean.region && prev.region && clean.region !== prev.region && clean.oktmo === undefined) {
+                delete merged.oktmo;
+            }
+            try { window.sessionStorage.setItem(CTX_STORAGE_KEY, JSON.stringify(merged)); } catch (_) {}
+            try { window.localStorage.setItem(CTX_STORAGE_KEY, JSON.stringify(merged)); } catch (_) {}
+
+            if (!options.skipRecent && merged.region) {
+                try {
+                    const list = readStorageJson(window.localStorage, CTX_RECENT_KEY);
+                    const prevList = Array.isArray(list) ? list : [];
+                    const mod = merged.module || options.module || 'map';
+                    const entryPath = merged.path || options.path || (location.pathname + location.search);
+                    const entry = {
+                        module: mod,
+                        moduleTitle: MODULE_TITLES[mod] || mod,
+                        path: safeReturnUrl(entryPath),
+                        region: merged.region,
+                        regionKind: merged.regionKind || (USER_MAP_RE.test(merged.region) ? 'user_map' : 'builtin'),
+                        regionTitle: this.regionTitle(merged.region, merged.regionTitle),
+                        oktmo: merged.oktmo || '',
+                        indicator: merged.indicator || '',
+                        year: merged.year || '',
+                        layer: merged.layer || '',
+                        label: merged.label || '',
+                        updatedAt: now,
+                    };
+                    const dedupKey = `${entry.module}|${entry.region}|${entry.oktmo}|${entry.indicator}`;
+                    const filtered = prevList.filter((it) => it && `${it.module}|${it.region}|${it.oktmo || ''}|${it.indicator || ''}` !== dedupKey);
+                    filtered.unshift(entry);
+                    window.localStorage.setItem(CTX_RECENT_KEY, JSON.stringify(filtered.slice(0, CTX_MAX_RECENT)));
+                } catch (_) {}
+            }
+            return merged;
+        },
+
+        getRecent(limit = 6, ttlMs = CTX_TTL_MS) {
+            const list = readStorageJson(window.localStorage, CTX_RECENT_KEY);
+            if (!Array.isArray(list)) return [];
+            const now = Date.now();
+            return list
+                .filter((it) => it && typeof it === 'object' && it.region && (!it.updatedAt || now - Number(it.updatedAt) <= ttlMs))
+                .slice(0, limit);
+        },
+
+        clearRecent() {
+            try { window.localStorage.removeItem(CTX_RECENT_KEY); } catch (_) {}
+            try { window.sessionStorage.removeItem(CTX_STORAGE_KEY); } catch (_) {}
+            try { window.localStorage.removeItem(CTX_STORAGE_KEY); } catch (_) {}
         },
     };
 
@@ -490,14 +1003,24 @@
         const caps = options.capabilities || item.capabilities || {};
         const reg = item.region || '';
         const isBuiltin = reg === 'rostov' || reg === 'krasnodar';
+        const isUserMap = USER_MAP_RE.test(reg);
+        const ctxExtra = {
+            region: reg,
+            oktmo: item.oktmo || '',
+            indicator: options.indicator || item.indicator || '',
+            year: options.year || item.year || '',
+            layer: options.layer || item.layer || '',
+            source: options.source || item.sourceKind || '',
+        };
         if (isBuiltin) {
             const links = [];
-            if (caps.passport && item.oktmo) links.push([`/map/${reg}?passport=${encodeURIComponent(item.oktmo)}`, '📋 Паспорт']);
-            if (caps.analytics && item.oktmo) links.push([`/analytics?region=${encodeURIComponent(reg)}&oktmo=${encodeURIComponent(item.oktmo)}`, '📊 Статистика']);
-            if (caps.laboratory) links.push([`/laboratory?region=${encodeURIComponent(reg)}${item.oktmo ? '&oktmo=' + encodeURIComponent(item.oktmo) : ''}`, '🧪 Лаборатория']);
-            if (caps.terrain3d && item.oktmo) links.push([`/maps3d?region=${encodeURIComponent(reg)}&view=terrain&oktmo=${encodeURIComponent(item.oktmo)}`, '🏔️ 3D-рельеф']);
-            if (caps.studio) links.push([`/studio?region=${encodeURIComponent(reg)}`, '🎨 Map Studio']);
-            if (caps.timeline) links.push([`/timeline?region=${encodeURIComponent(reg)}`, '⏳ Динамика']);
+            if (caps.passport && item.oktmo) links.push([buildContextUrl(`/map/${reg}`, ctxExtra), '📋 Паспорт']);
+            if (caps.analytics && item.oktmo) links.push([buildContextUrl('/analytics', ctxExtra), '📊 Статистика']);
+            if (caps.timeline) links.push([buildContextUrl('/timeline', ctxExtra), '⏳ Динамика']);
+            if (caps.studio) links.push([buildContextUrl('/studio', ctxExtra), '🎨 Map Studio']);
+            if (caps.laboratory) links.push([buildContextUrl('/laboratory', ctxExtra), '🧪 Лаборатория']);
+            if (caps.terrain3d && item.oktmo) links.push([buildContextUrl('/maps3d', { ...ctxExtra, view: 'terrain' }), '🏔️ 3D-рельеф']);
+            if (caps.remoteSensing) links.push([buildContextUrl('/remote-sensing', ctxExtra), '🛰️ Спутник']);
             if (links.length) {
                 const act = document.createElement('div');
                 act.className = 'ga-ws-card-actions';
@@ -509,6 +1032,17 @@
                 });
                 container.appendChild(act);
             }
+        } else if (isUserMap) {
+            ensureContextStyles();
+            const supportedLabels = [];
+            if (caps.practicum) supportedLabels.push('Практикум на карте');
+            if (caps.statistics) supportedLabels.push('Подключённая статистика');
+            const note = document.createElement('div');
+            note.className = 'ga-ws-card-note';
+            note.textContent = supportedLabels.length
+                ? `Пользовательская карта: доступны ${supportedLabels.join(', ')}. Модули встроенных регионов (паспорта, Map Studio, Атлас во времени, 3D DEM, Sentinel-2, Лаборатория) не поддерживаются для импортированной геометрии.`
+                : 'Пользовательская карта: доступны просмотр, поиск и базовые слои. Модули встроенных регионов (паспорта, Map Studio, Атлас во времени, 3D DEM, Sentinel-2, Лаборатория) не поддерживаются для импортированной геометрии.';
+            container.appendChild(note);
         }
 
         if (!options.silent) {
@@ -762,6 +1296,8 @@
         LAYER_GROUP_ORDER,
         normalizeQuery,
         state,
+        context,
+        showContextBanner,
         adaptMap,
         mountSearch,
         showObjectCard,

@@ -1361,6 +1361,51 @@
                 </table>
             </div>
         </section>
+
+        <section class="panel-card" id="lc-tech-feedback-section" style="padding: 20px; margin-top: 18px;">
+            <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 14px;">
+                <div>
+                    <h2 style="margin: 0; font-size: 18px;">🛠 Технические обращения пользователей</h2>
+                    <p style="margin: 4px 0 0; font-size: 13px; color: var(--text-light);">Ошибки карт, данных, интерфейса и доступности (4 статуса + журнал обработки, без автосбора ПДн/секретов).</p>
+                </div>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap; align-items: center;">
+                    <select id="lc-fb-status-filter" class="form-control" aria-label="Фильтр по статусу обращений" style="width: auto; min-width: 145px;" onchange="loadTechnicalFeedbackAdmin()">
+                        <option value="">Все статусы</option>
+                        <option value="new">Новые (new)</option>
+                        <option value="in_review">В работе (in_review)</option>
+                        <option value="resolved">Решённые (resolved)</option>
+                        <option value="closed">Закрытые (closed)</option>
+                    </select>
+                    <select id="lc-fb-category-filter" class="form-control" aria-label="Фильтр по категории обращений" style="width: auto; min-width: 175px;" onchange="loadTechnicalFeedbackAdmin()">
+                        <option value="">Все категории</option>
+                        <option value="map_layer">Карта и слои</option>
+                        <option value="data_stats">Данные и статистика</option>
+                        <option value="ui_a11y">Интерфейс и доступность</option>
+                        <option value="auth_access">Вход и доступ</option>
+                        <option value="performance">Производительность</option>
+                        <option value="education">Обучение и задания</option>
+                        <option value="other">Другое</option>
+                    </select>
+                    <button type="button" class="btn btn-secondary" onclick="loadTechnicalFeedbackAdmin()">🔄 Обновить</button>
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="data-table">
+                    <thead>
+                        <tr>
+                            <th>ID / Дата</th>
+                            <th>Категория и контекст</th>
+                            <th>Описание</th>
+                            <th>Статус и история</th>
+                            <th>Обработка</th>
+                        </tr>
+                    </thead>
+                    <tbody id="lc-tech-feedback-body">
+                        <tr><td colspan="5">Загрузка...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
     </div>
 
     </main><!-- /.admin-main-content -->
