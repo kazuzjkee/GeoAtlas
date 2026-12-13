@@ -440,8 +440,9 @@ docker run -p 8000:8000 geoatlas
 
 ---
 
-## 📦 Технический комплект к релизу и защите (GeoAtlas 3.0 RC — 3.6.0)
+## 📦 Технический комплект к релизу и защите (GeoAtlas 3.0 RC — 3.7.0)
 
+- [Комплект материалов ВКР (GeoAtlas 3.7.0 — единый индекс)](docs/diploma/README.md) и [релизная сводка 3.7.0](docs/release/geoatlas-3.7.0.md)
 - [Релиз GeoAtlas 3.6.0 (Production Stability & Reliability)](docs/release/geoatlas-3.6.0.md)
 - [Отчёт о готовности к эксплуатации (Production Readiness Report)](docs/production-readiness.md)
 - [Бенчмарк производительности и оптимизация SQLite WAL](docs/performance-benchmark.md)

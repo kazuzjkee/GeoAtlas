@@ -1,0 +1,27 @@
+# Источники географических и статистических данных GeoAtlas
+
+Сводный реестр источников соответствует фактическим данным, подключённым в `GeoAtlas 3.6.0` (проверено `scripts/check_geodata_quality.py`, `docs/release/geodata.md` и `docs/legal/geodata-licenses.md`).
+
+## 1. Реестр источников данных
+
+| Набор данных | Поставщик / Официальная ссылка | Версия / период | Пространственное покрытие и разрешение | Формат в проекте | Лицензия | Использование в GeoAtlas | Ограничения |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| **Муниципальные границы и гидрография** | OpenStreetMap ([openstreetmap.org](https://www.openstreetmap.org)) | Актуальный срез сборки | Ростовская обл. (55 МО), Краснодарский край (44 МО); вектор | GeoJSON / JSON метаданных (`public/maps/*`) | **ODbL 1.0** (`© OpenStreetMap contributors`) | Региональные карты (автоматические реки и водоёмы), геометрия `/api/analytics/geometry` | Генерализация границ OSM влияет на малые площади пересечения |
+| **Коды ОКТМО и муниципальная статистика (БДМО)** | Росстат / БД ПМО ([rosstat.gov.ru](https://rosstat.gov.ru)), обработка «Если быть точным» ([tochno.st/datasets/bdmo](https://tochno.st/datasets/bdmo)) | Встроенные ряды `2006–2025`; контрольный импорт `mun_demography v20261126` (`2022–2023`, 594 значения) | 99 МО двух субъектов РФ (8-значные коды ОКТМО с ведущими нулями) | JSON паспортов + SQLite `stat_*` / CSV / XLSX | **CC BY 4.0** (для набора «Если быть точным» / БДМО с обязательной ссылкой) | Паспорта 99 МО, `/analytics`, `/timeline`, `/studio`, `/maps3d` | Пропуск `preschool_places` за `2025` г. у 1 МО РО (`34.8014002`, хранится как `null`); годы `2008–2009` `population_avg` РО исключены из-за скачка ~`1000×`; современные границы для всех лет |
+| **Цифровая модель поверхности (DSM)** | ESA / Airbus / DLR — Copernicus DEM GLO-30 Public ([dataspace.copernicus.eu](https://dataspace.copernicus.eu)) | `2021` (`dem-v1`, `topo-v1`) | Ростовская обл. и Краснодарский край; исходный шаг `1″` (~30 м), тайлы `z6–z11` (~54.4 м на `z11`), горизонтали MVT `z8–z12` | `10` Terrarium/морфометрических MBTiles + `2` MVT MBTiles (`SHA-256` в манифестах) | **Copernicus DEM License** (обязательная атрибуция DLR / Airbus / ESA) | `/maps3d` (рельеф, уклон, экспозиция, TRI, отмывка, профили, горизонтали), зональная статистика в `/laboratory` | Является DSM (включает кроны и здания), не DTM; требует сохранения атрибуции |
+| **Земной покров** | ESA WorldCover ([esa-worldcover.org](https://esa-worldcover.org)) | `2020 (v100)` и `2021 (v200)` | Ростовская обл. и Краснодарский край; исходное разрешение `10 м` | `worldcover_tiles.mbtiles` + муниципальные сводки JSON (`nearest-neighbor`) | **CC BY 4.0** (`© ESA WorldCover project`) | Слой земного покрова в `/analytics`, `/laboratory`, исключение водоёмов (класс `80`) в морфометрии | Разрешение `10 м` и различия алгоритмов `v100`/`v200` не позволяют трактовать прямую разность как точный мониторинг изменений |
+| **Спутниковые снимки Sentinel-2 L2A** | Copernicus Sentinel-2 через Earth Search COG ([earth-search.aws.element84.com/v1](https://earth-search.aws.element84.com/v1)) | `2025` (весна, лето, осень — `sentinel-v1`, 6 сцен) | Два пилотных участка по `104.86 км²` (РО и КК), сетка `512×512`, `20 м` (UTM) | `.npz` массивы (`geodata/sentinel/`, проверка `SHA-256`) | **Copernicus Sentinel Data Terms** (`Copernicus Sentinel data 2025`) | `/remote-sensing` (RGB, NDVI, NDWI, MNDWI, NDBI, NDMI, разность дат) и пилотный слой в `/maps3d` | Пилотное покрытие `104.86 км²` нельзя экстраполировать на весь регион |
+| **Фоновые картографические подложки** | Esri World Gray / Imagery, CARTO Basemaps | Онлайн веб-тайлы | Глобальное покрытие | Внешние PNG-тайлы (CARTO через серверный прокси `/tiles/carto/...` без утечки ключа) | Пользовательские соглашения Esri / CARTO (видимая атрибуция в картах и экспортах) | Фоновые подложки Leaflet и MapLibre | Зависимость от внешней сети; при отсутствии ключа/сети предусмотрен fallback CARTO → Esri |
+
+## 2. Наборы с ограниченными или неподтверждёнными правами (неактивны в production)
+
+1. **HydroSHEDS v1 (`HydroBASINS v1.c` / `HydroRIVERS v1.0`, уровень 6, ~`500 м` / `15″`):**
+   - **Статус:** **отключён в production (`GEOATLAS_HYDROLOGY_ENABLED=0`)**, исключён из Git и GHCR-образа.
+   - **Причина:** условия `HydroSHEDS v1 License Agreement` ограничивают публичную редистрибуцию производных наборов без отдельного правового основания; модуль `/hydrology` работает в безопасном fallback-режиме до локальной установки оператором.
+2. **Архивная карта России (`Py_Geo/shape/russia/gadm41_RUS_1.*`, GADM 4.1) и экспериментальные пилоты (`adygey`, `volgograd`, `astrakhan`, `stavropol`):**
+   - **Статус:** **отключены (`RUSSIA_MAP_ENABLED=False`, HTTP `503`)**, исключены из production-образа через `.dockerignore`.
+   - **Причина:** лицензия GADM 4.1 запрещает коммерческое использование и требует отдельной юридической проверки (`requires_review`, см. [legal/geodata-licenses.md](../legal/geodata-licenses.md)); экспериментальные регионы не проходили полную учебную верификацию.
+
+## 3. Проверка целостности и качества
+
+Скрипт `scripts/check_geodata_quality.py` на финальном состоянии `3.6.0` подтверждает `total=9, pass=8, warn=1, fail=0` (единственное предупреждение — реальный пропуск `preschool_places` за 2025 г. у одного МО Ростовской области). Манифесты `terrain_manifest.json` (`10` файлов), `topo_manifest.json` (`2` файла) и `sentinel_manifest.json` (`6` файлов) проверяются по `SHA-256` при сборке Docker-образа.

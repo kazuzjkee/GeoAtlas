@@ -1,5 +1,15 @@
 # GeoAtlas Session Checkpoint
 
+## GeoAtlas 3.7.0 — Diploma & Research Documentation (13.12.2026)
+
+- **Текущая задача:** Подготовлен полный структурированный комплект материалов ВКР в `docs/diploma/` (16 файлов + `docs/release/geoatlas-3.7.0.md`) без изменения кода приложения, `APP_VERSION` и production.
+- **База:** `main` @ `be439564a485166207ed1d80cf59f29d04fbb312` (`GeoAtlas 3.6.0`, CI `49043699008`, Docker `49043699096`, образ `ghcr.io/kazuzjkee/geoatlas:sha-be43956`).
+- **Выполнено:**
+  - Контрольный замер `GZip=4` (`scripts/load_test.py --users 50,100,200 --duration 8`, 1 воркер `uvicorn`): `50 VU` (`44.88 RPS`, `P50 558.4 мс`, `P95 4353.0 мс`, `0% err`), `100 VU` (`61.99 RPS`, `P50 1474.4 мс`, `P95 3928.7 мс`, `0% err`), `200 VU` (`57.84 RPS`, `P50 2629.4 мс`, `P95 5742.2 мс`, `0% err`), пик RAM `302–329 МБ`.
+  - Подготовлены все P0/P1/P2 документы ВКР (`docs/diploma/README.md`, паспорт, архитектура с 7 Mermaid-диаграммами, модель БД `v1–v9` с 6 ER-диаграммами, алгоритмы, источники данных, исследования и протокол апробации, результаты испытаний, научный аппарат, требования, аналоги, ограничения, структура ВКР, демонстрации 3/7/12 мин, 24 вопроса комиссии, реестр иллюстраций).
+  - Обновлены `docs/performance-benchmark.md`, `docs/release/geoatlas-3.7.0.md`, `docs/task-progress.md`, `README.md`.
+- **Следующее необходимое действие:** проверка внутренних ссылок и `git diff --cached --check`, commit (`docs: prepare GeoAtlas diploma and research documentation`), `git push origin main` и проверка срабатывания CI. Production не обновлять.
+
 ## GeoAtlas 3.6.0 — Production Stability & Reliability (Этап 9, 13.12.2026)
 
 - **Текущая задача:** Завершены код, нагрузочное сравнение До/После, Docker/DR, Playwright- и `/browser`-приёмка, полный `pytest` и release-документация `3.6.0`; выполняется финальный commit/push на `main` и ожидание `scripts/watch_ci.ps1`.
