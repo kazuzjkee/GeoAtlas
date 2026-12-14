@@ -1,6 +1,15 @@
 # GeoAtlas Session Checkpoint
 
+## GeoAtlas 3.9.0 — P0 Portainer Non-Root Volume Migration Fix (14.12.2026)
+
+- **Задача P0 (завершена):** устранён блокер развёртывания `exit 77` при обновлении legacy `0:0` volumes через веб-интерфейс Portainer без SSH.
+- **Изменения:** двухфазная предвалидация всех томов до любых изменений, `--require-existing-db` (защита от пустого нового volume, код `3`), `--backup-first` (SQLite Backup API + пробное восстановление до смены прав), `--verify-nonroot` (проверка от `10001:10001`) в `scripts/migrate_volume_permissions.py`; обновлённая диагностика в `scripts/entrypoint_check.py`; opt-in сервис `volume_migrator` (`profiles: [migrate]`, `network_mode: none`, без `privileged` и Docker socket) в `docker-compose.yml`; пошаговая инструкция Portainer без SSH в `docs/operations.md` и `docs/disaster-recovery.md`; +2 unit-теста в `tests/test_devops_380.py`.
+- **Проверки:** `pytest tests/test_devops_380.py tests/test_operations.py tests/test_watch_ci.py` (`22 passed`), `scripts/check_docs.py` (`84 files, 0 issues`), `docker compose config -q` (OK), полная локальная Docker-репетиция `29.9.3` (legacy `0:0` v9 → `exit 77` → `--dry-run` → `--backup-first --verify-nonroot` → старт `10001:10001` с `--read-only` и `cap_drop: ALL`, миграция `v10`, сохранность аккаунтов/результатов/карт/статистики, запись, бэкап, `docker restart`, `integrity_check=ok`, `foreign_key_check=[]` — ALL 11 PASSED).
+- **Далее:** push P0, контроль CI/GHCR через `scripts/watch_ci.ps1`, затем этапы P1–P5 (UX-ревизия, 6-слайдовая главная, декомпозиция `index.html`, навигация, 12+ разрешений, релиз `3.9.0`).
+
 ## GeoAtlas 3.8.0 — приёмка, 13.12.2026
+
+- После отказа публикации bd4608f (23/25) исправлены переполнение шапки справки на 320 px, подготовка архивов рельефа на Linux и приоритет явного режима топографии над сохранённым слоем. [CI 0f43c8e](https://github.com/kazuzjkee/GeoAtlas/actions/runs/49149444981) прошёл, обязательный Playwright 25/25 без пропусков. Оба временных сервера остановлены.
 
 - main, основная реализация 50a78d0, исправление канала Chromium f6202cf. У f6202cf Playwright упал в conftest до старта браузера, хотя Docker уже опубликовал тег. Не применять эти два образа.
 - Добавлены зависимости TestClient для Playwright, проверка пропусков и запрет публикации до успеха обязательных jobs CI того же SHA. Исправлена передача года из аналитики, уточнена проверка слоя Sentinel. Расширен smoke с v9, WAL/SHM, сохранением пользователя и проверкой восстановления.

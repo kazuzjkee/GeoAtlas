@@ -61,10 +61,15 @@
 ## 4. Особенности восстановления для не-root контейнеров (3.8.0+)
 
 - При восстановлении резервной копии на новый или существующий volume для образов `3.8.0+` (`USER 10001:10001`, `read_only: true`) убедитесь, что владелец и права в `/app/data` и `/app/backups` приведены к `10001:10001` (`0750` для каталогов, `0640` для файлов).
-- Если после переноса файлов хоста владелец остался `0:0`, контейнер завершится при старте с кодом `77` (`scripts/entrypoint_check.py`). Для исправления выполните явную миграцию прав:
+- Если после переноса файлов хоста или при обновлении со старых `0:0` volumes владелец остался `root`, контейнер завершится при старте с кодом `77` (`scripts/entrypoint_check.py`).
+- Для исправления **через веб-интерфейс Portainer без SSH** (одноразовый контейнер `geoatlas_volume_migrator` с `--dry-run --require-existing-db`, затем `--require-existing-db --backup-first --verify-nonroot`, либо профиль `COMPOSE_PROFILES=migrate`) используйте пошаговую инструкцию в [operations.md](operations.md).
+- При наличии доступа к Docker CLI на хосте выполните:
   ```bash
-  docker run --rm --user 0:0 \
-    --mount type=volume,source=<restore_volume>,target=/app/data \
+  docker run --rm --network none --user 0:0 \
+    --read-only --tmpfs /tmp:rw,noexec,nosuid,size=256m \
+    --cap-drop ALL --cap-add CHOWN --cap-add FOWNER --cap-add DAC_OVERRIDE --cap-add SETUID --cap-add SETGID \
+    --mount type=volume,source=<restore_data_volume>,target=/app/data \
+    --mount type=volume,source=<restore_backup_volume>,target=/app/backups \
     ghcr.io/kazuzjkee/geoatlas:sha-<проверенный-коммит> \
-    python /app/scripts/migrate_volume_permissions.py /app/data
+    python /app/scripts/migrate_volume_permissions.py --require-existing-db --backup-first --verify-nonroot /app/data /app/backups
   ```

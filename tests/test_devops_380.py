@@ -239,3 +239,76 @@ def test_workflows_single_build_docs_fast_path_and_playwright():
     assert "stop_grace_period: 25s" not in ops_text
     assert "max-size: 20m" not in ops_text
     assert "migrate_volume_permissions.py" in ops_text
+    assert "--require-existing-db" in ops_text
+    assert "--backup-first" in ops_text
+    assert "--verify-nonroot" in ops_text
+
+
+def test_migrate_volume_permissions_prevalidates_all_targets_before_mutating(tmp_path):
+    first = tmp_path / "data"
+    second = tmp_path / "backups"
+    first.mkdir()
+    second.mkdir()
+    (first / "geoatlas.db").write_bytes(b"placeholder")
+    bad_entry = second / "bad_link"
+    bad_entry.write_text("x", encoding="utf-8")
+
+    real_lstat = os.lstat
+
+    def fake_lstat(path):
+        st = real_lstat(path)
+        if Path(path) == bad_entry:
+            return os.stat_result((stat.S_IFLNK | 0o777, *st[1:]))
+        return st
+
+    chmod_calls: list[Path] = []
+    with patch("os.lstat", side_effect=fake_lstat), patch(
+        "os.chmod", side_effect=lambda p, m: chmod_calls.append(Path(p))
+    ):
+        rc = mvp.main(["--allow-custom-root", "--no-chown", str(first), str(second)])
+
+    assert rc == mvp.EXIT_SAFETY_ABORT
+    assert chmod_calls == [], f"First volume must not be mutated when second fails: {chmod_calls}"
+
+
+def test_migrate_volume_permissions_require_existing_db_and_backup_first(tmp_path):
+    import sqlite3
+
+    empty_data = tmp_path / "empty_data"
+    backups = tmp_path / "backups"
+    empty_data.mkdir()
+    backups.mkdir()
+
+    # Empty volume must abort cleanly with EXIT_MISSING_DB (3)
+    rc_empty = mvp.main(["--allow-custom-root", "--no-chown", "--require-existing-db", str(empty_data), str(backups)])
+    assert rc_empty == mvp.EXIT_MISSING_DB
+
+    # Real SQLite DB passes --dry-run, --backup-first, and idempotent re-run
+    real_data = tmp_path / "data"
+    real_data.mkdir()
+    db_file = real_data / "geoatlas.db"
+    conn = sqlite3.connect(db_file)
+    conn.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)")
+    conn.execute("INSERT INTO t (v) VALUES ('ok')")
+    conn.commit()
+    conn.close()
+
+    rc_dry = mvp.main(["--allow-custom-root", "--no-chown", "--dry-run", "--require-existing-db", str(real_data), str(backups)])
+    assert rc_dry == mvp.EXIT_OK
+
+    rc_mig = mvp.main([
+        "--allow-custom-root",
+        "--no-chown",
+        "--require-existing-db",
+        "--backup-first",
+        str(real_data),
+        str(backups),
+    ])
+    assert rc_mig == mvp.EXIT_OK
+    pre_dirs = list(backups.glob("pre-nonroot-*"))
+    assert len(pre_dirs) == 1
+    assert list(pre_dirs[0].glob("geoatlas-backup-*.db"))
+
+    # Repeated invocation stays idempotent
+    rc_again = mvp.main(["--allow-custom-root", "--no-chown", "--require-existing-db", str(real_data), str(backups)])
+    assert rc_again == mvp.EXIT_OK

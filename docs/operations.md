@@ -179,6 +179,70 @@ WHERE s.active IS NOT NULL AND
 - **Пошаговая инструкция DR и отката через Portainer / Docker:** подробный регламент, результаты 16-шаговой репетиции (`100%` паритет SHA-256) и порядок отката см. в [disaster-recovery.md](disaster-recovery.md).
 - **Ограничение инфраструктуры (`*.r61.net`):** в связи с истечением TLS-сертификата `*.r61.net` `12.12.2026` автоматизированный или удалённый деплой через Portainer приостановлен до обновления сертификата; используйте фиксированный тег `ghcr.io/kazuzjkee/geoatlas:sha-<commit>`.
 
+## Безопасная миграция старых volumes (исправление `exit 77`) через веб-интерфейс Portainer без SSH
+
+С версии `3.8.0` контейнер приложения работает от непривилегированного пользователя `10001:10001` (`geoatlas:geoatlas`) с `read_only: true`, `cap_drop: [ALL]` и `no-new-privileges:true`. Если существующие production volumes (`geoatlas_data` и `geoatlas_backups`) были созданы старой версией от `root` (`0:0`), при старте сработает fail-closed защита (`scripts/entrypoint_check.py`) с ошибкой `exit 77`.
+
+> [!IMPORTANT]
+> **Принципы безопасности миграции:**
+> - **Не** используйте `chmod 777`, **не** отключайте `entrypoint_check.py`, **не** возвращайте `geoatlas_app` на `root`, **не** включайте `privileged` и **не** пробрасывайте `/var/run/docker.sock`.
+> - **Не** создавайте новые пустые volumes вместо существующих: флаг `--require-existing-db` автоматически прервёт работу с кодом `3`, если в `/app/data/geoatlas.db` нет существующей непустой БД.
+> - Утилита `scripts/migrate_volume_permissions.py` **сначала проверяет все указанные volumes целиком** (отклоняя симлинки, FIFO, сокеты, устройства и каталоги `/app`), и только затем создаёт резервную копию (`--backup-first`), переводит права на `10001:10001` (`0750`/`0640`) и проверяет запуск от `10001:10001` (`--verify-nonroot`).
+> - Миграция выполняется **однократно**; при всех последующих обновлениях GeoAtlas повторять её не нужно.
+
+### Способ А — Одноразовый контейнер в Portainer Web UI (без SSH, рекомендуется)
+
+1. **Проверьте фактические имена volumes:**
+   - В Portainer откройте **Volumes** и найдите существующие тома стека GeoAtlas (обычно `<имя_стека>_geoatlas_data` и `<имя_стека>_geoatlas_backups`, либо `geoatlas_data` и `geoatlas_backups`). Запишите их точные имена.
+   - Убедитесь в карточке контейнера `geoatlas_app` (раздел **Volumes**), какие именно имена смонтированы в `/app/data` и `/app/backups`.
+2. **Остановите все процессы записи:**
+   - В **Containers** выберите `geoatlas_app` (и контейнер `backup`, если он запущен) и нажмите **Stop**. Убедитесь, что статус — `stopped` (ни один контейнер не пишет в SQLite).
+3. **Шаг 1 — Предварительная проверка (`dry-run`) без изменения прав:**
+   - Откройте **Containers → Add container**:
+     - **Name:** `geoatlas_volume_migrator`
+     - **Image:** `ghcr.io/kazuzjkee/geoatlas:sha-<проверенный-коммит>` (включите **Always pull the image**)
+     - **Command & logging → Command (Override):**
+       `python /app/scripts/migrate_volume_permissions.py --dry-run --require-existing-db /app/data /app/backups`
+     - **Command & logging → User:** `0:0`
+     - **Volumes → map additional volume** (выберите **Volume**, НЕ Bind и НЕ создание нового тома!):
+       - container `/app/data` → существующий том данных (например, `geoatlas_geoatlas_data`)
+       - container `/app/backups` → существующий том бэкапов (например, `geoatlas_geoatlas_backups`)
+     - **Network → Network:** `none`
+     - **Restart policy:** `Never`
+     - **Capabilities:** НЕ включайте `Privileged mode` и НЕ подключайте Docker socket.
+   - Нажмите **Deploy the container**, затем откройте **Containers → `geoatlas_volume_migrator` → Logs**.
+   - Убедитесь, что в логах есть:
+     - `[1/5] Pre-validating 2 volume target(s)...`
+     - `[2/5] Checking existing SQLite database... Existing SQLite verified OK (... bytes, PRAGMA integrity_check=ok).`
+     - `Validated (dry-run): /app/data (...)` и `/app/backups (...)`
+     - `Dry-run complete: zero ownership or permission changes were made.`
+   - Если появилась ошибка `MISSING DATABASE ABORT` (код `3`) или `SAFETY ABORT` (код `2`) — **остановитесь**: проверьте точное имя volume в `Portainer → Volumes` или устраните небезопасный объект (симлинк). Удалите контейнер `geoatlas_volume_migrator`.
+4. **Шаг 2 — Резервное копирование, перевод прав на `10001:10001` и проверка:**
+   - Удалите завершённый контейнер `geoatlas_volume_migrator` (не удаляя volumes!).
+   - Снова создайте **Containers → Add container** с теми же параметрами (`Image`, `User: 0:0`, `Network: none`, `Restart policy: Never`, те же два существующих volumes в `/app/data` и `/app/backups`), но укажите **Command (Override)**:
+     `python /app/scripts/migrate_volume_permissions.py --require-existing-db --backup-first --verify-nonroot /app/data /app/backups`
+   - Нажмите **Deploy the container** и откройте **Logs**. Убедитесь в успешном прохождении всех 5 этапов:
+     - `[3/5] ... Pre-migration backup and isolated restore PASSED: /app/backups/pre-nonroot-.../geoatlas-backup-...db` (создана согласованная копия SQLite + `user_maps` и выполнено изолированное пробное восстановление).
+     - `[4/5] ... Migrated to 10001:10001 (0750/0640): /app/data` и `/app/backups`.
+     - `[5/5] ... Non-root verification PASSED (10001:10001)`.
+   - Удалите одноразовый контейнер `geoatlas_volume_migrator` (кнопка **Remove**, **не** отмечая удаление volumes).
+5. **Шаг 3 — Запуск основного приложения от `10001:10001`:**
+   - В **Stacks → `geoatlas`** убедитесь, что `GEOATLAS_IMAGE_TAG` указывает на проверенный `sha-<коммит>`, сохранены `read_only: true`, `tmpfs`, `cap_drop: [ALL]`, `no-new-privileges:true`, и запустите стек (**Update the stack** или **Start** для `geoatlas_app`).
+   - Проверьте **Logs** контейнера `geoatlas_app`, статус `healthy`, `/api/health`, вход в `/admin` → мониторинг и наличие пользователей, результатов, пользовательских карт и статистических наборов.
+
+### Способ Б — Через профиль `COMPOSE_PROFILES=migrate` в Portainer Stack (без SSH)
+
+Если стек развёрнут из актуального `docker-compose.yml` (содержит opt-in сервис `volume_migrator` с `profiles: [migrate]`, `network_mode: none`, `cap_drop: [ALL]` и минимальными `cap_add: [CHOWN, FOWNER, DAC_OVERRIDE, SETUID, SETGID]`):
+1. Остановите `geoatlas_app` (и `backup`).
+2. В настройках Stack временно добавьте переменные окружения `COMPOSE_PROFILES=migrate` и `GEOATLAS_MIGRATE_ARGS=--dry-run` → **Update the stack** → проверьте логи `volume_migrator`.
+3. Измените `GEOATLAS_MIGRATE_ARGS=--backup-first --verify-nonroot` → **Update the stack** → дождитесь `Non-root verification PASSED (10001:10001)` в логах `volume_migrator`.
+4. Удалите `COMPOSE_PROFILES=migrate` и `GEOATLAS_MIGRATE_ARGS` из переменных Stack → **Update the stack** (сервис `volume_migrator` больше не запускается, а `geoatlas_app` стартует строго от `10001:10001`).
+
+### Разделение полномочий с администратором инфраструктуры
+
+- **Выполняется владельцем стека в Portainer Web UI:** проверка имён volumes, остановка контейнеров, `dry-run`, резервное копирование в `geoatlas_backups`, миграция прав `0:0 → 10001:10001`, обновление тега образа и приёмка.
+- **Требует полномочий администратора инфраструктуры / Docker-хоста:** продление истёкшего (`12.12.2026`) TLS-сертификата домена `*.r61.net`, выгрузка архива `pre-nonroot-*` из volume `geoatlas_backups` за пределы Docker-хоста (внешнее резервное хранилище), настройка правил firewall для порта `8067` и выдача списка доверенных IP для `FORWARDED_ALLOW_IPS`.
+
 ## Обновления безопасности контейнера с версии 3.8.0 (Non-Root `10001:10001` и `read_only`)
 
 1. **Непривилегированный пользователь `10001:10001` (`geoatlas`):** контейнер больше не запускается от `root`. Файловая система `/app` доступна только для чтения (`read_only: true`), временные файлы размещаются в `tmpfs` (`/tmp`), все Linux capabilities сброшены (`cap_drop: [ALL]`), включён `no-new-privileges:true`.

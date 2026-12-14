@@ -145,9 +145,14 @@ def main() -> int:
     for item in issues:
         print(f"  - {item}", file=sys.stderr)
     print(
-        "For legacy volumes, follow docs/operations.md. Back up first, stop writers and verify "
-        "the actual Docker mount names before running migrate_volume_permissions.py --dry-run. "
-        "Do not mount a new empty volume.",
+        "For legacy 0:0 volumes (including Portainer without SSH), follow docs/operations.md:\n"
+        "  1. Stop geoatlas_app and backup containers.\n"
+        "  2. Verify actual volume names in Portainer -> Volumes (do NOT mount a new empty volume).\n"
+        "  3. Run a one-shot migration container (User 0:0, Network none) with:\n"
+        "     python /app/scripts/migrate_volume_permissions.py --dry-run --require-existing-db /app/data /app/backups\n"
+        "  4. Then run:\n"
+        "     python /app/scripts/migrate_volume_permissions.py --require-existing-db --backup-first --verify-nonroot /app/data /app/backups\n"
+        "  5. Remove the one-shot container and start geoatlas_app as unprivileged 10001:10001.",
         file=sys.stderr,
     )
     return EXIT_UNMIGRATED_VOLUME

@@ -78,6 +78,37 @@ services:
       disable: true
     restart: unless-stopped
 
+  volume_migrator:
+    profiles: [migrate]
+    image: ghcr.io/kazuzjkee/geoatlas:${GEOATLAS_IMAGE_TAG:-main}
+    pull_policy: always
+    user: "0:0"
+    network_mode: none
+    command:
+      - sh
+      - -c
+      - python /app/scripts/migrate_volume_permissions.py ${GEOATLAS_MIGRATE_ARGS:---dry-run} --require-existing-db /app/data /app/backups
+    environment:
+      - GEOATLAS_DATA_DIR=/app/data
+      - GEOATLAS_BACKUP_DIR=/app/backups
+    volumes:
+      - geoatlas_data:/app/data
+      - geoatlas_backups:/app/backups
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - FOWNER
+      - DAC_OVERRIDE
+      - SETUID
+      - SETGID
+    healthcheck:
+      disable: true
+    restart: "no"
+
 volumes:
   geoatlas_data:
   geoatlas_backups:
