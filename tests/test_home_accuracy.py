@@ -29,5 +29,7 @@ def test_home_does_not_present_simulated_metrics_as_measured(anon_client):
     assert "100% Health" not in html
     assert "Anti-Cheat контроль" not in html
     assert "Расчётный ВРП территории" not in html
-    assert "Демонстрационный отчёт о тренировочных попытках" in html
-    assert "Условный индекс (демонстрационный пример)" in html
+    assert "calcDynamicGrp" not in html
+    assert "DEMO-0000-0000" not in html
+    assert "Live GIS Health" not in html
+    assert "Условный студент" not in html

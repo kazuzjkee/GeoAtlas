@@ -483,7 +483,7 @@ def test_release_315_scenario_5_accessibility_and_slideshow(monkeypatch):
         # 3. Home slideshow preservation
         page.goto(f"{BASE}/", wait_until="domcontentloaded", timeout=30000)
         page.wait_for_function(
-            "() => typeof setupSlidePresentationController === 'function' && Array.isArray(window.slideElementsList) && window.slideElementsList.length === 8",
+            "() => typeof setupSlidePresentationController === 'function' && Array.isArray(window.slideElementsList) && window.slideElementsList.length === 6",
             timeout=15000,
         )
         assert page.evaluate("() => currentSlideIndex") == 0

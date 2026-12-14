@@ -1,5 +1,12 @@
 # GeoAtlas 2.0 — ход работы
 
+## GeoAtlas 3.9.0 — UX-ревизия, упрощение продукта и миграция Portainer без SSH (14.12.2026)
+
+- [Релиз 3.9.0](release/geoatlas-3.9.0.md), [UX-ревизия](ux-review.md), [Ревизия функций](feature-review.md), [Production Readiness](production-readiness.md).
+- **P0 (опубликован `7fa574c`, CI `49194054022`, Docker/GHCR `49194053987`):** решена ошибка запуска `exit 77` на legacy `0:0` volumes через Portainer Web UI без SSH (`--require-existing-db`, `--backup-first`, `--verify-nonroot`, двухфазная предвалидация, opt-in `volume_migrator` в `docker-compose.yml`, инструкция в `docs/operations.md` и `docs/disaster-recovery.md`, 11-шаговая репетиция на Docker `29.9.3`).
+- **P1–P4:** декомпозиция `index.html` (`8 167` → ~460 строк + `public/landing.css` + `public/landing.js`), удаление 5 синтетических/демо-блоков, адаптивное 6-слайдовое слайд-шоу (`0` переполнений на 12 настольных/ультрашироких разрешениях `1024×600`..`3840×2160`, 4 масштабах и 3 мобильных/планшетных размерах), целевая группировка `#ga-more-menu` (5 групп, 14 ссылок без дубля `/education` и отключённого `/hydrology`), исправления `/maps3d` (z-index компаса), `/laboratory` (вкладка «Сценарии»), `/studio` (сворачиваемые панели) и `/education` (русские названия показателей в `#edu-workspace-hub`).
+- **Версия и кэш:** `APP_VERSION=3.9.0`, Service Worker `geoatlas-public-v30`.
+
 ## GeoAtlas 3.8.0 — финальная интеграция и инженерное качество (13.12.2026)
 
 - [Релиз 3.8.0](release/geoatlas-3.8.0.md) и [Production Readiness](production-readiness.md): выполнен комплексный релиз в режиме `/swarm` (`@devops`, `@integration`, `@ux`, `@coordinator`).

@@ -126,7 +126,7 @@ body.lab-body {
 }
 
 .lab-layers-panel { border-right: 1px solid var(--lab-border); }
-.lab-results-panel { width: 360px; border-left: 1px solid var(--lab-border); overflow: hidden; }
+.lab-results-panel { width: 384px; border-left: 1px solid var(--lab-border); overflow: hidden; }
 .lab-sidebar.collapsed { display: none; }
 
 .lab-panel-head {
@@ -265,17 +265,17 @@ body.lab-body {
 .lab-tabs::-webkit-scrollbar { display: none; }
 
 .lab-tab {
-    flex: 1;
+    flex: 0 0 auto;
+    white-space: nowrap;
     border: none;
     background: transparent;
     color: var(--lab-muted);
-    font: inherit;
-    font-size: 12px;
+    font-family: inherit;
+    font-size: 11.5px;
     font-weight: 600;
-    padding: 9px 6px;
+    padding: 8px 6px;
     cursor: pointer;
     border-bottom: 2px solid transparent;
-    white-space: nowrap;
 }
 
 .lab-tab.active {

@@ -1,5 +1,11 @@
 # GeoAtlas Session Checkpoint
 
+## GeoAtlas 3.9.0 — UX Refinement, Product Simplification & Safe Portainer Non-Root Migration (14.12.2026)
+
+- **Этап P0 (опубликован `7fa574c`, CI `49194054022`, Docker/GHCR `49194053987`):** устранён блокер `exit 77` для legacy `0:0` volumes через Portainer Web UI без SSH (`scripts/migrate_volume_permissions.py` с двухфазной предвалидацией, `--require-existing-db`, `--backup-first`, `--verify-nonroot`, opt-in `volume_migrator` в `docker-compose.yml`, 11-шаговая Docker-репетиция `29.9.3`).
+- **Этапы P1–P4 (выполнены):** проведён живой UX-аудит 5 ролей + инструментальные замеры До/После, подготовлены `docs/feature-review.md` (20 модулей) и `docs/ux-review.md`. Декомпозирован `index.html` (`8 167` → ~460 строк + `public/landing.css` + `public/landing.js`), удалены 5 синтетических/демо-блоков, внедрена 6-слайдовая адаптивная презентация (`0` переполнений на 12 настольных/ультрашироких разрешениях `1024×600`..`3840×2160`, 4 масштабах `80%–150%` и 3 мобильных/планшетных размерах), перегруппировано меню `#ga-more-menu` (5 целевых групп, 14 ссылок), исправлены `/maps3d`, `/laboratory`, `/studio` и `#edu-workspace-hub` в `/education`.
+- **Этап P5 (завершён):** версия повышена до `3.9.0`, `sw.js` обновлён до `geoatlas-public-v30`, обновлена документация (`docs/release/geoatlas-3.9.0.md`, `docs/ux-review.md`, `docs/production-readiness.md`, `docs/task-progress.md`, `README.md`). Финальные проверки пройдены: `pytest` (Python `3.11.18`, изолированный `%TEMP%`) — **`328 passed, 134 skipped, 2 warnings` за `125.05 с` (`0 failed`)**, Playwright — `23/23` (`test_landing_browser.py` + `test_navigation_browser.py`) и `5/5` (`test_legal_browser.py`, `test_help_browser.py`, `test_ux_32_browser.py` auth/profile), `scripts/check_docs.py` (`87 files, 0 issues`), `scripts/check_geodata_quality.py` (`8 pass, 1 warn, 0 fail`), локальный `docker_smoke.py geoatlas:rc-390` — **PASSED**. Production автоматически не обновляется.
+
 ## GeoAtlas 3.9.0 — P0 Portainer Non-Root Volume Migration Fix (14.12.2026)
 
 - **Задача P0 (завершена):** устранён блокер развёртывания `exit 77` при обновлении legacy `0:0` volumes через веб-интерфейс Portainer без SSH.

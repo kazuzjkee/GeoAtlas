@@ -43,7 +43,7 @@ def test_shared_header_layout_and_controls(width):
                 nav.locator("#ga-more-btn").click()
                 if route not in ("/", "/analytics"):
                     assert nav.locator("#ga-more-menu a[aria-current='page']:visible").count() == 1
-                for category in ("Карты", "Исследования", "Конструкторы", "Обучение", "Мои материалы"):
+                for category in ("Изучать территории", "Анализировать данные", "Создавать карты", "Обучаться и преподавать", "Справка и профиль"):
                     assert nav.locator("#ga-more-menu .nav-more-group-title", has_text=category).count() == 1
                 page.keyboard.press("Escape")
                 assert nav.locator("#ga-more-menu").is_hidden()

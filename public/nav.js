@@ -56,26 +56,24 @@
                     ${link('/analytics', 'analytics', 'Аналитика')}${link('/laboratory', 'laboratory', 'Лаборатория')}
                     <div class="nav-more-wrap"><button type="button" id="ga-more-btn" class="nav-flat-link${['dictionary', 'maps3d', 'practicum', 'help', 'methodology', 'education', 'atlases', 'timeline', 'studio', 'remote-sensing', 'hydrology', 'privacy-cabinet'].includes(active) ? ' active' : ''}" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Все разделы ▾</button>
                         <div id="ga-more-menu" class="nav-more-menu" role="menu" aria-label="Все разделы" aria-hidden="true">
-                            <div class="nav-more-group-title" role="presentation">Карты</div>
+                            <div class="nav-more-group-title" role="presentation">Изучать территории</div>
                             ${link('/#regions-section', 'maps', 'Региональные карты', 'nav-more-item')}
-                            ${link('/maps3d', 'maps3d', '3D-карты и рельеф', 'nav-more-item')}
-                            <div class="nav-more-group-title" role="presentation">Исследования</div>
-                            ${link('/analytics', 'analytics', 'Муниципальная аналитика', 'nav-more-item')}
-                            ${link('/timeline', 'timeline', 'Атлас во времени · Time Atlas', 'nav-more-item')}
-                            ${link('/remote-sensing', 'remote-sensing', 'Спутниковый анализ', 'nav-more-item')}
-                            ${link('/hydrology', 'hydrology', 'Гидрология', 'nav-more-item')}
-                            <div class="nav-more-group-title" role="presentation">Конструкторы</div>
-                            ${link('/laboratory', 'laboratory', 'Пространственная лаборатория', 'nav-more-item')}
-                            ${link('/studio', 'studio', 'Конструктор карт · Map Studio', 'nav-more-item')}
-                            <div class="nav-more-group-title" role="presentation">Обучение</div>
-                            ${link('/education', 'education', 'Учебная деятельность', 'nav-more-item')}
-                            ${link('/practicum', 'practicum', 'Практикум на карте', 'nav-more-item')}
-                            ${link('/dictionary', 'dictionary', 'Словарь', 'nav-more-item')}
-                            ${link('/help', 'help', 'Центр помощи', 'nav-more-item')}
-                            ${link('/methodology', 'methodology', 'Источники и методология', 'nav-more-item')}
-                            <div class="nav-more-group-title" role="presentation">Мои материалы</div>
+                            ${link('/maps3d', 'maps3d', '3D-рельеф и топография', 'nav-more-item')}
+                            <div class="nav-more-group-title" role="presentation">Анализировать данные</div>
+                            ${link('/analytics', 'analytics', 'Статистика и паспорта районов', 'nav-more-item')}
+                            ${link('/timeline', 'timeline', 'Динамика по годам', 'nav-more-item')}
+                            ${link('/remote-sensing', 'remote-sensing', 'Спутниковые снимки (ДЗЗ)', 'nav-more-item')}
+                            <div class="nav-more-group-title" role="presentation">Создавать карты</div>
+                            ${link('/laboratory', 'laboratory', 'Пространственная ГИС-лаборатория', 'nav-more-item')}
+                            ${link('/studio', 'studio', 'Тематические карты и печать', 'nav-more-item')}
+                            <div class="nav-more-group-title" role="presentation">Обучаться и преподавать</div>
+                            ${link('/education', 'education', 'Учебный кабинет и задания', 'nav-more-item')}
                             ${link('/atlases', 'atlases', 'Учебные атласы', 'nav-more-item')}
-                            ${link('/education', 'education', 'Мои исследования и задания', 'nav-more-item')}
+                            ${link('/practicum', 'practicum', 'Практикум на карте', 'nav-more-item')}
+                            ${link('/dictionary', 'dictionary', 'Географический словарь', 'nav-more-item')}
+                            <div class="nav-more-group-title" role="presentation">Справка и профиль</div>
+                            ${link('/help', 'help', 'Справочный центр', 'nav-more-item')}
+                            ${link('/methodology', 'methodology', 'Источники и методология', 'nav-more-item')}
                             ${link('/account/privacy', 'privacy-cabinet', 'Конфиденциальность', 'nav-more-item')}
                             <button type="button" class="nav-more-item nav-more-action" role="menuitem" data-ga-feedback-trigger="nav">🛠 Сообщить о проблеме</button>
                         </div></div>
@@ -90,16 +88,16 @@
                 </div>
             </div>
             <div id="ga-mobile-drawer" class="nav-mobile-drawer" aria-label="Мобильное меню" aria-hidden="true">
-                <div class="nav-drawer-section-title">Карты</div><div class="nav-drawer-grid">
-                    ${link('/', 'home', 'Главная', 'nav-drawer-link')}${link('/#regions-section', 'maps', 'Региональные карты', 'nav-drawer-link')}${link('/maps3d', 'maps3d', '3D-карты и рельеф', 'nav-drawer-link')}
-                </div><div class="nav-drawer-section-title">Исследования</div><div class="nav-drawer-grid">
-                    ${link('/analytics', 'analytics', 'Муниципальная аналитика', 'nav-drawer-link')}${link('/timeline', 'timeline', 'Атлас во времени', 'nav-drawer-link')}${link('/remote-sensing', 'remote-sensing', 'Спутниковый анализ', 'nav-drawer-link')}${link('/hydrology', 'hydrology', 'Гидрология', 'nav-drawer-link')}
-                </div><div class="nav-drawer-section-title">Конструкторы</div><div class="nav-drawer-grid">
-                    ${link('/laboratory', 'laboratory', 'Пространственная лаборатория', 'nav-drawer-link')}${link('/studio', 'studio', 'Конструктор карт', 'nav-drawer-link')}
-                </div><div class="nav-drawer-section-title">Обучение</div><div class="nav-drawer-grid">
-                    ${link('/education', 'education', 'Учебная деятельность', 'nav-drawer-link')}${link('/practicum', 'practicum', 'Практикум', 'nav-drawer-link')}${link('/dictionary', 'dictionary', 'Словарь', 'nav-drawer-link')}${link('/help', 'help', 'Центр помощи', 'nav-drawer-link')}${link('/methodology', 'methodology', 'Методология', 'nav-drawer-link')}
-                </div><div class="nav-drawer-section-title">Мои материалы</div><div class="nav-drawer-grid">
-                    ${link('/atlases', 'atlases', 'Учебные атласы', 'nav-drawer-link')}<a href="/education#notifications" class="nav-drawer-link">Уведомления <span id="ga-mobile-notification-count" hidden></span></a>
+                <div class="nav-drawer-section-title">Изучать территории</div><div class="nav-drawer-grid">
+                    ${link('/', 'home', 'Главная', 'nav-drawer-link')}${link('/#regions-section', 'maps', 'Региональные карты', 'nav-drawer-link')}${link('/maps3d', 'maps3d', '3D-рельеф и топография', 'nav-drawer-link')}
+                </div><div class="nav-drawer-section-title">Анализировать данные</div><div class="nav-drawer-grid">
+                    ${link('/analytics', 'analytics', 'Статистика и паспорта', 'nav-drawer-link')}${link('/timeline', 'timeline', 'Динамика по годам', 'nav-drawer-link')}${link('/remote-sensing', 'remote-sensing', 'Спутниковые снимки (ДЗЗ)', 'nav-drawer-link')}
+                </div><div class="nav-drawer-section-title">Создавать карты</div><div class="nav-drawer-grid">
+                    ${link('/laboratory', 'laboratory', 'ГИС-лаборатория', 'nav-drawer-link')}${link('/studio', 'studio', 'Тематические карты', 'nav-drawer-link')}
+                </div><div class="nav-drawer-section-title">Обучаться и преподавать</div><div class="nav-drawer-grid">
+                    ${link('/education', 'education', 'Учебный кабинет и задания', 'nav-drawer-link')}${link('/atlases', 'atlases', 'Учебные атласы', 'nav-drawer-link')}${link('/practicum', 'practicum', 'Практикум', 'nav-drawer-link')}${link('/dictionary', 'dictionary', 'Словарь', 'nav-drawer-link')}
+                </div><div class="nav-drawer-section-title">Справка и профиль</div><div class="nav-drawer-grid">
+                    ${link('/help', 'help', 'Справочный центр', 'nav-drawer-link')}${link('/methodology', 'methodology', 'Методология', 'nav-drawer-link')}<a href="/education#notifications" class="nav-drawer-link">Уведомления <span id="ga-mobile-notification-count" hidden></span></a>
                     <a href="/account/privacy" class="nav-drawer-link">🔒 Конфиденциальность</a>
                     <button type="button" class="nav-drawer-link" data-ga-feedback-trigger="mobile">🛠 Сообщить о проблеме</button>
                     <a href="/admin" class="nav-drawer-link ga-role-admin" hidden>👨‍🏫 Кабинет преподавателя</a>
@@ -107,6 +105,7 @@
                 </div>
             </div>`;
         const setRoleAdminLinks = (user) => {
+            header.dataset.authenticated = user ? 'true' : 'false';
             const role = user && user.role ? String(user.role) : '';
             const isStaff = ['admin', 'teacher', 'dean'].includes(role);
             const targetHref = role === 'teacher' ? '/education' : '/admin';

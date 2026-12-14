@@ -1,8 +1,8 @@
-# GeoAtlas 3.8.0 — Production Readiness Report
+# GeoAtlas 3.9.0 — Production Readiness Report
 
-**Дата оценки:** 13.12.2026
-**Релиз / версия приложения:** `GeoAtlas 3.8.0` (`schema_migrations v1–v10`, Service Worker `geoatlas-public-v29`)
-**Рабочая ветка:** `main` (от базы `7925680f95f13a442a6861e90fc0e14720318162`)
+**Дата оценки:** 14.12.2026
+**Релиз / версия приложения:** `GeoAtlas 3.9.0` (`schema_migrations v1–v10`, Service Worker `geoatlas-public-v30`)
+**Рабочая ветка:** `main` (от базы `0f43c8ef62c2fbd25bc0503704c769ffabf18897`, P0 `7fa574c66049cc3efd5edb9979d37ee16f471a59`)
 
 ## 1. Итоговый вердикт
 
@@ -27,7 +27,7 @@
 | 10 | Качество геоданных и лицензионные инварианты | **WARN** | 8 pass, 1 warn, 0 fail. Пропуск preschool_places за 2025 год сохранён, скрытые регионы и HydroSHEDS отключены. |
 | 11 | Безопасность (авторизация, CSRF, роли, XSS, rate-limit) | **PASS** | Обязательная авторизация сохранена, 149-ФЗ `content_reports` и 152-ФЗ `privacy_requests` сохранены, `test_security*` и `test_legal*` пройдены. |
 | 12 | CI/CD (single-build Docker, docs fast-path, Playwright CI) | **PASS** | Локальные проверки workflow и классификатора прошли. Для разрешения обновления отдельно сверить CI, обязательный Playwright, smoke на IMAGE_ID и GHCR по одному SHA. У f6202cf CI провален. |
-| 13 | Non-Root Docker (`10001:10001`), `--read-only`, миграция тома `0:0` | **PASS** | На временном legacy-томе воспроизведён exit 77, затем работа 10001:10001 с read-only rootfs после явной миграции. Локально использован кэшированный базовый образ из-за DNS Docker Hub. Производственный том не проверялся. |
+| 13 | Non-Root Docker (`10001:10001`), `--read-only`, миграция тома `0:0` | **PASS** | Полная 11-шаговая репетиция на Docker `29.9.3`: legacy `0:0` v9 → `exit 77` → `--dry-run` → `--require-existing-db --backup-first --verify-nonroot` → старт `10001:10001` (`--read-only`, `cap_drop: ALL`), миграция `v10`, сохранность данных, запись, бэкап и `docker restart`. Zero-SSH инструкция для Portainer Web UI в [operations.md](operations.md). |
 | 14 | Резервное копирование и аварийное восстановление (DR) | **PASS** | SQLite Backup API, `scripts/backup_sqlite.py`, актуализированы [operations.md](operations.md) и [disaster-recovery.md](disaster-recovery.md) с инструкцией миграции прав `0:0 → 10001:10001`. |
 | 15 | Юридическая готовность оператора ПДн (152-ФЗ, ЮФУ) | **FAIL** | Документы `/privacy`, `/terms`, `/consent` в статусе черновика (`public_launch_ready=false`); требуется утверждение оператором ЮФУ ([legal/university-approval.md](legal/university-approval.md)). |
 | 16 | Инфраструктура удалённого деплоя (`*.r61.net` / Portainer) | **NOT VERIFIED** | Ранее отмечено истечение сертификата *.r61.net. Текущее состояние не проверялось. До подтверждения штатного TLS инфраструктурой ЮФУ обновление отложить. |
@@ -35,7 +35,7 @@
 ## 3. Обязательные блокирующие условия перед открытием для широкой аудитории
 
 1. **Согласование оператора ПДн (ЮФУ) и утверждение комплекта 152-ФЗ:** заполнение реквизитов оператора (`GEOATLAS_OPERATOR_*`), утверждение документов и перевод `GEOATLAS_LEGAL_STATUS=approved`.
-2. **Обновление TLS-сертификата `*.r61.net`** и ручная миграция прав legacy-тома `geoatlas_data` (`0:0 → 10001:10001`) через `scripts/migrate_volume_permissions.py` перед переходом production на образ `3.8.0`.
+2. **Обновление TLS-сертификата `*.r61.net`** и одноразовая миграция прав legacy-томов `geoatlas_data`/`geoatlas_backups` (`0:0 → 10001:10001`) через веб-интерфейс Portainer (см. [operations.md](operations.md)) перед переходом production на образ `3.9.0`.
 3. **Лицензионные ограничения:** `GEOATLAS_HYDROLOGY_ENABLED=0` (HydroSHEDS v1) и скрытые регионы (`russia`, `adygey`, `volgograd`, `astrakhan`, `stavropol`) остаются отключёнными.
 
-Связанные отчёты: [release/geoatlas-3.8.0.md](release/geoatlas-3.8.0.md), [ci-cd.md](ci-cd.md), [geographic-context.md](geographic-context.md), [accessibility-validation.md](accessibility-validation.md), [performance-benchmark.md](performance-benchmark.md), [security-validation.md](security-validation.md), [disaster-recovery.md](disaster-recovery.md), [operations.md](operations.md).
+Связанные отчёты: [release/geoatlas-3.9.0.md](release/geoatlas-3.9.0.md), [ux-review.md](ux-review.md), [feature-review.md](feature-review.md), [ci-cd.md](ci-cd.md), [geographic-context.md](geographic-context.md), [accessibility-validation.md](accessibility-validation.md), [performance-benchmark.md](performance-benchmark.md), [security-validation.md](security-validation.md), [disaster-recovery.md](disaster-recovery.md), [operations.md](operations.md).

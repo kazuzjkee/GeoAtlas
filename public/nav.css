@@ -625,7 +625,7 @@
 .ga-footer-drawer summary::-webkit-details-marker { display: none; }
 .ga-footer-floating {
     position: fixed;
-    bottom: 8px;
+    bottom: 30px;
     left: 50%;
     transform: translateX(-50%);
     z-index: 420;
@@ -663,7 +663,7 @@
         gap: 14px;
     }
     .ga-footer-floating {
-        bottom: 6px;
+        bottom: 26px;
         max-width: calc(100vw - 16px);
     }
 }

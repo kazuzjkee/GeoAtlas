@@ -80,7 +80,7 @@
         <label>Число классов <input id="st-bins" type="number" min="2" max="9" value="5"></label>
         <label id="st-manual-wrap" hidden>Границы через запятую <input id="st-manual" placeholder="0, 10, 20, …"></label>
         <p id="st-breaks" class="st-muted"></p>
-        <h2>Оформление</h2><label>Палитра <select id="st-palette"><option value="blue">Синяя</option><option value="green">Зелёная</option><option value="orange">Оранжевая</option><option value="diverging">Расходящаяся</option><option value="custom">Своя</option></select></label>
+        <details class="st-collapsible" open><summary class="st-group-summary">Оформление</summary><label>Палитра <select id="st-palette"><option value="blue">Синяя</option><option value="green">Зелёная</option><option value="orange">Оранжевая</option><option value="diverging">Расходящаяся</option><option value="custom">Своя</option></select></label>
         <label id="st-colors-wrap" hidden>Цвета #RRGGBB через запятую <input id="st-colors" placeholder="#eff6ff, #3b82f6, …"></label>
         <label>Цвет границ <input id="st-border" type="color" value="#334155"></label>
         <label>Толщина границ <input id="st-width" type="range" min="0" max="4" step="0.2" value="0.8"></label>
@@ -88,16 +88,16 @@
         <label>Максимальный радиус символа <input id="st-radius" type="range" min="10" max="45" value="28"></label>
         <label>Подложка <select id="st-basemap"><option value="light">Esri светлая</option><option value="dark">Esri тёмная</option></select></label>
         <label class="st-check"><input id="st-names" type="checkbox"> Подписи МО</label><label class="st-check"><input id="st-values" type="checkbox"> Подписи значений</label>
-        <label class="st-check"><input id="st-hydro" type="checkbox"> Реки и водоёмы</label><label class="st-check"><input id="st-centers" type="checkbox"> Административные центры</label>
+        <label class="st-check"><input id="st-hydro" type="checkbox"> Реки и водоёмы</label><label class="st-check"><input id="st-centers" type="checkbox"> Административные центры</label></details>
         <h2>Легенда</h2><label>Заголовок легенды <input id="st-legend-title" maxlength="120"></label>
-        <h2>Печать и экспорт</h2><label>Название карты <input id="st-title" maxlength="120" value="Новая тематическая карта"></label>
+        <details class="st-collapsible" open><summary class="st-group-summary">Печать и экспорт</summary><label>Название карты <input id="st-title" maxlength="120" value="Новая тематическая карта"></label>
         <label>Подзаголовок <input id="st-subtitle" maxlength="180"></label>
         <label>Автор (необязательно) <input id="st-author" maxlength="100"></label>
         <label>Формат <select id="st-paper"><option value="A4">A4</option><option value="A3">A3</option></select></label>
         <label>Ориентация <select id="st-orientation"><option value="landscape">Альбомная</option><option value="portrait">Книжная</option></select></label>
         <label>Легенда в макете <select id="st-legend-place"><option value="right">Справа</option><option value="bottom">Снизу</option></select></label>
         <div class="st-export-actions"><button id="st-preview">Предпросмотр</button><button id="st-png">PNG</button><button id="st-pdf">PDF через печать</button><button id="st-csv">CSV</button><button id="st-geojson">GeoJSON</button><button id="st-json">JSON проекта</button></div>
-        <label>Открыть JSON проекта <input id="st-json-file" type="file" accept=".json,application/json"></label>
+        <label>Открыть JSON проекта <input id="st-json-file" type="file" accept=".json,application/json"></label></details>
       </aside>
     </section>
     <p class="st-footer">Муниципальная статистика отображается на современных границах. Подложка © Esri; границы © участники OpenStreetMap (ODbL 1.0). Источник выбранного показателя указан в карте и экспорте.</p>

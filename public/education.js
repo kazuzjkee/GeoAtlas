@@ -23,6 +23,20 @@
     };
 
     const REGION_LABELS = { rostov: 'Ростовская область', krasnodar: 'Краснодарский край', both: 'Оба региона' };
+    const INDICATOR_LABELS = {
+        population_avg: 'Среднегодовая численность населения',
+        population_density: 'Плотность населения',
+        natural_growth: 'Естественный прирост',
+        migration_growth: 'Миграционный прирост',
+        avg_wage: 'Среднемесячная заработная плата',
+        investments: 'Инвестиции в основной капитал',
+        housing_commissioned: 'Ввод жилья',
+        preschool_places: 'Места в дошкольных учреждениях',
+        doctors_per_10k: 'Обеспеченность врачами',
+        retail_turnover: 'Оборот розничной торговли',
+        budget_revenue: 'Доходы местного бюджета',
+        industrial_output: 'Промышленное производство',
+    };
     const STATUS_META = {
         overdue: { icon: '⏰', label: 'Просрочено', rank: 0 },
         revision: { icon: '↩️', label: 'Требует доработки', rank: 1 },
@@ -284,7 +298,7 @@
             const detailParts = [
                 entry.regionTitle || regionName(entry.region),
                 entry.oktmo ? `ОКТМО ${entry.oktmo}` : '',
-                entry.indicator ? `показатель: ${entry.indicator}` : '',
+                entry.indicator ? `показатель: ${INDICATOR_LABELS[entry.indicator] || entry.indicator}` : '',
                 entry.year ? `год: ${entry.year}` : '',
                 entry.updatedAt ? new Date(entry.updatedAt).toLocaleString('ru-RU') : '',
             ].filter(Boolean);
