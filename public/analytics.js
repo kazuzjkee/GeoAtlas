@@ -1,7 +1,7 @@
 (function () {
     'use strict';
 
-    const PALETTE = ['#dbeafe', '#93c5fd', '#3b82f6', '#1d4ed8', '#1e3a8a'];
+    const PALETTE = ['#e8efea', '#b8d4ce', '#71aea8', '#2c7f84', '#155e75'];
     const DIFF_POS = ['#d1fae5', '#6ee7b7', '#10b981', '#047857'];
     const DIFF_NEG = ['#fee2e2', '#fca5a5', '#ef4444', '#b91c1c'];
     const CARTO_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions" target="_blank" rel="noopener noreferrer">CARTO</a>';
@@ -147,7 +147,9 @@
 
     window.toggleMobileParams = function (panelId) {
         const el = document.getElementById(panelId);
-        if (el) el.classList.toggle('collapsed-mobile');
+        if (!el) return;
+        const collapsed = el.classList.toggle('collapsed-mobile');
+        el.closest('section').querySelector('.mobile-filter-toggle').setAttribute('aria-expanded', String(!collapsed));
     };
 
     const _trackedModes = new Set();
@@ -246,6 +248,7 @@
         }
         if (activeTab !== 'statistics') return;
         field('an-caption').textContent = caption;
+        field('an-unit').textContent = slice.unit ? 'Значение, ' + slice.unit : 'Значение';
         const filter = field('an-filter').value.trim().toLowerCase();
         const body = field('an-rows');
         body.replaceChildren();
@@ -259,7 +262,7 @@
             row.insertCell().append(button);
             row.insertCell().textContent = opt.value;
             const value = slice.values[opt.value];
-            row.insertCell().textContent = value == null ? 'нет данных' : fmtNum(value,slice.unit);
+            row.insertCell().textContent = value == null ? 'нет данных' : fmtNum(value);
             row.classList.toggle('is-selected',opt.selected);
         }
     }
@@ -712,9 +715,9 @@
             if (ws) ws.detachChartDataTable('hist-chart');
         }
 
-        const items = [...historicalLegend(breaks, unit, mode === 'diff'), NO_DATA];
+        const items = [...historicalLegend(breaks, '', mode === 'diff'), NO_DATA];
         if (gjFeatures.some(f => f.properties.geometryError || !f.properties.oktmo)) items.push(GEOMETRY_ERROR);
-        setGeoAtlasMapLegend(histMap, items);
+        setGeoAtlasMapLegend(histMap, items, { title: unit ? 'Легенда · ' + unit : 'Легенда карты' });
     }
     window.renderHistoricalMap = renderHistoricalMap;
 
@@ -760,8 +763,8 @@
                     datasets: [{
                         label: dsLabel,
                         data: seriesValues,
-                        borderColor: '#2563EB',
-                        backgroundColor: 'rgba(37,99,235,0.12)',
+                        borderColor: '#20808a',
+                        backgroundColor: 'rgba(44,127,132,0.12)',
                         fill: true,
                         spanGaps: false,
                         tension: 0.25,
@@ -812,8 +815,9 @@
     }
 
     function setLandCoverExportEnabled(enabled) {
-        document.getElementById('lc-export-csv-btn').disabled = !enabled;
-        document.getElementById('lc-export-png-btn').disabled = !enabled;
+        document.querySelectorAll('#an-lc-ws-export-menu [data-export-format]').forEach(item => {
+            item.disabled = !enabled;
+        });
     }
 
     window.switchLandCoverMode = function (mode) {
@@ -1001,7 +1005,7 @@
                     return {
                         fillOpacity: 0,
                         weight: isSel ? 2.6 : 1,
-                        color: isSel ? '#2563EB' : '#1E293B',
+                        color: isSel ? '#20808a' : '#1E293B',
                     };
                 },
                 onEachFeature: (feat, layer) => {
@@ -1306,14 +1310,17 @@
             }
 
             const indLabel = formatIndicatorName(data.indicator || ind, { label: data.indicator_label });
+            const suffix = data.unit ? ', ' + data.unit : '';
+            field('cmp-unit').textContent = 'Значение' + suffix;
+            field('cmp-abs-unit').textContent = 'Разница (абс.)' + suffix;
             const tbody = document.getElementById('cmp-table-body');
             if (tbody) {
                 tbody.innerHTML = (data.territories || []).map((t, idx) => `
                     <tr>
                         <td><strong>${escapeHtml(t.name)}</strong>${(t.is_base || idx === 0) ? ' <span class="badge-chip primary">База</span>' : ''}</td>
                         <td>${escapeHtml(t.region_title)}</td>
-                        <td>${fmtNum(t.selected_year_value, data.unit)}</td>
-                        <td>${t.abs_diff_vs_first !== null ? fmtNum(t.abs_diff_vs_first, data.unit) : '—'}</td>
+                        <td>${fmtNum(t.selected_year_value)}</td>
+                        <td>${t.abs_diff_vs_first !== null ? fmtNum(t.abs_diff_vs_first) : '—'}</td>
                         <td>${t.pct_diff_vs_first !== null ? `${Number(t.pct_diff_vs_first).toLocaleString('ru-RU')}%` : '—'}</td>
                         <td><a href="/${escapeHtml(t.region)}_quiz_map.html" target="_blank">Открыть карту →</a></td>
                     </tr>
@@ -1333,7 +1340,7 @@
                         type: 'bar',
                         data: {
                             labels: barLabels,
-                            datasets: [{ label: barLabel, data: barVals, backgroundColor: ['#2563EB', '#059669', '#D97706'] }],
+                            datasets: [{ label: barLabel, data: barVals, backgroundColor: ['#20808a', '#059669', '#D97706'] }],
                         },
                         options: { responsive: true, maintainAspectRatio: false },
                     });
@@ -1349,7 +1356,7 @@
                 }
                 const lineCtx = document.getElementById('cmp-line-chart');
                 const yrs = (data.available_years || []).map(String);
-                const colors = ['#2563EB', '#059669', '#D97706'];
+                const colors = ['#20808a', '#059669', '#D97706'];
                 if (lineCtx) {
                     if (cmpLineChart) cmpLineChart.destroy();
                     const lineDatasets = data.territories.map((t, i) => ({
@@ -1806,6 +1813,29 @@
 
     function setupAnalyticsWorkspace() {
         if (!ws) return;
+        document.querySelectorAll('.an-toggle').forEach(button => {
+            button.onclick = () => {
+                const grid = button.closest('.workspace-grid');
+                const closed = grid.classList.toggle('panel-closed');
+                grid.querySelectorAll('.an-toggle').forEach(toggle => {
+                    toggle.textContent = closed ? 'Показать панель' : 'Скрыть панель';
+                    toggle.setAttribute('aria-expanded', String(!closed));
+                });
+            };
+        });
+        const resizeMaps = new ResizeObserver(entries => {
+            for (const {target} of entries) {
+                if (!target.clientWidth) continue;
+                const map = target.id === 'hist-map' ? histMap : lcMap;
+                map?.invalidateSize({animate: false, debounceMoveend: true});
+            }
+        });
+        for (const id of ['hist-map', 'lc-map']) resizeMaps.observe(field(id));
+        for (const [id, mode] of [['stat', 'historical'], ['cmp', 'compare']]) {
+            ws.mountExportMenu(field('an-' + id + '-export'), [
+                {id: 'csv', label: 'CSV таблицы', onClick: () => window.exportAnalyticsCsv(mode)},
+            ], {label: 'Экспорт'});
+        }
         ws.mountSearch(document.getElementById('an-hist-ws-search'), {
             getRegion: () => document.getElementById('hist-region')?.value || 'rostov',
             placeholder: 'Поиск муниципалитета или центра…',

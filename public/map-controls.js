@@ -22,7 +22,7 @@
             const compact = () => window.innerWidth < 1024 || container.clientWidth < 420;
             const resize = () => {
                 const maxHeight = compact() ? 96 : 225;
-                details.style.setProperty('--legend-max-height', `${Math.min(maxHeight, container.clientHeight * 0.28)}px`);
+                details.style.setProperty('--legend-max-height', `${Math.max(52, Math.min(maxHeight, container.clientHeight - 185))}px`);
             };
             details.open = !compact() && items.length <= 6;
             resize();

@@ -5,7 +5,7 @@ body{margin:0;background:var(--ga-bg);color:var(--ga-text);font-family:var(--ga-
 .um-heading a{color:var(--ga-primary);font-weight:600;min-height:36px;display:inline-flex;align-items:center}
 .um-kicker{font-weight:800;text-transform:uppercase;letter-spacing:.08em;font-size:12px;color:var(--ga-primary);margin:0}
 .um-workspace{display:grid;grid-template-columns:minmax(220px,280px) minmax(0,1fr);gap:12px}
-.um-panel,.um-map-wrap{background:var(--ga-surface);border:1px solid var(--ga-border-soft);border-radius:var(--ga-radius-lg);box-shadow:var(--ga-shadow-sm);overflow:hidden}
+.um-panel,.um-map-wrap{background:var(--ga-surface);border:0;border-radius:var(--ga-radius-md);box-shadow:none;overflow:hidden}
 .um-panel{padding:16px;overflow-wrap:anywhere}
 .um-panel h2{margin:0 0 12px;font-size:18px}
 .um-panel dl{display:grid;grid-template-columns:80px 1fr;gap:8px;margin:12px 0;font-size:13px}

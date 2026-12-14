@@ -3,15 +3,15 @@
 #stat-error {color:var(--ga-danger,#c24130);font-weight:600}
 #tab-statistics :is(label,summary,th) {font-size:14px;font-weight:600}
 #tab-statistics :is(input:not([type=checkbox]),select,button) {
-    font:inherit;padding:9px 11px;border:1px solid var(--ga-border-soft,#94a3b8);
+    font:inherit;padding:9px 11px;border:1px solid var(--ga-border);
     background:var(--ga-surface,Canvas);color:var(--ga-text,CanvasText);border-radius:8px;
     min-width:0;max-width:100%;
 }
 #tab-statistics :is(input:not([type=checkbox]),select){width:100%;margin-top:5px}
 #tab-statistics :is(button,summary){cursor:pointer}
-#tab-statistics :is(#stat-new,#stat-next,#stat-publish){background:#1d4ed8;color:white;border-color:#1d4ed8}
+#tab-statistics :is(#stat-new,#stat-next,#stat-publish){background:var(--ga-primary);color:var(--ga-on-primary);border-color:transparent}
 #tab-statistics button:disabled{opacity:.55;cursor:default}
-#tab-statistics :is(details,fieldset){margin:14px 0;padding:12px;border:1px solid var(--ga-border-soft,#94a3b8);border-radius:10px;min-width:0}
+#tab-statistics :is(details,fieldset){margin:14px 0;padding:12px;border:1px solid var(--ga-border);border-radius:10px;min-width:0}
 .stat-actions{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0;align-items:center}
 .stat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(215px,100%),1fr));gap:14px;margin:16px 0}
 .stat-scroll{overflow:auto;max-height:430px;margin:14px 0}

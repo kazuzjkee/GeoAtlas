@@ -6,9 +6,6 @@
     <meta name="theme-color" content="#2563EB">
     <title>Аналитика территорий — GeoAtlas ЮФУ</title>
     <link rel="icon" type="image/png" href="/public/images/logo-sfedu-on-dark.png">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="/public/map-controls.css">
     <link rel="stylesheet" href="/public/map-workspace.css">
@@ -22,45 +19,31 @@
     <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
     <style>
         :root {
-            --bg-main: #F8FAFC;
-            --bg-card: #FFFFFF;
-            --bg-sunken: #F1F5F9;
-            --text-main: #0F172A;
-            --text-muted: #475569;
-            --text-light: #4E5D73;
-            --primary: #1D4ED8;
-            --primary-hover: #1E40AF;
-            --primary-soft: rgba(29, 78, 216, 0.10);
-            --border: #CBD5E1;
-            --border-control: #7E8EA3;
-            --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.05);
-            --shadow-md: 0 10px 28px rgba(15, 23, 42, 0.08);
-            --radius-md: 14px;
-            --radius-lg: 20px;
-            --warn-bg: rgba(217, 119, 6, 0.10);
-            --warn-border: rgba(217, 119, 6, 0.35);
-            --err-bg: rgba(220, 38, 38, 0.10);
-            --err-border: rgba(220, 38, 38, 0.35);
+            --bg-main: var(--ga-bg);
+            --bg-card: var(--ga-surface);
+            --bg-sunken: var(--ga-bg-sunken);
+            --text-main: var(--ga-text);
+            --text-muted: var(--ga-text-muted);
+            --text-light: var(--ga-text-subtle);
+            --primary: var(--ga-primary);
+            --primary-hover: var(--ga-primary-hover);
+            --primary-soft: var(--ga-primary-soft);
+            --border: var(--ga-border-soft);
+            --border-control: var(--ga-border);
+            --shadow-sm: var(--ga-shadow-sm);
+            --shadow-md: var(--ga-shadow-md);
+            --radius-md: var(--ga-radius-md);
+            --radius-lg: var(--ga-radius-md);
+            --warn-bg: var(--ga-warning-soft);
+            --warn-border: var(--ga-warning-border);
+            --err-bg: var(--ga-danger-soft);
+            --err-border: var(--ga-danger-border);
         }
-        [data-theme="dark"] {
-            --bg-main: #0B1120;
-            --bg-card: #111C33;
-            --bg-sunken: #0F172A;
-            --text-main: #F8FAFC;
-            --text-muted: #CBD5E1;
-            --text-light: #94A3B8;
-            --primary: #60A5FA;
-            --primary-hover: #3B82F6;
-            --primary-soft: rgba(96, 165, 250, 0.16);
-            --border: #26354D;
-            --border-control: #586A84;
-            --shadow-sm: 0 2px 10px rgba(0, 0, 0, 0.25);
-            --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.4);
-        }
+
         * { box-sizing: border-box; }
         body {
             margin: 0;
-            font-family: 'Inter', system-ui, -apple-system, sans-serif;
+            font-family: var(--ga-font-sans);
             background: var(--bg-main);
             color: var(--text-main);
             line-height: 1.55;
@@ -86,42 +69,40 @@
         .btn-sm { min-height: 36px; padding: 6px 10px; font-size: 12.5px; border-radius: 8px; }
 
         /* Page Shell */
-        .container { max-width: 1360px; width: 100%; margin: 0 auto; padding: 20px 20px 52px; flex: 1; }
+        .container { max-width: 2500px; width: 100%; margin: 0 auto; padding: 10px 16px; flex: 1; }
         .section-header {
             display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; flex-wrap: wrap;
-            margin-bottom: 16px;
+            margin-bottom: 8px;
         }
         .eyebrow {
             display: inline-block; font-size: 11.5px; font-weight: 700; text-transform: uppercase;
             letter-spacing: 0.04em; color: var(--primary); background: var(--primary-soft);
             padding: 3px 10px; border-radius: 999px; margin-bottom: 6px;
         }
-        .page-title { margin: 0; font-size: clamp(22px, 2.6vw, 28px); font-weight: 800; line-height: 1.2; }
+        .page-title { margin: 0; font-size: 21px; font-weight: 800; line-height: 1.2; }
         .page-desc { margin: 4px 0 0; font-size: 13.5px; color: var(--text-muted); max-width: 760px; }
 
         /* Tabs */
-        .tabs-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+        .tabs-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
         .tab-btn {
-            min-height: 42px; padding: 9px 15px; border-radius: 12px; border: 1px solid var(--border-control);
+            min-height: 36px; padding: 7px 10px; border-radius: 5px; border: 0;
             background: var(--bg-card); color: var(--text-muted); font-weight: 700; font-size: 13.5px; cursor: pointer;
         }
         .tab-btn.active { background: var(--ga-primary-solid, #1D4ED8); color: #FFF; border-color: var(--ga-primary-solid, #1D4ED8); }
 
-        .card {
-            background: var(--bg-card); border: 1px solid var(--border); border-radius: var(--radius-lg);
-            padding: 18px; box-shadow: var(--shadow-md); margin-bottom: 18px; max-width: 100%;
-        }
+        .card { min-width: 0; max-width: 100%; }
+        .section-header > div { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; width:100%; gap:4px; }
 
         /* Map-First Workspace Grid */
         .workspace-grid {
             display: grid;
-            grid-template-columns: 320px minmax(0, 1fr);
-            gap: 16px;
+            grid-template-columns: minmax(0, 1fr) clamp(335px, 32vw, 570px);
+            gap: 12px;
             align-items: start;
         }
         .workspace-grid > * { min-width: 0; max-width: 100%; }
         .params-panel {
-            background: var(--bg-sunken); border: 1px solid var(--border); border-radius: var(--radius-md);
+            background: var(--bg-card); border-radius: 6px;
             padding: 14px; display: flex; flex-direction: column; gap: 12px;
         }
         .params-panel.collapsed-mobile { display: flex; }
@@ -130,7 +111,7 @@
         .ctrl-group { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
         .ctrl-group label { font-size: 11px; font-weight: 700; color: var(--text-light); text-transform: uppercase; letter-spacing: 0.03em; }
         .ctrl-input {
-            width: 100%; min-height: 40px; padding: 8px 11px; border-radius: 10px; border: 1px solid var(--border-control);
+            width: 100%; min-height: 40px; padding: 8px 11px; border-radius:var(--ga-btn-radius); border: 1px solid var(--border-control);
             background: var(--bg-card); color: var(--text-main); font-size: 13.5px; font-family: inherit;
         }
 
@@ -145,7 +126,7 @@
         .map-stage { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
         .map-box {
             height: 520px; width: 100%; max-width: 100%;
-            border-radius: var(--radius-md); border: 1px solid var(--border);
+            border-radius:var(--ga-radius-md);
             overflow: hidden; background: var(--bg-sunken);
         }
         .status-badges { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11.5px; }
@@ -160,7 +141,7 @@
 
         .territory-detail-grid {
             display: grid; grid-template-columns: minmax(250px, 1fr) minmax(0, 1.4fr); gap: 14px;
-            background: var(--bg-sunken); border: 1px solid var(--border); border-radius: var(--radius-md);
+            background: var(--bg-card); border-radius: 6px;
             padding: 14px; margin-top: 14px;
         }
         .territory-detail-grid > * { min-width: 0; max-width: 100%; }
@@ -201,7 +182,6 @@
             .page-title { font-size: 18px !important; line-height: 1.25 !important; white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
             .tabs-bar { flex-wrap: wrap; gap: 6px; margin-bottom: 10px; overflow: visible; }
             .tab-btn { flex: 1 1 auto; white-space: normal; text-align: center; min-height: 36px; padding: 6px 10px; font-size: 12px; }
-            .card { padding: 8px !important; }
             .workspace-grid { grid-template-columns: 1fr; }
             .territory-detail-grid { grid-template-columns: 1fr; }
             .map-box { height: 370px; }
@@ -238,13 +218,11 @@
     <main class="container" id="ga-main" tabindex="-1">
         <div class="section-header">
             <div>
-                <span class="eyebrow">Научно-учебный модуль</span>
-                <h1 class="page-title">Аналитика территорий Юга России</h1>
-                <p class="page-desc">Муниципальные временные ряды (БД ПМО Росстата и опубликованные наборы), спутниковый земной покров (ESA WorldCover 10m) и сопоставление муниципальных образований.</p>
+                <h1 class="page-title">Аналитика</h1>
                 <div class="an-cross-links" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:4px;max-width:100%;box-sizing:border-box;">
-                    <a id="an-open-timeline" class="btn btn-sm" style="max-width:100%;box-sizing:border-box;padding:3px 8px;font-size:0.78rem;min-height:28px;" href="/timeline">⏳ Атлас во времени</a>
-                    <a id="an-open-studio" class="btn btn-sm" style="max-width:100%;box-sizing:border-box;padding:3px 8px;font-size:0.78rem;min-height:28px;" href="/studio">🎨 Map Studio</a>
-                    <a id="an-open-lab" class="btn btn-sm" style="max-width:100%;box-sizing:border-box;padding:3px 8px;font-size:0.78rem;min-height:28px;" href="/laboratory">🧪 Лаборатория</a>
+                    <a id="an-open-timeline" class="btn btn-sm" style="max-width:100%;box-sizing:border-box;padding:3px 8px;font-size:0.78rem;min-height:28px;" href="/timeline">Атлас во времени</a>
+                    <a id="an-open-studio" class="btn btn-sm" style="max-width:100%;box-sizing:border-box;padding:3px 8px;font-size:0.78rem;min-height:28px;" href="/studio">Map Studio</a>
+                    <a id="an-open-lab" class="btn btn-sm" style="max-width:100%;box-sizing:border-box;padding:3px 8px;font-size:0.78rem;min-height:28px;" href="/laboratory">Лаборатория</a>
                 </div>
             </div>
         </div>
@@ -254,7 +232,7 @@
             <button type="button" class="tab-btn" role="tab" aria-selected="false" id="tab-btn-overview" data-an-tab="tab-overview" onclick="switchAnalyticsTab('tab-overview')">Обзор</button>
             <button type="button" class="tab-btn" role="tab" aria-selected="false" id="tab-btn-statistics" data-an-tab="tab-statistics" onclick="switchAnalyticsTab('tab-statistics')">Статистика</button>
             <button type="button" class="tab-btn" role="tab" aria-selected="false" id="tab-btn-compare" data-an-tab="tab-compare" onclick="switchAnalyticsTab('tab-compare')">Сравнение</button>
-            <button type="button" class="tab-btn" role="tab" aria-selected="false" id="tab-btn-timeline" data-an-tab="tab-timeline" onclick="switchAnalyticsTab('tab-timeline')">Динамика во времени</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" id="tab-btn-timeline" data-an-tab="tab-timeline" onclick="switchAnalyticsTab('tab-timeline')">Динамика</button>
             <button type="button" class="tab-btn active" role="tab" aria-selected="true" id="tab-btn-historical" data-an-tab="tab-historical" onclick="switchAnalyticsTab('tab-historical')">Тематическая карта</button>
             <button type="button" class="tab-btn" role="tab" aria-selected="false" id="tab-btn-landcover" data-an-tab="tab-land-cover" onclick="switchAnalyticsTab('tab-land-cover')">Земной покров</button>
         </div>
@@ -263,15 +241,34 @@
 
         <!-- 1. ИСТОРИЧЕСКИЕ КАРТЫ -->
         <section id="tab-historical" class="card">
-            <div id="an-place">
-                <label for="an-territory">Муниципалитет</label>
-                <select id="an-territory" class="ctrl-input"></select>
-                <a id="an-passport" hidden>Открыть паспорт на карте</a>
-            </div>
-            <div id="an-summary" hidden></div>
             <div id="hist-geom-warning" class="err-banner" style="display:none;"></div>
-            <button type="button" class="btn mobile-filter-toggle" onclick="toggleMobileParams('hist-params')">⚙️ Параметры исследования</button>
+            <button type="button" class="btn mobile-filter-toggle" aria-expanded="false" onclick="toggleMobileParams('hist-params')">Параметры исследования</button>
             <div class="workspace-grid">
+                <div class="map-stage">
+                    <div id="hist-ws-stage" class="an-ws-stage">
+                        <div id="an-hist-ws-bar" class="ga-ws-bar">
+                            <div id="an-hist-ws-search" class="ga-ws-search-slot" style="flex:1 1 220px;min-width:160px;"></div>
+                            <div class="ga-ws-actions">
+                                <button type="button" class="ga-ws-btn an-toggle" aria-controls="hist-panel" aria-expanded="true">Скрыть панель</button>
+                                <button type="button" class="ga-ws-btn" id="hist-ws-reset-extent" title="Сбросить охват карты">🎯 Сброс вида</button>
+                                <button type="button" class="ga-ws-btn" id="hist-ws-reset-state" title="Сбросить сохранённое состояние">↺ Сброс</button>
+                                <button type="button" class="ga-ws-btn" id="hist-ws-fullscreen" title="На весь экран (Esc для выхода)">⛶ На весь экран</button>
+                                <div id="an-hist-ws-export"></div>
+                            </div>
+                        </div>
+                        <div id="hist-map" class="map-box"></div>
+                        <div id="an-hist-object-card"></div>
+                    </div>
+                    <div id="an-statistics" hidden>
+                        <div class="an-table-tools">
+                            <button type="button" class="ga-ws-btn an-toggle" aria-controls="hist-panel" aria-expanded="true">Скрыть панель</button>
+                            <div id="an-stat-export"></div>
+                        </div>
+                        <label>Фильтр по названию или ОКТМО <input type="search" class="ctrl-input" id="an-filter"></label>
+                        <table><caption id="an-caption"></caption><thead><tr><th>Территория</th><th>ОКТМО</th><th id="an-unit">Значение</th></tr></thead><tbody id="an-rows"></tbody></table>
+                    </div>
+                </div>
+                <div class="an-panel" id="hist-panel">
                 <aside id="hist-params" class="params-panel collapsed-mobile">
                     <div class="ctrl-group">
                         <label for="hist-region">Регион</label>
@@ -279,6 +276,11 @@
                             <option value="rostov">Ростовская область (55 МО)</option>
                             <option value="krasnodar">Краснодарский край (44 МО)</option>
                         </select>
+                    </div>
+                    <div id="an-place" class="ctrl-group">
+                        <label for="an-territory">Муниципалитет</label>
+                        <select id="an-territory" class="ctrl-input"></select>
+                        <a id="an-passport" hidden>Открыть паспорт на карте</a>
                     </div>
                     <div class="ctrl-group">
                         <label for="hist-indicator">Показатель</label>
@@ -300,32 +302,7 @@
                         <label for="hist-year-b">Базовый год для сравнения</label>
                         <select id="hist-year-b" class="ctrl-input" onchange="renderHistoricalMap()"></select>
                     </div>
-                    <div id="hist-method-note" style="font-size:12px;color:var(--text-muted);border-top:1px solid var(--border);padding-top:10px;"></div>
-                    <div id="hist-source-box" style="font-size:11.5px;color:var(--text-light);"></div>
-                    <div style="display:flex;gap:6px;flex-wrap:wrap;padding-top:4px;">
-                        <button type="button" class="btn btn-sm" id="hist-export-csv-btn" onclick="exportAnalyticsCsv('historical')">📥 Экспорт CSV</button>
-                        <button type="button" class="btn btn-sm" id="hist-export-png-btn" onclick="exportAnalyticsMapPng('historical')">🖼️ Сохранить PNG</button>
-                    </div>
                 </aside>
-
-                <div class="map-stage">
-                    <div id="hist-ws-stage" class="an-ws-stage">
-                        <div id="an-hist-ws-bar" class="ga-ws-bar">
-                            <div id="an-hist-ws-search" class="ga-ws-search-slot" style="flex:1 1 220px;min-width:160px;"></div>
-                            <div class="ga-ws-actions">
-                                <button type="button" class="ga-ws-btn" id="hist-ws-reset-extent" title="Сбросить охват карты">🎯 Сброс вида</button>
-                                <button type="button" class="ga-ws-btn" id="hist-ws-reset-state" title="Сбросить сохранённое состояние">↺ Сброс</button>
-                                <button type="button" class="ga-ws-btn" id="hist-ws-fullscreen" title="На весь экран (Esc для выхода)">⛶ На весь экран</button>
-                                <div id="an-hist-ws-export"></div>
-                            </div>
-                        </div>
-                        <div id="hist-map" class="map-box"></div>
-                        <div id="an-hist-object-card"></div>
-                    </div>
-                    <div id="an-statistics" hidden>
-                        <label>Фильтр по названию или ОКТМО <input type="search" class="ctrl-input" id="an-filter"></label>
-                        <table><caption id="an-caption"></caption><thead><tr><th>Территория</th><th>ОКТМО</th><th>Значение</th></tr></thead><tbody id="an-rows"></tbody></table>
-                    </div>
                     <div id="hist-status-badges" class="status-badges"></div>
                     <div id="hist-nominal-warning" class="warn-banner" style="display:none;"></div>
 
@@ -337,6 +314,9 @@
                         </div>
                         <div><div style="position:relative;height:210px;"><canvas id="hist-chart"></canvas></div></div>
                     </div>
+                    <div id="an-summary" hidden></div>
+                    <div id="hist-method-note" style="font-size:12px;color:var(--text-muted);border-top:1px solid var(--border);padding-top:10px;"></div>
+                    <div id="hist-source-box" style="font-size:11.5px;color:var(--text-light);"></div>
                 </div>
             </div>
         </section>
@@ -350,8 +330,25 @@
             <div id="lc-warning" class="warn-banner">Загрузка сведений о классификации...</div>
 
             <div id="lc-geom-warning" class="err-banner" style="display:none;"></div>
-            <button type="button" class="btn mobile-filter-toggle" onclick="toggleMobileParams('lc-params')">⚙️ Параметры слоя</button>
+            <button type="button" class="btn mobile-filter-toggle" aria-expanded="false" onclick="toggleMobileParams('lc-params')">Параметры слоя</button>
             <div class="workspace-grid">
+                <div class="map-stage">
+                    <div id="lc-ws-stage" class="an-ws-stage">
+                        <div id="an-lc-ws-bar" class="ga-ws-bar">
+                            <div id="an-lc-ws-search" class="ga-ws-search-slot" style="flex:1 1 220px;min-width:160px;"></div>
+                            <div class="ga-ws-actions">
+                                <button type="button" class="ga-ws-btn an-toggle" aria-controls="lc-panel" aria-expanded="true">Скрыть панель</button>
+                                <button type="button" class="ga-ws-btn" id="lc-ws-reset-extent" title="Сбросить охват карты">🎯 Сброс вида</button>
+                                <button type="button" class="ga-ws-btn" id="lc-ws-reset-state" title="Сбросить сохранённое состояние">↺ Сброс</button>
+                                <button type="button" class="ga-ws-btn" id="lc-ws-fullscreen" title="На весь экран (Esc для выхода)">⛶ На весь экран</button>
+                                <div id="an-lc-ws-export"></div>
+                            </div>
+                        </div>
+                        <div id="lc-map" class="map-box"></div>
+                        <div id="an-lc-object-card"></div>
+                    </div>
+                </div>
+                <div class="an-panel" id="lc-panel">
                 <aside id="lc-params" class="params-panel collapsed-mobile">
                     <div class="ctrl-group">
                         <label for="lc-region">Регион</label>
@@ -386,26 +383,7 @@
                         </div>
                     </details>
                     <div id="lc-source-box" style="font-size:11.5px;color:var(--text-light);"></div>
-                    <div style="display:flex;gap:6px;flex-wrap:wrap;padding-top:4px;">
-                        <button type="button" class="btn btn-sm" id="lc-export-csv-btn" onclick="exportAnalyticsCsv('land_cover')">📥 CSV муниципальной статистики</button>
-                        <button type="button" class="btn btn-sm" id="lc-export-png-btn" onclick="exportAnalyticsMapPng('land_cover')">🖼️ Сохранить PNG</button>
-                    </div>
                 </aside>
-
-                <div class="map-stage">
-                    <div id="lc-ws-stage" class="an-ws-stage">
-                        <div id="an-lc-ws-bar" class="ga-ws-bar">
-                            <div id="an-lc-ws-search" class="ga-ws-search-slot" style="flex:1 1 220px;min-width:160px;"></div>
-                            <div class="ga-ws-actions">
-                                <button type="button" class="ga-ws-btn" id="lc-ws-reset-extent" title="Сбросить охват карты">🎯 Сброс вида</button>
-                                <button type="button" class="ga-ws-btn" id="lc-ws-reset-state" title="Сбросить сохранённое состояние">↺ Сброс</button>
-                                <button type="button" class="ga-ws-btn" id="lc-ws-fullscreen" title="На весь экран (Esc для выхода)">⛶ На весь экран</button>
-                                <div id="an-lc-ws-export"></div>
-                            </div>
-                        </div>
-                        <div id="lc-map" class="map-box"></div>
-                        <div id="an-lc-object-card"></div>
-                    </div>
                     <div id="lc-status-badges" class="status-badges"></div>
                     <div id="lc-export-status" role="status" hidden></div>
 
@@ -440,19 +418,19 @@
                 <div class="ctrl-group" style="min-width:220px;"><label for="cmp-indicator">Показатель</label><select id="cmp-indicator" class="ctrl-input" onchange="runComparison({syncYears:true})"></select></div>
                 <div class="ctrl-group" style="min-width:120px;"><label for="cmp-year">Общий год</label><select id="cmp-year" class="ctrl-input" onchange="runComparison({syncYears:false})"></select></div>
                 <button type="button" class="btn btn-primary" onclick="runComparison({syncYears:false})">Обновить</button>
-                <button type="button" class="btn" id="cmp-export-csv-btn" onclick="exportAnalyticsCsv('compare')">📥 Экспорт CSV</button>
+                <div id="an-cmp-export"></div>
             </div>
             <div id="cmp-error" class="err-banner" style="display:none;"></div>
             <div id="cmp-warnings"></div>
             <div class="table-wrap" style="margin-bottom:18px;">
                 <table class="data-table">
-                    <thead><tr><th>Территория</th><th>Регион</th><th>Значение</th><th>Разница (абс.)</th><th>Разница (%)</th><th>Карта</th></tr></thead>
+                    <thead><tr><th>Территория</th><th>Регион</th><th id="cmp-unit">Значение</th><th id="cmp-abs-unit">Разница (абс.)</th><th>Разница (%)</th><th>Карта</th></tr></thead>
                     <tbody id="cmp-table-body"></tbody>
                 </table>
             </div>
             <div class="compare-chart-grid">
-                <div class="compare-chart-card" style="padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--bg-sunken);"><div class="compare-chart-canvas-wrap"><canvas id="cmp-bar-chart"></canvas></div></div>
-                <div class="compare-chart-card" style="padding:14px;border:1px solid var(--border);border-radius:12px;background:var(--bg-sunken);"><div class="compare-chart-canvas-wrap"><canvas id="cmp-line-chart"></canvas></div></div>
+                <div class="compare-chart-card" style="padding:14px;background:var(--bg-card);"><div class="compare-chart-canvas-wrap"><canvas id="cmp-bar-chart"></canvas></div></div>
+                <div class="compare-chart-card" style="padding:14px;background:var(--bg-card);"><div class="compare-chart-canvas-wrap"><canvas id="cmp-line-chart"></canvas></div></div>
             </div>
             <div style="margin-top:12px;font-size:12px;color:var(--text-light);">
                 <strong>Источник:</strong> <span id="cmp-origin">«Муниципальная статистика России с 2005 года» (Росстат; обработка: «Если быть точным», лицензия CC BY 4.0)</span> · <strong>Примечание:</strong> абсолютная и относительная разницы рассчитываются относительно базовой (первой) территории; для разномасштабных территорий и денежных показателей в номинальных ценах учитывайте методологические предупреждения выше.

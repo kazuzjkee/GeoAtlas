@@ -89,7 +89,8 @@ def test_historical_diff_downloads_match_visible_slice(tmp_path):
         fill_colors = {tuple(bytes.fromhex(color[1:])) for color in fill_colors if re.fullmatch(r"#[0-9a-fA-F]{6}", color)}
         assert fill_colors
         with page.expect_download() as png_info:
-            page.locator("#hist-export-png-btn").click()
+            page.locator("#an-hist-ws-export-btn").click()
+            page.locator('#an-hist-ws-export-menu [data-export-format="png"]').click()
         png_path = tmp_path / "historical.png"
         png_info.value.save_as(png_path)
         with Image.open(png_path) as image:
@@ -98,7 +99,8 @@ def test_historical_diff_downloads_match_visible_slice(tmp_path):
             assert fill_colors & pixels
 
         with page.expect_download() as csv_info:
-            page.locator("#hist-export-csv-btn").click()
+            page.locator("#an-hist-ws-export-btn").click()
+            page.locator('#an-hist-ws-export-menu [data-export-format="csv"]').click()
         csv_path = tmp_path / "historical.csv"
         csv_info.value.save_as(csv_path)
         rows = list(csv.DictReader(io.StringIO(csv_path.read_bytes().decode("utf-8-sig")), delimiter=";"))

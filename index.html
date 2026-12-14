@@ -39,28 +39,14 @@
     <main id="ga-main" class="ga-landing-main" tabindex="-1">
         <!-- СЛАЙД 1: ГЛАВНАЯ -->
         <section class="hero-section snap-slide" id="hero-section" aria-labelledby="hero-heading">
-            <div id="hero-map" class="hero-bg-map"></div>
-            <div class="hero-scrim" aria-hidden="true"></div>
-
+            <div class="hero-layout">
             <div class="hero-content">
-                <div class="academic-badge">
-                    <span class="badge-dot" aria-hidden="true"></span>
-                    <span>ЮФУ · Институт наук о Земле · Кафедра социально-экономической географии и природопользования</span>
-                </div>
-
-                <h1 class="hero-title" id="hero-heading">
-                    Образовательная <span class="gradient-text">ГИС-платформа GeoAtlas</span>
-                </h1>
-
-                <p class="hero-description">
-                    Интерактивные карты Ростовской области и Краснодарского края, официальные муниципальные паспорта, 3D-рельеф Copernicus DEM, пространственный анализ и учебные задания в одном рабочем пространстве.
-                </p>
-
+                <p class="academic-badge">Южный федеральный университет · Институт наук о Земле</p>
+                <h1 class="hero-title" id="hero-heading">Научно-образовательная ГИС-платформа <span>GeoAtlas</span></h1>
+                <p class="hero-description">Исследуйте юг России через интерактивные карты, муниципальные паспорта и статистику. Сравнивайте территории и выполняйте задания в ГИС-лаборатории.</p>
                 <div class="hero-actions">
-                    <a href="#regions-section" class="ga-btn ga-btn-primary">Открыть карты регионов →</a>
-                    <a href="/laboratory" class="ga-btn ga-btn-secondary">ГИС-лаборатория</a>
-                    <a href="/analytics" class="ga-btn ga-btn-secondary">Аналитика территорий</a>
-                    <a href="/education" class="ga-btn ga-btn-secondary">Учебный кабинет</a>
+                    <a href="/map/rostov" id="hero-region-link" class="ga-btn ga-btn-primary">Открыть карту региона →</a>
+                    <a href="/analytics" id="hero-analysis" class="ga-btn ga-btn-secondary">Аналитика</a>
                 </div>
 
                 <details class="hero-quick-start" id="quick-start">
@@ -72,34 +58,46 @@
 
                 <div class="hero-kpi-bar" aria-label="Ключевые показатели базы данных">
                     <div class="kpi-item">
-                        <span class="kpi-icon" aria-hidden="true">🗺️</span>
                         <div>
                             <div class="kpi-val" id="home-maps-count">2</div>
                             <div class="kpi-lbl">Региональные карты</div>
                         </div>
                     </div>
                     <div class="kpi-item">
-                        <span class="kpi-icon" aria-hidden="true">📋</span>
                         <div>
                             <div class="kpi-val" id="home-passports-count">99</div>
                             <div class="kpi-lbl">Муниципальных паспортов</div>
                         </div>
                     </div>
                     <div class="kpi-item">
-                        <span class="kpi-icon" aria-hidden="true">📖</span>
                         <div>
                             <div class="kpi-val" id="home-terms-count">—</div>
                             <div class="kpi-lbl">Терминов словаря</div>
                         </div>
                     </div>
                     <div class="kpi-item" id="site-visits-badge" style="display: none;" aria-live="polite">
-                        <span class="kpi-icon" aria-hidden="true">👁️</span>
                         <div>
                             <div class="kpi-val" id="site-visits-value">0</div>
                             <div class="kpi-lbl">Посещений сайта</div>
                         </div>
                     </div>
                 </div>
+            </div>
+            <div class="hero-atlas">
+                <div class="hero-tabs" role="group" aria-label="Регион на карте">
+                    <button type="button" data-region="rostov" aria-pressed="true">Ростовская область</button>
+                    <button type="button" data-region="krasnodar" aria-pressed="false">Краснодарский край</button>
+                    <span>Население · 2024</span>
+                </div>
+                <div id="hero-map" aria-label="Население муниципальных образований"></div>
+                <div class="hero-selection">
+                    <div>
+                        <select id="hero-territory" aria-label="Муниципальное образование" disabled><option>Загрузка…</option></select>
+                        <div id="hero-summary" role="status"></div>
+                    </div>
+                    <a class="ga-btn ga-btn-secondary" id="hero-passport" hidden>Паспорт территории →</a>
+                </div>
+            </div>
             </div>
         </section>
 

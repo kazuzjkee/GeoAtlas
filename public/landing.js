@@ -20,7 +20,7 @@
     }
 
     function isDesktopDeckMode() {
-        return window.innerWidth >= 1024 && window.innerHeight >= 560 && !isReducedMotion();
+        return window.innerWidth >= 1024 && window.innerHeight >= 560 && parseFloat(getComputedStyle(document.documentElement).fontSize) <= 19 && !isReducedMotion();
     }
 
     function getHeaderHeight() {
@@ -282,6 +282,108 @@
         updateHudActiveState(window.currentSlideIndex);
     }
 
+    const overviewCache = new Map();
+    function overviewData(region, geometry = false) {
+        const path = geometry ? 'geometry' : 'historical';
+        const url = '/api/analytics/' + path + '?region=' + region + (geometry ? '' : '&include_geometry=false');
+        if (!overviewCache.has(url)) {
+            overviewCache.set(url, fetch(url).then(response => {
+                if (!response.ok) throw new Error(path);
+                return response.json();
+            }).catch(error => {
+                overviewCache.delete(url);
+                throw error;
+            }));
+        }
+        return overviewCache.get(url);
+    }
+
+    function mountOverview(map) {
+        const tabs = document.querySelectorAll('.hero-tabs button');
+        const select = document.getElementById('hero-territory');
+        const summary = document.getElementById('hero-summary');
+        const passport = document.getElementById('hero-passport');
+        const analysis = document.getElementById('hero-analysis');
+        const palette = ['#e8efea', '#b8d4ce', '#71aea8', '#2c7f84', '#155e75'];
+        const key = L.control({position: 'bottomleft'});
+        key.onAdd = () => {
+            const node = L.DomUtil.create('div', 'hero-key');
+            node.append('Меньше ');
+            for (const color of palette) {
+                const stop = document.createElement('i');
+                stop.style.background = color;
+                node.append(stop);
+            }
+            node.append(' Больше');
+            node.title = 'Среднегодовая численность населения, чел. Квинтили по региону, Росстат · БД ПМО';
+            return node;
+        };
+        let request = 0, group, selected;
+        const fit = () => {
+            map.invalidateSize({pan: false});
+            if (group) map.fitBounds(group.getBounds(), {padding: [16, 20], animate: false});
+        };
+        new ResizeObserver(fit).observe(map.getContainer());
+        async function render(region) {
+            const ticket = ++request;
+            if (group) group.remove();
+            group = selected = null;
+            key.remove();
+            for (const button of tabs) button.setAttribute('aria-pressed', String(button.dataset.region === region));
+            document.getElementById('hero-region-link').href = '/map/' + region;
+            const base = '/analytics?tab=overview&region=' + region + '&indicator=population_avg&year=2024';
+            analysis.href = base;
+            passport.hidden = select.disabled = true;
+            select.replaceChildren(new Option('Загрузка…'));
+            summary.textContent = '';
+            try {
+                const [data, geometry] = await Promise.all([overviewData(region), overviewData(region, true)]);
+                if (ticket !== request) return;
+                const places = geometry.features.filter(f => f.geojson && !f.geometry_error && f.oktmo)
+                    .sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+                const value = (code, id = 'population_avg') => data.territories[code]?.indicators?.[id]?.series?.['2024'];
+                const values = places.map(f => value(f.oktmo)).filter(Number.isFinite).sort((a,b) => a-b);
+                const cuts = palette.slice(1).map((_, i) => values[Math.ceil((i+1)*values.length/5)-1]);
+                const fmt = (v, unit) => Number.isFinite(v) ? v.toLocaleString('ru-RU') + ' ' + unit : 'Нет данных';
+                const layers = new Map();
+                function choose(code) {
+                    if (selected) selected.resetStyle();
+                    selected = layers.get(code);
+                    selected.setStyle({color: '#102d40', weight: 3, fillOpacity: .98}).bringToFront();
+                    select.value = code;
+                    summary.textContent = fmt(value(code), 'чел.') + ' · ' + fmt(value(code, 'population_density'), 'чел/км²');
+                    passport.href = '/map/' + region + '?passport=' + code;
+                    analysis.href = base + '&oktmo=' + code;
+                    passport.hidden = false;
+                }
+                select.replaceChildren();
+                for (const {geojson, name, oktmo} of places) {
+                    const v = value(oktmo);
+                    const fillColor = Number.isFinite(v) ? palette[cuts.filter(c => v > c).length] : '#a9b1b8';
+                    const label = document.createElement('span');
+                    label.textContent = name + ' · ' + fmt(v, 'чел.');
+                    layers.set(oktmo, L.geoJSON(geojson, {style: {color: '#466571', weight: 1, fillColor, fillOpacity: .87}})
+                        .bindTooltip(label, {sticky: true}).on('click', () => choose(oktmo)));
+                    select.add(new Option(name, oktmo));
+                }
+                if (!places.length) throw new Error('geometry');
+                select.disabled = false;
+                select.onchange = () => choose(select.value);
+                group = L.featureGroup([...layers.values()]).addTo(map);
+                key.addTo(map);
+                fit();
+                choose((places.find(f => value(f.oktmo) === values.at(-1)) || places[0]).oktmo);
+            } catch (_) {
+                if (ticket !== request) return;
+                select.disabled = true;
+                select.replaceChildren(new Option('Карта недоступна'));
+                summary.textContent = 'Для повторной загрузки выберите регион ещё раз.';
+            }
+        }
+        for (const button of tabs) button.addEventListener('click', () => render(button.dataset.region));
+        render('rostov');
+    }
+
     function initHeroBackgroundMap() {
         const container = document.getElementById('hero-map');
         if (!container || typeof window.L === 'undefined') return;
@@ -289,14 +391,15 @@
             heroMapInstance = window.L.map(container, {
                 center: [46.5, 40.2],
                 zoom: 6,
-                zoomControl: false,
+                zoomSnap: 0.1,
+                zoomControl: true,
                 attributionControl: true,
                 scrollWheelZoom: false,
-                dragging: false,
-                touchZoom: false,
+                dragging: true,
+                touchZoom: true,
                 doubleClickZoom: false,
                 boxZoom: false,
-                keyboard: false,
+                keyboard: true,
             });
             const setTiles = () => {
                 const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
@@ -314,7 +417,7 @@
                     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
                 });
                 cartoLayer.on('tileerror', () => {
-                    if (switched || !heroMapInstance) return;
+                    if (switched || heroTileLayer !== cartoLayer || !heroMapInstance) return;
                     switched = true;
                     if (heroMapInstance.hasLayer(cartoLayer)) {
                         heroMapInstance.removeLayer(cartoLayer);
@@ -327,6 +430,7 @@
                 heroTileLayer = cartoLayer.addTo(heroMapInstance);
             };
             setTiles();
+            mountOverview(heroMapInstance);
             new MutationObserver(setTiles).observe(document.documentElement, {
                 attributes: true,
                 attributeFilter: ['data-theme'],
@@ -420,9 +524,7 @@
 
     async function loadPassportShowcase() {
         try {
-            const res = await fetch('/api/analytics/historical?region=rostov&include_geometry=false', { credentials: 'same-origin' });
-            if (!res.ok) return;
-            const data = await res.json();
+            const data = await overviewData('rostov');
             const raw = data.territories || {};
             const sample = Array.isArray(raw)
                 ? (raw.find((x) => x.oktmo === '60701000') || raw[0])

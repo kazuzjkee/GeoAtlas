@@ -92,7 +92,8 @@ def test_regional_raster_switch_and_png(browser, tmp_path, width):
                 with page.expect_request(lambda req: req.resource_type == "fetch"
                                          and req.url.startswith(BASE_URL)
                                          and expected in req.url and f"class_id={class_id}" in req.url):
-                    page.locator("#lc-export-png-btn").click()
+                    page.locator("#an-lc-ws-export-btn").click()
+                    page.locator('#an-lc-ws-export-menu [data-export-format="png"]').click()
             download = info.value
             assert download.suggested_filename == f"geoatlas_worldcover_{selected_region}_{selected_year}_{class_id}.png"
             output = tmp_path / download.suggested_filename
@@ -110,7 +111,8 @@ def test_regional_raster_switch_and_png(browser, tmp_path, width):
         category.select_option("all")
         expect(legend.locator("li")).to_have_count(11)
         with page.expect_download(timeout=30000) as info:
-            page.locator("#lc-export-png-btn").click()
+            page.locator("#an-lc-ws-export-btn").click()
+            page.locator('#an-lc-ws-export-menu [data-export-format="png"]').click()
         output = tmp_path / info.value.suggested_filename
         info.value.save_as(output)
         with Image.open(output) as png:

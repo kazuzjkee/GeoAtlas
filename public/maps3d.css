@@ -1,37 +1,22 @@
 :root {
-    --m3d-bg: #EEF3FA;
-    --m3d-surface: rgba(255, 255, 255, 0.96);
-    --m3d-surface-solid: #FFFFFF;
-    --m3d-sunken: #F1F5F9;
-    --m3d-text: #0F172A;
-    --m3d-muted: #475569;
-    --m3d-light: #4E5D73;
-    --m3d-border: #7E8EA3;
-    --m3d-border-soft: #DCE5F1;
-    --m3d-primary: #1D4ED8;
-    --m3d-primary-solid: #1D4ED8;
-    --m3d-primary-strong: #1E40AF;
-    --m3d-primary-soft: rgba(29, 78, 216, 0.10);
-    --m3d-shadow: 0 18px 46px rgba(15, 23, 42, 0.16);
+    --m3d-bg: var(--ga-bg);
+    --m3d-surface: var(--ga-surface);
+    --m3d-surface-solid: var(--ga-surface);
+    --m3d-sunken: var(--ga-sunken);
+    --m3d-text: var(--ga-text);
+    --m3d-muted: var(--ga-text-muted);
+    --m3d-light: var(--ga-text-subtle);
+    --m3d-border: var(--ga-border);
+    --m3d-border-soft: var(--ga-border-soft);
+    --m3d-primary: var(--ga-primary);
+    --m3d-primary-solid: var(--ga-primary-solid);
+    --m3d-primary-strong: var(--ga-primary-hover);
+    --m3d-primary-soft: var(--ga-primary-soft);
+    --m3d-shadow: var(--ga-shadow-sm);
     --m3d-nav-height: 65px;
 }
 
-[data-theme="dark"] {
-    --m3d-bg: #070D1A;
-    --m3d-surface: rgba(15, 23, 42, 0.94);
-    --m3d-surface-solid: #111C33;
-    --m3d-sunken: #0B1424;
-    --m3d-text: #F8FAFC;
-    --m3d-muted: #CBD5E1;
-    --m3d-light: #94A3B8;
-    --m3d-border: #586A84;
-    --m3d-border-soft: #24344D;
-    --m3d-primary: #60A5FA;
-    --m3d-primary-solid: #2563EB;
-    --m3d-primary-strong: #1D4ED8;
-    --m3d-primary-soft: rgba(96, 165, 250, 0.18);
-    --m3d-shadow: 0 18px 46px rgba(0, 0, 0, 0.45);
-}
+
 
 * { box-sizing: border-box; }
 
@@ -42,7 +27,7 @@ body.m3d-body {
     min-height: 100%;
     background: var(--m3d-bg);
     color: var(--m3d-text);
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    font-family: var(--ga-font-sans);
     overflow: hidden;
 }
 
@@ -77,10 +62,10 @@ body.m3d-body {
     left: 18px;
     max-width: min(360px, calc(100% - 170px));
     padding: 10px 13px;
-    border: 1px solid var(--m3d-border);
-    border-radius: 12px;
+    border:0;
+    border-radius:var(--ga-radius-md);
     background: var(--m3d-surface);
-    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.10);
+    box-shadow:none;
     backdrop-filter: blur(16px);
     pointer-events: none;
 }
@@ -103,7 +88,7 @@ body.m3d-body {
 }
 
 .m3d-toolbar .ga-assignment-back { pointer-events: auto; margin-bottom: 6px; }
-.m3d-view-switch { display: flex; gap: 3px; margin: 7px 0; padding: 3px; width: max-content; border: 1px solid var(--m3d-border); border-radius: 9px; background: var(--m3d-sunken); pointer-events: auto; }
+.m3d-view-switch { display: flex; gap: 3px; margin: 7px 0; padding: 3px; width: max-content; border:0; border-radius:var(--ga-radius-md); background: var(--m3d-sunken); pointer-events: auto; }
 .m3d-view-btn { padding: 5px 10px; min-height: 30px; border: 0; border-radius: 6px; background: transparent; color: var(--m3d-muted); font-family: inherit; font-weight: 600; font-size: 11px; cursor: pointer; }
 .m3d-view-btn.active { color: #fff; background: var(--m3d-primary-solid); }
 .m3d-terrain-options[hidden], .m3d-stat-only[hidden], .m3d-point[hidden], .m3d-profile[hidden] { display: none; }
@@ -111,7 +96,7 @@ body.m3d-body {
 .m3d-terrain-options label { display: flex; align-items: center; gap: 7px; }
 .m3d-point { position: absolute; z-index: 6; right: 18px; top: 140px; max-width: 320px; padding: 10px 12px; border: 1px solid var(--m3d-border); border-radius: 12px; background: var(--m3d-surface); color: var(--m3d-text); box-shadow: var(--m3d-shadow); font-size: 11px; line-height: 1.5; }
 .m3d-center-label { display: inline-block; max-width: 120px; padding: 2px 4px; border: 1px solid var(--m3d-border); border-radius: 4px; background: var(--m3d-surface); color: var(--m3d-text); font-size: 10px; font-weight: 700; line-height: 1.15; text-align: center; pointer-events: none; white-space: normal; }
-.m3d-profile { position: absolute; z-index: 6; left: 50%; bottom: 18px; transform: translateX(-50%); width: min(460px, calc(100% - 340px)); height: 205px; padding: 10px; display: flex; flex-direction: column; gap: 5px; border: 1px solid var(--m3d-border); border-radius: 12px; background: var(--m3d-surface); color: var(--m3d-text); box-shadow: var(--m3d-shadow); font-size: 11px; }
+.m3d-profile { position: absolute; z-index: 6; left: 50%; bottom: 18px; transform: translateX(-50%); width: min(460px, calc(100% - 340px)); height: 205px; padding: 10px; display: flex; flex-direction: column; gap: 5px; border:0; border-radius:var(--ga-radius-md); background: var(--m3d-surface); color: var(--m3d-text); box-shadow:none; font-size: 11px; }
 .m3d-profile canvas { flex: 1; min-height: 0; width: 100%; }
 .m3d-profile strong { font-size: 12px; }
 .m3d-profile .m3d-btn { align-self: flex-end; min-height: 26px; }
@@ -306,9 +291,9 @@ body.m3d-body {
 .m3d-card {
     margin-top: 12px;
     padding: 12px;
-    border: 1px solid var(--m3d-border);
-    border-radius: 13px;
-    background: var(--m3d-sunken);
+    border:0;
+    border-radius:0;
+    background:transparent;
 }
 
 .m3d-card[hidden] { display: none; }
@@ -556,7 +541,7 @@ body.m3d-body {
     border: 1px solid var(--m3d-border);
     background: var(--m3d-surface-solid);
     color: var(--m3d-text);
-    font-family: 'Inter', system-ui, sans-serif;
+    font-family: var(--ga-font-sans);
     font-size: 11.5px;
     line-height: 1.35;
     box-shadow: 0 8px 24px rgba(15, 23, 42, 0.18);
@@ -577,7 +562,7 @@ body.m3d-body {
         max-width: calc(100% - 36px);
         right: 18px;
         padding: 11px 14px;
-        border-radius: 13px;
+        border-radius:var(--ga-radius-md);
     }
     .m3d-title { font-size: 17px; }
     .m3d-disclaimer { max-width: 300px; }
@@ -666,9 +651,9 @@ body.m3d-body {
     flex-direction: column;
     gap: 8px;
     padding: 10px;
-    border-radius: 10px;
+    border-radius:var(--ga-radius-md);
     background: var(--m3d-sunken);
-    border: 1px solid var(--m3d-border);
+    border:0;
 }
 .m3d-topo-controls[hidden] { display: none; }
 
@@ -686,9 +671,9 @@ body.m3d-body {
 
 .m3d-measure-result {
     padding: 8px 10px;
-    border-radius: 9px;
-    background: var(--m3d-sunken);
-    border: 1px solid var(--m3d-border);
+    border-radius:0;
+    background:transparent;
+    border:0;
     font-size: 12px;
     line-height: 1.45;
     color: var(--m3d-text);

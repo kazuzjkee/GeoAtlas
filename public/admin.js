@@ -1375,7 +1375,7 @@ let allResults = [];
             <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-top: 40px; padding-top: 20px; border-top: 2px dashed #E2E8F0;">
                 <div>
                     <div style="font-size: 11px; color: #64748B;">Идентификатор выгрузки: GEOATLAS-${Date.now()}</div>
-                    <div style="font-size: 10px; color: #94A3B8; margin-top: 2px;">Сформировано автоматически интерактивным геоатласом GeoAtlas SaaS</div>
+                    <div style="font-size: 10px; color: #94A3B8; margin-top: 2px;">Сформировано автоматически интерактивным геоатласом GeoAtlas</div>
                 </div>
             </div>
         `;
@@ -1558,19 +1558,19 @@ let allResults = [];
 
             if (summaryBox) {
                 summaryBox.innerHTML = `
-                    <div class="exec-metric-card" style="background: var(--bg-sunken); border: 1px solid var(--border); padding: 14px; border-radius: 10px;">
+                    <div class="exec-metric-card">
                         <div style="font-size: 11px; color: var(--text-light); font-weight: 700;">ВСЕГО НАБОРОВ</div>
                         <div style="font-size: 22px; font-weight: 800; margin-top: 4px;">${s.total_datasets || 0}</div>
                     </div>
-                    <div class="exec-metric-card" style="background: var(--bg-sunken); border: 1px solid var(--border); padding: 14px; border-radius: 10px;">
+                    <div class="exec-metric-card">
                         <div style="font-size: 11px; color: var(--text-light); font-weight: 700;">ПРОШЛИ ПРОВЕРКУ</div>
                         <div style="font-size: 22px; font-weight: 800; color: #059669; margin-top: 4px;">${s.passed || 0}</div>
                     </div>
-                    <div class="exec-metric-card" style="background: var(--bg-sunken); border: 1px solid var(--border); padding: 14px; border-radius: 10px;">
+                    <div class="exec-metric-card">
                         <div style="font-size: 11px; color: var(--text-light); font-weight: 700;">ПРЕДУПРЕЖДЕНИЯ / ОШИБКИ</div>
                         <div style="font-size: 22px; font-weight: 800; color: ${(s.failed || 0) > 0 ? '#DC2626' : '#D97706'}; margin-top: 4px;">${s.warned || 0} / ${s.failed || 0}</div>
                     </div>
-                    <div class="exec-metric-card" style="background: var(--bg-sunken); border: 1px solid var(--border); padding: 14px; border-radius: 10px;">
+                    <div class="exec-metric-card">
                         <div style="font-size: 11px; color: var(--text-light); font-weight: 700;">УСТАРЕВШИЕ / НЕ ПРОВЕРЕНО ИЛИ НЕДОСТУПНО</div>
                         <div style="font-size: 22px; font-weight: 800; color: ${(s.stale || 0) > 0 ? '#DC2626' : '#2563EB'}; margin-top: 4px;">${s.stale || 0} / ${(s.unknown || 0) + (s.not_checked || 0)}</div>
                     </div>
@@ -1693,7 +1693,7 @@ let allResults = [];
             ];
 
             kpiGrid.innerHTML = cards.map(c => `
-                <div class="exec-metric-card" style="background: var(--bg-sunken); border: 1px solid var(--border); padding: 14px; border-radius: 10px;">
+                <div class="exec-metric-card">
                     <div style="font-size: 11px; color: var(--text-light); font-weight: 700;">${escapeHtml(c.label)}</div>
                     <div style="font-size: 21px; font-weight: 800; color: ${c.color}; margin-top: 4px;">${escapeHtml(String(c.value))}</div>
                     <div style="font-size: 11px; color: var(--text-light); margin-top: 4px;">${escapeHtml(c.sub)}</div>
@@ -1838,7 +1838,7 @@ let allResults = [];
             ];
 
             kpiGrid.innerHTML = cards.map(c => `
-                <div class="exec-metric-card" style="background: var(--bg-sunken); border: 1px solid var(--border); padding: 14px; border-radius: 10px;">
+                <div class="exec-metric-card">
                     <div style="font-size: 11px; color: var(--text-light); font-weight: 700;">${escapeHtml(c.label)}</div>
                     <div style="font-size: 21px; font-weight: 800; color: ${c.color}; margin-top: 4px;">${escapeHtml(String(c.value))}</div>
                     <div style="font-size: 11px; color: var(--text-light); margin-top: 4px;">${escapeHtml(c.sub)}</div>
@@ -1971,7 +1971,7 @@ let allResults = [];
         const el = document.getElementById(containerId);
         if (!el) return;
         el.innerHTML = cards.map(c => `
-            <div class="exec-metric-card" style="background: var(--bg-sunken); border: 1px solid var(--border); padding: 14px; border-radius: 10px;">
+            <div class="exec-metric-card">
                 <div style="font-size: 11px; color: var(--text-light); font-weight: 700;">${escapeHtml(c.label)}</div>
                 <div style="font-size: 21px; font-weight: 800; color: ${c.color || 'var(--text-main)'}; margin-top: 4px;">${escapeHtml(String(c.value))}</div>
                 <div style="font-size: 11px; color: var(--text-light); margin-top: 4px;">${escapeHtml(c.sub || '')}</div>

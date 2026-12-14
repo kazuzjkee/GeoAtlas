@@ -84,22 +84,23 @@
                         <img src="/public/images/logo-sfedu-on-dark.png" alt="Логотип ЮФУ" class="logo-light-theme">
                         <img src="/public/images/logo-sfedu-on-light.png" alt="Логотип ЮФУ" class="logo-dark-theme">
                     </a>
-                    <a href="/" class="brand-text-link"><span class="brand-title">GeoAtlas <span class="brand-tag">SFEDU GIS</span></span><span class="brand-subtitle">ИНоЗ ЮФУ</span></a>
+                    <a href="/" class="brand-text-link"><span class="brand-title">GeoAtlas</span><span class="brand-subtitle">ИНоЗ ЮФУ</span></a>
                 </div>
                 <nav class="nav-center-block" aria-label="Основная навигация">
                     ${link('/', 'home', 'Главная')}${link('/#regions-section', 'maps', 'Карты')}
                     ${link('/analytics', 'analytics', 'Аналитика')}${link('/laboratory', 'laboratory', 'Лаборатория')}
-                    <div class="nav-more-wrap"><button type="button" id="ga-more-btn" class="nav-flat-link${['dictionary', 'maps3d', 'practicum', 'help', 'methodology', 'education', 'atlases', 'timeline', 'studio', 'remote-sensing', 'hydrology', 'privacy-cabinet'].includes(active) ? ' active' : ''}" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Все разделы ▾</button>
+                    <div class="nav-more-wrap"><button type="button" id="ga-more-btn" class="nav-flat-link${['dictionary', 'maps3d', 'practicum', 'help', 'methodology', 'education', 'atlases', 'timeline', 'studio', 'remote-sensing', 'hydrology', 'privacy-cabinet'].includes(active) ? ' active' : ''}" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Ещё ▾</button>
                         <div id="ga-more-menu" class="nav-more-menu" role="menu" aria-label="Все разделы" aria-hidden="true">
                             ${workspaceMenu(false)}
                             <button type="button" class="nav-more-item nav-more-action" role="menuitem" data-ga-feedback-trigger="nav">🛠 Сообщить о проблеме</button>
                         </div></div>
                 </nav>
                 <div class="nav-actions">
+                    <span class="nav-place" hidden></span>
                     <button type="button" id="theme-toggle" class="nav-btn" title="Переключить тему" aria-label="Переключить тему" onclick="toggleTheme()"><span id="theme-toggle-icon" aria-hidden="true">🌙</span></button>
-                    <a href="/education#notifications" id="ga-notification-link" class="nav-btn" hidden title="Уведомления" aria-label="Уведомления">🔔 <span id="ga-notification-count" hidden></span></a>
+                    <a href="/education#notifications" id="ga-notification-link" class="nav-btn" hidden title="Уведомления" aria-label="Уведомления"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10a7 7 0 0 1 14 0c0 4 2 6 2 7H3c0-1 2-3 2-7M10 20q2 3 4 0"/></svg><span id="ga-notification-count" hidden></span></a>
                     <a href="/admin" class="nav-btn nav-desktop-secondary ga-role-admin" hidden>👨‍🏫 Кабинет</a>
-                    <button type="button" id="auth-top-btn" class="nav-btn" title="Вход">🎓 Вход</button>
+                    <button type="button" id="auth-top-btn" class="nav-btn" title="Вход">Вход</button>
                     <button type="button" id="student-profile-badge" class="nav-btn student-badge" hidden title="Личный кабинет"><span id="student-badge-name" class="badge-name">Студент</span><span id="student-badge-group" class="badge-group"></span></button>
                     <button type="button" id="ga-mobile-toggle" class="nav-mobile-toggle" aria-expanded="false" aria-controls="ga-mobile-drawer" aria-label="Открыть меню навигации" onclick="toggleMobileNav(event)">☰</button>
                 </div>
@@ -110,9 +111,23 @@
                     <a href="/education#notifications" class="nav-drawer-link">Уведомления <span id="ga-mobile-notification-count" hidden></span></a>
                     <button type="button" class="nav-drawer-link" data-ga-feedback-trigger="mobile">🛠 Сообщить о проблеме</button>
                     <a href="/admin" class="nav-drawer-link ga-role-admin" hidden>👨‍🏫 Кабинет преподавателя</a>
-                    <button type="button" class="nav-drawer-link ga-account-link">🎓 Вход</button>
+                    <button type="button" class="nav-drawer-link ga-account-link">Вход</button>
                 </div>
             </div>`;
+        const place = header.querySelector('.nav-place');
+        function showPlace(ctx) {
+            const names = {rostov:'Ростовская область', krasnodar:'Краснодарский край'};
+            const region = names[ctx?.region];
+            place.hidden = !region;
+            if (!region) return;
+            const item = ctx.oktmo && (ctx.label || 'ОКТМО ' + ctx.oktmo);
+            place.title = item ? region + ' · ' + item : region;
+            place.textContent = item ? (ctx.region === 'rostov' ? 'РО' : 'КК') + ' · ' + item : region;
+        }
+        const query = new URLSearchParams(location.search);
+        showPlace({region: query.get('region') || path.match(/^\/map\/(rostov|krasnodar)/)?.[1],
+            oktmo: query.get('oktmo') || query.get('passport')});
+        window.addEventListener('geoatlas:place', e => showPlace(e.detail));
         const setRoleAdminLinks = (user) => {
             header.dataset.authenticated = user ? 'true' : 'false';
             const role = user && user.role ? String(user.role) : '';
@@ -183,7 +198,7 @@
                 if (profileBadge) { profileBadge.hidden = true; profileBadge.style.removeProperty('display'); }
                 if (badgeName) badgeName.textContent = 'Войти';
                 if (badgeGroup) badgeGroup.textContent = '';
-                if (accountLink) accountLink.textContent = '🎓 Вход';
+                if (accountLink) accountLink.textContent = 'Вход';
                 setRoleAdminLinks(null);
                 if (notifLink) notifLink.hidden = true;
                 refreshNotifications();

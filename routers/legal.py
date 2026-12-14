@@ -215,7 +215,7 @@ def register_legal_routes(
 
     def api_feedback_meta() -> dict[str, Any]:
         return {
-            "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "4.0.0",
+            "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "4.1.0",
             "categories": [
                 {"id": cid, "label": store.FEEDBACK_CATEGORY_LABELS[cid]}
                 for cid in store.VALID_FEEDBACK_CATEGORIES

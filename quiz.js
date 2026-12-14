@@ -862,6 +862,105 @@ function setBasemapVisible(isVisible) {
     }
 }
 
+function setupRegionBar() {
+    const map = getMapObject();
+    const region = resolveRegionKey();
+    if (!map || !['rostov', 'krasnodar'].includes(region)) return;
+    const bar = document.getElementById('top-nav-panel');
+    const panel = document.getElementById('quiz-controls');
+    if (!bar || !panel || document.getElementById('region-picker')) return;
+    document.body.classList.add('regional-workspace');
+    bar.querySelector('a').href = '/';
+    bar.querySelector('a').textContent = 'GeoAtlas';
+    bar.querySelector('a').insertAdjacentHTML('afterend', `
+        <select id="region-picker" aria-label="Регион">
+            <option value="rostov">Ростовская область</option>
+            <option value="krasnodar">Краснодарский край</option>
+        </select>
+        <input id="region-search" type="search" list="region-places" aria-label="Поиск территории" placeholder="Поиск территории…" autocomplete="off">
+        <datalist id="region-places"></datalist>
+        <a href="/practicum" class="nav-top-btn">Практикум</a>`);
+    const picker = document.getElementById('region-picker');
+    picker.value = region;
+    picker.onchange = () => location.assign('/map/' + picker.value);
+    const search = document.getElementById('region-search');
+    const list = document.getElementById('region-places');
+    const names = EMBEDDED_NEIGHBORS.map(place => place.name).sort((a,b) => a.localeCompare(b,'ru'));
+    names.forEach(name => list.append(new Option(name, name)));
+    function locate() {
+        const query = search.value.toLowerCase().trim();
+        if (!query) return;
+        const found = names.find(name => name.toLowerCase() === query) ||
+            names.find(name => name.toLowerCase().includes(query));
+        if (found) {
+            search.value = found;
+            if (document.getElementById('mobile-nav-overlay')?.classList.contains('active')) toggleMobileMenu();
+            showDistrictInfoCard(found);
+        } else {
+            search.setCustomValidity('Выберите территорию из списка');
+            search.reportValidity();
+        }
+    }
+    search.oninput = () => search.setCustomValidity('');
+    search.onchange = locate;
+    search.onkeydown = event => {
+        if (event.key === 'Enter') { event.preventDefault(); locate(); }
+    };
+    bar.insertAdjacentHTML('beforeend', `
+        <button class="nav-top-btn" id="region-theme" aria-label="Переключить тему" title="Переключить тему">◐</button>
+        <button class="nav-top-btn" id="region-panel" aria-expanded="true" aria-controls="quiz-controls">Скрыть панель</button>`);
+    document.getElementById('region-theme').onclick = window.toggleTheme;
+    document.getElementById('region-panel').onclick = togglePanelCollapse;
+    const handle = document.createElement('div');
+    handle.id = 'region-split';
+    handle.tabIndex = 0;
+    handle.setAttribute('role','separator');
+    handle.setAttribute('aria-label','Ширина панели атласа');
+    handle.setAttribute('aria-orientation','vertical');
+    handle.setAttribute('aria-controls',panel.id);
+    panel.before(handle);
+    const size = width => {
+        const max = Math.min(640, Math.floor(innerWidth * .45));
+        const value = Math.max(300, Math.min(max, width));
+        document.body.style.setProperty('--region-width', value + 'px');
+        handle.setAttribute('aria-valuenow', value);
+        handle.setAttribute('aria-valuemin', 300);
+        handle.setAttribute('aria-valuemax', max);
+    };
+    handle.onpointerdown = e => handle.setPointerCapture(e.pointerId);
+    handle.onpointermove = e => {
+        if (handle.hasPointerCapture(e.pointerId)) size(innerWidth - e.clientX);
+    };
+    handle.onkeydown = e => {
+        if (!['ArrowLeft','ArrowRight'].includes(e.key)) return;
+        e.preventDefault();
+        size(panel.offsetWidth + (e.key === 'ArrowLeft' ? 24 : -24));
+    };
+    const mobileHeader = document.querySelector('.mobile-nav-header');
+    const themeButton = document.getElementById('region-theme');
+    const practice = bar.querySelector('[href="/practicum"]');
+    function syncSize() {
+        if (innerWidth < 1024 && picker.parentElement === bar && mobileHeader) {
+            mobileHeader.after(picker, search, practice, themeButton);
+        } else if (innerWidth >= 1024 && picker.parentElement !== bar) {
+            bar.querySelector('a').after(picker, search, practice);
+            document.getElementById('region-panel').before(themeButton);
+        }
+        if (innerWidth >= 1024) size(Number(handle.getAttribute('aria-valuenow')) || innerWidth * .24);
+        const expanded = !panel.classList.contains('collapsed');
+        const toggle = document.getElementById('region-panel');
+        toggle.setAttribute('aria-expanded', String(expanded));
+        toggle.textContent = expanded ? 'Скрыть панель' : 'Показать панель';
+    }
+    syncSize();
+    new MutationObserver(syncSize).observe(panel, {attributes:true, attributeFilter:['class']});
+    window.addEventListener('resize', syncSize);
+    const mapNode = map.getContainer();
+    mapNode.classList.add('region-map');
+    new ResizeObserver(() => map.invalidateSize({animate:false, debounceMoveend:true})).observe(mapNode);
+    map.invalidateSize({animate:false});
+}
+
 function togglePanelCollapse() {
     const panel = document.getElementById('quiz-controls');
     const btn = document.getElementById('panel-collapse-btn');
@@ -4868,6 +4967,7 @@ function showDistrictInfoCard(districtName, explicitOktmo) {
             </div>
         </div>
     `;
+    if (document.getElementById('quiz-controls')?.classList.contains('collapsed')) togglePanelCollapse();
     card.style.display = 'block';
     setTimeout(() => {
         try { card.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (_) {}
@@ -5903,6 +6003,7 @@ window.addEventListener('load', function() {
     initServerRegionContext();
     injectExamProctorStyles();
     setupQuizHotkeys();
+    setupRegionBar();
     resetMapView();
     setTimeout(setupDistrictClickListeners, 400);
     setupMobileBottomSheetSwipe();
@@ -5914,7 +6015,7 @@ window.addEventListener('load', function() {
         const isDesktop = window.innerWidth >= 1024;
         const controls = window._geoatlasLayerControls || [];
 
-        if (isDesktop) {
+        if (isDesktop && !lastDesktopViewport) {
             document.body.classList.remove('ui-collapsed');
             const sidePanel = document.getElementById('quiz-controls');
             if (sidePanel) sidePanel.classList.remove('collapsed');
@@ -5984,10 +6085,10 @@ window.addEventListener('load', function() {
     window.addEventListener('resize', function() {
         const nowDesktop = window.innerWidth >= 1024;
         const crossedBreakpoint = nowDesktop !== lastDesktopViewport;
-        lastDesktopViewport = nowDesktop;
         if (crossedBreakpoint) {
             updateStudentHeader();
             syncResponsiveLayerControl(!nowDesktop);
+            lastDesktopViewport = nowDesktop;
         } else if (nowDesktop) {
             syncResponsiveLayerControl(false);
         }

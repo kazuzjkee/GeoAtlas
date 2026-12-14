@@ -1,39 +1,24 @@
 /* GeoAtlas 1.6 — Shared Unified Navigation & Header System */
 @import url('/public/design-system.css');
 :root {
-    --ga-nav-bg: rgba(255, 255, 255, 0.90);
-    --ga-nav-border: rgba(226, 232, 240, 0.90);
-    --ga-nav-control-border: #7E8EA3;
-    --ga-nav-surface: #FFFFFF;
-    --ga-nav-sunken: #F1F5F9;
-    --ga-nav-text: #0F172A;
-    --ga-nav-muted: #475569;
-    --ga-nav-light: #4E5D73;
-    --ga-nav-primary: #1D4ED8;
-    --ga-nav-primary-soft: rgba(29, 78, 216, 0.10);
-    --ga-nav-shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
-}
-
-[data-theme="dark"] {
-    --ga-nav-bg: rgba(11, 17, 32, 0.92);
-    --ga-nav-border: #1E293B;
-    --ga-nav-control-border: #586A84;
-    --ga-nav-surface: #111C33;
-    --ga-nav-sunken: #0F172A;
-    --ga-nav-text: #F8FAFC;
-    --ga-nav-muted: #CBD5E1;
-    --ga-nav-light: #94A3B8;
-    --ga-nav-primary: #60A5FA;
-    --ga-nav-primary-soft: rgba(96, 165, 250, 0.18);
-    --ga-nav-shadow: 0 14px 36px rgba(0, 0, 0, 0.45);
+    --ga-nav-bg: var(--ga-surface);
+    --ga-nav-border: var(--ga-rule);
+    --ga-nav-surface: var(--ga-surface);
+    --ga-nav-sunken: var(--ga-sunken);
+    --ga-nav-text: var(--ga-text);
+    --ga-nav-muted: var(--ga-text-muted);
+    --ga-nav-light: var(--ga-text-subtle);
+    --ga-nav-primary: var(--ga-primary);
+    --ga-nav-shadow: var(--ga-shadow-md);
+    --ga-nav-control-border: var(--ga-border);
+    --ga-nav-primary-soft: var(--ga-primary-soft);
 }
 
 .top-navbar {
     width: 100%;
     min-height: 64px;
     background: var(--ga-nav-bg) !important;
-    backdrop-filter: blur(14px);
-    -webkit-backdrop-filter: blur(14px);
+    font-family: var(--ga-font-sans);
     border-bottom: 1px solid var(--ga-nav-border) !important;
     position: sticky;
     top: 0;
@@ -60,24 +45,25 @@
     align-items: center;
     justify-content: center;
     gap: 5px;
-    border: 1px solid var(--ga-nav-control-border);
-    background: var(--ga-nav-surface);
+    border: 0;
+    background: transparent;
     color: var(--ga-nav-text);
     text-decoration: none;
     font-family: inherit;
     cursor: pointer;
+    min-height: 36px;
 }
 
 .nav-inner {
-    max-width: 1440px;
+    max-width: 2200px;
     width: 100%;
     min-height: 64px;
     margin: 0 auto;
-    padding: 8px 20px;
+    padding: 5px clamp(14px,2vw,28px);
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 14px;
+    gap: 10px;
     box-sizing: border-box;
 }
 
@@ -90,31 +76,9 @@
     min-width: 0;
 }
 
-.brand-logo-wrap {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    padding: 3px 6px;
-    border-radius: 10px;
-    background: rgba(255, 255, 255, 0.92);
-    border: 1px solid rgba(15, 23, 42, 0.10);
-    text-decoration: none;
-    transition: transform 0.16s ease, border-color 0.16s ease;
-}
-
-[data-theme="dark"] .brand-logo-wrap {
-    background: rgba(15, 23, 42, 0.85);
-    border-color: rgba(148, 163, 184, 0.22);
-}
-
-.brand-logo-wrap:hover {
-    transform: translateY(-1px);
-    border-color: var(--ga-nav-primary);
-}
-
+.brand-logo-wrap {display:flex;flex:none;align-items:center}
 .top-navbar .brand-logo-wrap img {
-    height: 40px !important;
+    height: 30px !important;
     width: auto;
     max-width: 120px;
     object-fit: contain;
@@ -129,12 +93,14 @@
 
 .brand-text-link {
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
     text-decoration: none;
     color: var(--ga-nav-text);
     min-width: 0;
     border-radius: 8px;
     padding: 2px 4px;
+    align-items: center;
+    gap: 10px;
 }
 
 .brand-title {
@@ -149,26 +115,17 @@
     white-space: nowrap;
 }
 
-.brand-tag {
-    font-size: 9.5px;
-    font-weight: 700;
-    background: var(--ga-nav-primary-soft);
-    color: var(--ga-nav-primary);
-    padding: 2px 6px;
-    border-radius: 5px;
-    text-transform: uppercase;
-    letter-spacing: 0.3px;
-}
-
 .top-navbar .brand-subtitle {
-    font-size: 10.5px;
+    font-size: 12px;
     color: var(--ga-nav-light);
-    font-weight: 600;
+    font-weight: 500;
     line-height: 1.2;
     max-width: 185px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    border-left: 1px solid var(--ga-rule);
+    padding-left: 10px;
 }
 
 /* Center Zone: Primary Links + More Dropdown */
@@ -184,10 +141,10 @@
 .nav-flat-link {
     text-decoration: none;
     font-size: 13px;
-    font-weight: 600;
+    font-weight: 500;
     color: var(--ga-nav-muted);
-    padding: 7px 11px;
-    border-radius: 10px;
+    padding: 10px 8px;
+    border-radius: 0;
     display: inline-flex;
     align-items: center;
     gap: 5px;
@@ -199,12 +156,16 @@
     transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
-.nav-flat-link:hover,
-.nav-flat-link.active {
-    color: var(--ga-nav-primary);
-    background: var(--ga-nav-primary-soft);
+.nav-flat-link:hover {color:var(--ga-nav-primary)}
+.nav-flat-link.active {color:var(--ga-primary);font-weight:600;box-shadow:0 2px var(--ga-primary)}
+.nav-place {font-size:12px;padding:5px 8px;border-radius:var(--ga-radius-sm);background:var(--ga-sunken);
+    color:var(--ga-text-muted);max-width:clamp(115px,14vw,230px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (max-width: 1220px) {.nav-place {display:none}}
+@media (min-width:1025px) and (max-width:1450px) {
+    .top-navbar .student-badge {max-width:126px!important}
+    .nav-inner .nav-actions {gap:4px}
 }
-
+@media (min-width:641px) and (max-width:1024px) {.nav-place {display:block}}
 .nav-flat-link:focus-visible,
 .nav-more-item:focus-visible,
 .nav-mobile-toggle:focus-visible,
@@ -244,7 +205,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
-    min-height: 40px;
+    min-height: 44px;
     padding: 8px 12px;
     border-radius: 9px;
     font-size: 13px;
@@ -298,7 +259,7 @@
     padding: 7px 11px;
     font-weight: 600;
     white-space: nowrap;
-    border-radius: 10px;
+    border-radius: var(--ga-radius-sm);
 }
 
 .nav-duel-btn {
@@ -327,10 +288,10 @@
     display: none;
     align-items: center;
     justify-content: center;
-    width: 40px;
-    height: 40px;
-    border-radius: 10px;
-    border: 1px solid var(--ga-nav-control-border);
+    width: 44px;
+    height: 44px;
+    border-radius: var(--ga-radius-sm);
+    border: 0;
     background: var(--ga-nav-surface);
     color: var(--ga-nav-text);
     font-size: 18px;
@@ -345,8 +306,10 @@
     background: var(--ga-nav-surface);
     padding: 12px 16px 16px;
     box-shadow: var(--ga-nav-shadow);
-    max-height: calc(100dvh - 64px);
+    max-height: calc(100dvh - 60px);
     overflow-y: auto;
+    position: absolute;
+    inset: 100% 0 auto;
 }
 
 .nav-mobile-drawer.open {
@@ -377,10 +340,10 @@
     align-items: center;
     gap: 7px;
     min-height: 44px;
-    padding: 9px 11px;
-    border-radius: 10px;
-    border: 1px solid var(--ga-nav-control-border);
-    background: var(--ga-nav-sunken);
+    padding: 7px 10px;
+    border-radius: var(--ga-radius-sm);
+    border: none;
+    background: transparent;
     color: var(--ga-nav-text);
     font-size: 13px;
     font-weight: 600;
@@ -690,3 +653,12 @@
         max-width: 100%;
     }
 }
+
+#auth-top-btn, #student-profile-badge {background:var(--ga-sunken)}
+.top-navbar .nav-btn:hover, .nav-mobile-toggle:hover {background:var(--ga-hover)}
+.top-navbar .nav-btn:focus-visible {outline:2px solid var(--ga-primary);outline-offset:1px}
+#theme-toggle {font-size:18px}
+#theme-toggle-icon {display:none}
+#theme-toggle::before {content:'☾'}
+[data-theme=dark] #theme-toggle::before {content:'☀'}
+@media (max-width:640px) {.top-navbar .brand-subtitle {display:none}}

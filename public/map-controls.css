@@ -111,7 +111,7 @@
     color: #93C5FD !important;
 }
 
-.leaflet-container .leaflet-control-attribution {
+.leaflet-container .leaflet-control.leaflet-control-attribution {
     max-width: 100%;
     box-sizing: border-box;
     background: var(--map-control-bg);
@@ -133,9 +133,9 @@
     background: var(--map-control-bg);
     color: var(--map-control-text);
     border: 1px solid var(--map-control-border);
-    border-radius: 10px;
+    border-radius: 6px;
     box-shadow: 0 2px 8px rgb(0 0 0 / 14%);
-    font: 13px/1.4 system-ui, sans-serif;
+    font: 13px/1.35 var(--ga-font-sans, system-ui);
 }
 
 .geoatlas-map-legend summary {
@@ -163,7 +163,7 @@
     display: flex;
     align-items: center;
     gap: 7px;
-    padding: 3px 0;
+    padding: 2px 0;
     overflow-wrap: anywhere;
 }
 

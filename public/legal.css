@@ -8,8 +8,8 @@ body{margin:0;background:var(--ga-bg);color:var(--ga-text);font-family:var(--ga-
 .lg-banner.approved{border-color:#10b981;background:rgba(16,185,129,.12)}
 .lg-tabs{display:flex;flex-wrap:wrap;gap:.45rem;margin-bottom:1rem}
 .lg-tabs a{padding:.45rem .8rem;border-radius:9px;border:1px solid var(--ga-border);background:var(--ga-surface);color:var(--ga-text);text-decoration:none;font-size:.86rem;font-weight:600}
-.lg-tabs a.active{background:var(--ga-primary);border-color:var(--ga-primary);color:#fff}
-.lg-card{background:var(--ga-surface);border:1px solid var(--ga-border);border-radius:var(--ga-radius-lg);padding:1.2rem;box-shadow:var(--ga-shadow-sm);margin-bottom:1rem}
+.lg-tabs a.active{background:var(--ga-primary);border-color:var(--ga-primary);color:var(--ga-on-primary)}
+.lg-card{background:var(--ga-surface);border:0;border-radius:var(--ga-radius-md);padding:1.2rem;box-shadow:none;margin-bottom:1rem}
 .lg-meta-row{display:flex;flex-wrap:wrap;gap:.75rem;align-items:center;margin-bottom:.65rem}
 .lg-badge{padding:.2rem .55rem;border-radius:999px;font-size:.75rem;font-weight:700;background:var(--ga-surface-2,#f1f5f9);border:1px solid var(--ga-border)}
 .lg-muted{color:var(--ga-text-muted);font-size:.82rem;word-break:break-word}
@@ -24,7 +24,7 @@ body{margin:0;background:var(--ga-bg);color:var(--ga-text);font-family:var(--ga-
 .lg-form{display:flex;flex-direction:column;gap:.65rem}
 .lg-form label{display:flex;flex-direction:column;gap:.25rem;font-size:.86rem;font-weight:600}
 .lg-form input,.lg-form select,.lg-form textarea{width:100%;padding:.48rem .65rem;border:1px solid var(--ga-border);border-radius:8px;background:var(--ga-surface);color:var(--ga-text);font:inherit}
-.lg-item{border:1px solid var(--ga-border);border-radius:10px;padding:.75rem;margin:.5rem 0;display:flex;justify-content:space-between;align-items:flex-start;gap:.75rem;flex-wrap:wrap}
+.lg-item{border:0;border-radius:0;padding:.75rem;margin:.5rem 0;display:flex;justify-content:space-between;align-items:flex-start;gap:.75rem;flex-wrap:wrap;border-bottom:1px solid var(--ga-rule);}
 .lg-item-body{min-width:0;flex:1}
 .lg-check-inline{flex-direction:row!important;align-items:center!important;gap:.5rem!important}
 .lg-check-inline input{width:auto!important}

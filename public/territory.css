@@ -1,9 +1,10 @@
 #hist-ws-stage[hidden], .section-header[hidden], #an-statistics[hidden], #an-summary[hidden] {display:none}
 .tabs-bar {flex-wrap:wrap}
 .tabs-bar .tab-btn {white-space:normal; flex:1 1 auto}
-#an-place, #an-summary:not([hidden]) {display:flex; align-items:center; flex-wrap:wrap; gap:.75rem; margin-bottom:1rem}
-#an-place select {flex:1; min-width:0; max-width:32rem}
-#an-summary, #an-statistics {padding:1rem; background:var(--ga-surface); border:1px solid var(--ga-border); border-radius:12px}
+#an-place select {min-width:0; width:100%}
+#an-passport {font-size:.85rem}
+#an-summary:not([hidden]) {display:grid; gap:10px}
+#an-summary, #an-statistics {padding:12px; background:var(--ga-surface)}
 #an-summary div {flex-basis:100%; font-size:.84rem; color:var(--ga-text-muted)}
 #an-summary > * {min-width:0; max-width:100%; overflow-wrap:anywhere}
 #an-statistics caption {overflow-wrap:anywhere}
@@ -11,11 +12,11 @@
 #tab-timeline .tl-links {flex-wrap:wrap}
 #tab-timeline .tl-heading h2 {display:inline; margin-right:1rem}
 @media print {.tabs-bar, .an-cross-links {display:none!important}}
-#an-summary span {padding:.6rem; background:var(--ga-bg); border-radius:8px}
+#an-summary span {padding-block:6px; border-top:1px solid var(--ga-rule)}
 #an-statistics {max-height:54vh; overflow:auto}
 #an-statistics table {width:100%; border-collapse:collapse; text-align:left}
 #an-statistics caption {padding:.75rem 0; text-align:left}
-#an-statistics td {border-top:1px solid var(--ga-border); padding:.5rem}
+#an-statistics td {border-top:1px solid var(--ga-rule); padding:.5rem}
 #an-statistics button {border:none; background:none; font:inherit; color:var(--ga-primary); text-align:left; cursor:pointer}
 #an-rows .is-selected {background:var(--ga-bg); font-weight:700}
 #tab-timeline {padding:0; min-width:0}
@@ -39,4 +40,39 @@
     #an-statistics th:nth-child(2) {width:5rem}
     #an-place a {overflow-wrap:anywhere}
     #tab-timeline .tl-heading > * {min-width:0}
+}
+
+.an-panel {background:var(--ga-surface); border-radius:6px; overflow-wrap:anywhere; padding:0 12px 12px}
+.an-panel .params-panel {padding:12px 0; gap:9px}
+.an-panel .territory-detail-grid {grid-template-columns: minmax(0, 1fr); padding:12px 0; border:0; background:transparent}
+.an-panel > #an-summary {padding-inline:0}
+.an-panel .ctrl-input {max-width:100%; min-width:0; font-family:inherit}
+.an-table-tools {display:flex; gap:6px; justify-content:space-between; margin-bottom:8px}
+#an-statistics th, .data-table th {position:sticky; top:0; z-index:1; padding:9px; background:var(--ga-sunken); color:var(--ga-text)}
+#an-statistics td:last-child, #an-statistics th:last-child {text-align:right; font-variant-numeric:tabular-nums}
+#an-statistics td:first-child {overflow-wrap:anywhere}
+#an-statistics td button {padding:5px 0}
+#an-statistics tr:hover {background:var(--ga-primary-soft)}
+.an-ws-stage .ga-ws-bar {border:none; box-shadow:none; border-radius:5px; flex-wrap:wrap}
+.an-ws-stage .ga-ws-actions {flex-wrap:wrap}
+.an-ws-stage .ga-ws-btn {white-space:normal}
+.ga-ws-fullscreen-active .an-toggle {display:none}
+@media (min-width:961px) {
+    .workspace-grid {--an-height:max(390px, calc(100dvh - 186px))}
+    #tab-land-cover .workspace-grid {--an-height:max(370px, calc(100dvh - 240px))}
+    .workspace-grid.panel-closed {grid-template-columns:minmax(0,1fr)}
+    .panel-closed .an-panel {display:none}
+    .an-panel, .an-ws-stage:not(.ga-ws-fullscreen-active), #an-statistics {height:var(--an-height); max-height:none}
+    .an-panel, #an-statistics {overflow:auto; scrollbar-gutter:stable}
+    .an-ws-stage .map-box {flex:1; min-height:250px}
+    #an-statistics td:first-child {width:52%}
+    #an-statistics button {max-width:42ch}
+}
+@media (max-width:960px) {
+    .an-panel {display:contents}
+    .an-panel .params-panel {order:-1; padding:10px}
+    .an-toggle {display:none}
+    .an-panel .territory-detail-grid {padding:10px}
+    .an-ws-stage .ga-ws-actions {gap:4px}
+    .an-ws-stage .ga-ws-btn {padding:6px; font-size:12px}
 }

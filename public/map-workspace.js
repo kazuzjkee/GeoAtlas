@@ -650,6 +650,8 @@
                     window.localStorage.setItem(CTX_RECENT_KEY, JSON.stringify(filtered.slice(0, CTX_MAX_RECENT)));
                 } catch (_) {}
             }
+            if (typeof window.CustomEvent === 'function')
+                window.dispatchEvent(new CustomEvent('geoatlas:place', {detail:merged}));
             return merged;
         },
 

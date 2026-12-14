@@ -1168,7 +1168,8 @@ window.serverMapZoom = {self.zoom};
         ))
 
         css_file = os.path.join(BASE_DIR, 'public', 'map.css')
-        css_ver = int(os.path.getmtime(css_file)) if os.path.exists(css_file) else 1
+        with open(css_file, "rb") as css_source:
+            css_ver = hashlib.sha256(css_source.read().replace(b"\r\n", b"\n")).hexdigest()[:12]
 
         quiz_html = f'''
         <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
@@ -1310,10 +1311,7 @@ window.serverMapZoom = {self.zoom};
 
                 <div class="btn-group-vertical">
                     <button onclick="openAdaptiveModal()" class="btn btn-block" 
-                            id="btn-open-adaptive" 
-                            style="background: linear-gradient(135deg, #EC4899 0%, #8B5CF6 100%) !important; 
-                                   color: #FFFFFF !important; border: 1px solid rgba(255,255,255,0.15) !important; 
-                                   box-shadow: 0 4px 14px rgba(236,72,153,0.3) !important;">
+                            id="btn-open-adaptive">
                         <span>🎯 Адаптивный тест</span>
                     </button>
 
