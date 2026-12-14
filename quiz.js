@@ -171,7 +171,6 @@ class ExamProctorClass {
     #isActive = false;
     #isExam = false;
     #status = 'passed';
-    #token = '';
     #category = 'mixed';
     #questionCount = 15;
     #timeLimitMinutes = 10;
@@ -212,8 +211,6 @@ class ExamProctorClass {
     get status() { return this.#status; }
     set status(v) { this.#status = String(v || 'passed'); }
 
-    get token() { return this.#token; }
-    set token(v) { this.#token = String(v || ''); }
 
     get category() { return this.#category; }
     set category(v) { this.#category = v; }
@@ -253,7 +250,6 @@ class ExamProctorClass {
         this.#isActive = false;
         this.#violations = 0;
         this.#status = 'passed';
-        this.#token = '';
         this.#globalTimer = null;
         this.#blurCooldown = false;
         this.#syncTeacherId = null;
@@ -389,7 +385,6 @@ Object.defineProperty(_root, 'examCheatingViolations', {
     configurable: true
 });
 Object.defineProperty(_root, 'examStatus', { get() { return ExamProctor.status; }, set(v) { ExamProctor.status = v; }, configurable: true });
-Object.defineProperty(_root, 'examToken', { get() { return ExamProctor.token; }, set(v) { ExamProctor.token = v; }, configurable: true });
 Object.defineProperty(_root, 'antiCheatActive', {
     get() { return ExamProctor.active; },
     set(v) { if (v) ExamProctor.enable(); else ExamProctor.disable(); },
@@ -2021,7 +2016,6 @@ function startExamQuiz(category = 'mixed', count = 15, timeLimitMinutes = 10) {
     }
     ExamProctor.resetViolations(true);
     ExamProctor.status = 'passed';
-    ExamProctor.token = '';
     currentQuiz = 'exam_' + category;
     totalQuestions = examQuestionCount;
     currentQuestion = 0;
@@ -4933,38 +4927,6 @@ function setupDistrictClickListeners() {
     }
 }
 
-function generateExamToken(studentInfo, sc, maxSc, st, violations) {
-    const emailOrName = studentInfo ? (studentInfo.name || studentInfo.email) : 'SFEDU_STUDENT';
-    const nowStr = new Date().toISOString().slice(0, 16);
-    let raw = `${emailOrName}|${nowStr}|${sc}/${maxSc}|${st}|v${violations}|sfedu_geo_2026`;
-    
-    let hash = 0;
-    for (let i = 0; i < raw.length; i++) {
-        hash = ((hash << 5) - hash) + raw.charCodeAt(i);
-        hash |= 0;
-    }
-    const h1 = Math.abs(hash).toString(16).toUpperCase().padStart(4, '0').slice(-4);
-    const h2 = Math.abs((hash ^ 0x5A5A5A5A)).toString(16).toUpperCase().padStart(4, '0').slice(-4);
-    const h3 = (Math.abs(sc * 31 + maxSc * 17 + violations * 97 + 103) % 256).toString(16).toUpperCase().padStart(2, '0');
-    
-    return `EXAM-${h1}-${h2}-${h3}`;
-}
-
-function copyExamToken(token) {
-    if (!token) {
-        const el = document.getElementById('exam-token-display');
-        token = el ? el.textContent.trim() : '';
-    }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(token).then(() => {
-            alert(`Код ${token} скопирован в буфер обмена!`);
-        }).catch(() => {
-            prompt('Скопируйте ваш экзаменационный код:', token);
-        });
-    } else {
-        prompt('Скопируйте ваш экзаменационный код:', token);
-    }
-}
 
 function exitQuiz() {
     if (typeof DuelManager !== 'undefined' && DuelManager.active) {
@@ -5072,72 +5034,6 @@ function showResults() {
     if (!rc) return;
 
     if (wasExam) {
-        examToken = generateExamToken(studentInfo, score, maxPossibleScore, finalExamStatus, finalExamViolations);
-
-        let statusBadge = '';
-        let statusTitle = '';
-        if (finalExamStatus === 'cheating_detected') {
-            statusBadge = `<div style="background: #FEE2E2; border: 1px solid #FCA5A5; color: #991B1B; padding: 10px 14px; border-radius: 10px; font-weight: 700; font-size: 13px; margin: 10px 0;">
-                ⚠️ Подозрение на списывание (${finalExamViolations} перекл. вкладок)
-            </div>`;
-            statusTitle = 'Контрольная работа аннулирована';
-        } else if (finalExamStatus === 'timeout') {
-            statusBadge = `<div style="background: #FEF3C7; border: 1px solid #FCD34D; color: #92400E; padding: 10px 14px; border-radius: 10px; font-weight: 700; font-size: 13px; margin: 10px 0;">
-                ⏳ Время истекло
-            </div>`;
-            statusTitle = 'Контрольная работа завершена по таймеру';
-        } else if (finalExamStatus === 'early_finish') {
-            statusBadge = `<div style="background: #FEF3C7; border: 1px solid #FCD34D; color: #92400E; padding: 10px 14px; border-radius: 10px; font-weight: 700; font-size: 13px; margin: 10px 0;">
-                ⚠️ Завершено досрочно
-            </div>`;
-            statusTitle = 'Контрольная работа завершена досрочно';
-        } else if (finalExamViolations > 0) {
-            statusBadge = `<div style="background: #FEF3C7; border: 1px solid #FCD34D; color: #92400E; padding: 10px 14px; border-radius: 10px; font-weight: 700; font-size: 13px; margin: 10px 0;">
-                ⚠️ Сдано с замечанием (${finalExamViolations} переключение)
-            </div>`;
-            statusTitle = 'Контрольная работа сдана с замечанием';
-        } else {
-            statusBadge = `<div style="background: #DCFCE7; border: 1px solid #86EFAC; color: #166534; padding: 10px 14px; border-radius: 10px; font-weight: 700; font-size: 13px; margin: 10px 0;">
-                ✓ Экзамен успешно сдан без нарушений
-            </div>`;
-            statusTitle = 'Контрольная работа успешно сдана!';
-        }
-
-        const studentLine = studentInfo 
-            ? `<div style="background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 10px; padding: 8px 12px; margin: 8px 0; text-align: left; font-size: 12px;">
-                 <div><b>Студент:</b> ${escapeHtml(studentInfo.name)}</div>
-                 <div style="color: #64748B;"><b>Группа:</b> ${escapeHtml(studentInfo.group)} | <b>Email:</b> ${escapeHtml(studentInfo.email)}</div>
-               </div>`
-            : `<div style="color: #D97706; font-size: 12px; margin: 6px 0;">⚠️ Авторизуйтесь через главное меню для привязки к группе ЮФУ.</div>`;
-
-        rc.innerHTML = `
-            <div style="text-align: center;">
-                <div style="font-size: 38px; margin: 4px 0;">📝</div>
-                <h3 style="margin: 4px 0 6px 0; color: #0F172A; font-size: 16px;">${statusTitle}</h3>
-                ${statusBadge}
-                ${studentLine}
-                <div style="background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 12px; padding: 12px; margin: 10px 0; box-shadow: 0 2px 8px rgba(0,0,0,0.04);">
-                    <div style="font-size: 22px; font-weight: 800; color: #1E293B;">${score} из ${maxPossibleScore} баллов</div>
-                    <div style="font-size: 13px; font-weight: 700; color: ${accuracy >= 65 ? '#10B981' : accuracy >= 40 ? '#F59E0B' : '#EF4444'}; margin-top: 2px;">
-                        Результативность: ${accuracy}%
-                    </div>
-                </div>
-
-                <div class="exam-token-card">
-                    <div style="font-size: 11px; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.5px;">
-                        Цифровой токен ведомости (ЮФУ)
-                    </div>
-                    <div class="exam-token-val" id="exam-token-display">${escapeHtml(examToken)}</div>
-                    <div>
-                        <button onclick="copyExamToken('${escapeHtml(examToken)}')" class="token-copy-btn">📋 Скопировать код</button>
-                    </div>
-                    <div style="font-size: 11px; color: #94A3B8; margin-top: 6px;">
-                        Аттестационная оценка для этого режима недоступна
-                    </div>
-                </div>
-            </div>
-        `;
-        examToken = '';
         rc.innerHTML = `<div style="text-align:center"><h3>Синхронная тренировка завершена</h3><p>Результат рассчитан в браузере и не является аттестационной оценкой.</p><p>${score} из ${maxPossibleScore} баллов (${accuracy}%)</p></div>`;
     } else {
         let message = '', emoji = '';
@@ -5176,7 +5072,7 @@ function showResults() {
         `;
     }
 
-    saveResult(accuracy, wasExam, examToken, finalExamViolations, finalExamStatus);
+    saveResult(accuracy, wasExam, '', finalExamViolations, finalExamStatus);
     isExamMode = false;
     currentQuiz = null;
     _isAdaptiveQuiz = false;
@@ -7534,16 +7430,88 @@ function clearDuelQueryParams() {
     } catch (e) {}
 }
 
-// Централизованный переключатель транспорта дуэлей:
-// false -> постоянная HTTP-синхронизация (без запросов к /ws/duel/...);
-// true  -> WebSocket с автоматическим HTTP fallback.
-var DUEL_WEBSOCKET_ENABLED = false;
+// A single request stream per room, shared by lobby, match and recovery.
+function duelHttp(roomId, playerId, receive, status) {
+    const queue = [];
+    let request, timer, stopped = false, failures = 0, playing = false, wake = false;
+    function schedule(delay) {
+        clearTimeout(timer);
+        if (!stopped) timer = setTimeout(sync, delay);
+    }
+    function refresh() {
+        if (stopped) return;
+        if (request) {
+            wake = true;
+            if (request.read) request.abort();
+        } else schedule(0);
+    }
+    async function sync() {
+        if (stopped || request) return;
+        wake = false;
+        const action = queue[0];
+        const ctrl = request = new AbortController();
+        ctrl.read = !action;
+        const timeout = setTimeout(() => ctrl.abort(), 8000);
+        try {
+            const url = action ? '/api/duel/action/' + encodeURIComponent(roomId)
+                : '/api/duel/state/' + encodeURIComponent(roomId) + '?player_id=' + encodeURIComponent(playerId);
+            const response = await fetch(url, {
+                cache: 'no-store', signal: ctrl.signal,
+                ...(action ? {method:'POST', headers:{'Content-Type':'application/json'},
+                    body: JSON.stringify({player_id:playerId, action:action.type, payload:action})} : {})
+            });
+            if (stopped || (ctrl.signal.aborted && wake)) return;
+            if (!response.ok) {
+                if ([401,403,404].includes(response.status)) {
+                    stop();
+                    status('lost');
+                    return;
+                }
+                if (action && response.status < 500 && response.status !== 429) queue.shift();
+                throw new Error('HTTP ' + response.status);
+            }
+            const {room} = await response.json();
+            if (stopped || (ctrl.signal.aborted && wake)) return;
+            if (!room || room.room_id !== roomId) throw new Error('Invalid room');
+            if (action) queue.shift();
+            failures = 0;
+            playing = room.status === 'playing';
+            status('polling');
+            receive(room);
+        } catch (error) {
+            if (!stopped && !(ctrl.signal.aborted && wake)) {
+                failures++;
+                status('lost');
+            }
+        } finally {
+            clearTimeout(timeout);
+            request = null;
+            const backoff = Math.min(12000, 750 * 2 ** Math.min(failures, 4));
+            schedule(wake ? 0 : failures ? backoff : queue.length ? 0 :
+                document.hidden ? 5000 : playing ? 800 : 2000);
+        }
+    }
+    function send(action) {
+        if (stopped) return;
+        queue.push({...action, action_id: action.action_id || crypto.randomUUID()});
+        refresh();
+    }
+    function stop() {
+        stopped = true;
+        clearTimeout(timer);
+        request?.abort();
+        window.removeEventListener('online', refresh);
+        document.removeEventListener('visibilitychange', refresh);
+    }
+    window.addEventListener('online', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    schedule(0);
+    return {send, stop};
+}
 
 var DuelManager = {
-    WEBSOCKET_ENABLED: DUEL_WEBSOCKET_ENABLED,
     active: false,
-    ws: null,
-    pollTimer: null,
+    transport: null,
     roomId: null,
     playerId: null,
     role: null, // 'host' or 'join'
@@ -7555,16 +7523,12 @@ var DuelManager = {
     myProgress: 0,
     oppProgress: 0,
     total: 7,
-    isWsConnected: false,
     hasFinished: false,
     _gameplayStarted: false,
     _activeRound: -1,
-    _pingTimer: null,
-    _reconnectTimer: null,
     _roundTimerInterval: null,
     _serverTimeOffset: 0,
-    _wsTimeout: null,
-    _lobbyPollInterval: null,
+    lobby: null,
 
     initFromUrl() {
         if (typeof window === 'undefined') return;
@@ -7600,10 +7564,8 @@ var DuelManager = {
     },
 
     closeModal() {
-        if (this._lobbyPollInterval) {
-            clearInterval(this._lobbyPollInterval);
-            this._lobbyPollInterval = null;
-        }
+        this.lobby?.stop();
+        this.lobby = null;
         const modal = document.getElementById('geoatlas-duel-modal');
         if (modal) modal.style.display = 'none';
     },
@@ -7631,10 +7593,8 @@ var DuelManager = {
     },
 
     renderModalLobby(modal, prefillCode = '') {
-        if (this._lobbyPollInterval) {
-            clearInterval(this._lobbyPollInterval);
-            this._lobbyPollInterval = null;
-        }
+        this.lobby?.stop();
+        this.lobby = null;
         const currentReg = (typeof window.currentRegionKey !== 'undefined' && window.currentRegionKey) ? window.currentRegionKey : 'rostov';
         modal.innerHTML = `
             <div style="background: #0B1120; border: 1.5px solid rgba(255, 255, 255, 0.14); border-radius: 24px; max-width: 580px; width: 100%; padding: 28px; box-shadow: 0 25px 60px rgba(0, 0, 0, 0.85); color: #F8FAFC;">
@@ -7781,6 +7741,7 @@ var DuelManager = {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
+                request_id: this._createId ||= crypto.randomUUID(),
                 mode: normalizeClientDuelMode(mode),
                 region: region || 'rostov',
                 host_name: student.name || 'Создатель',
@@ -7790,6 +7751,7 @@ var DuelManager = {
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.detail || 'Ошибка создания комнаты');
+        this._createId = null;
         return data;
     },
 
@@ -7814,7 +7776,7 @@ var DuelManager = {
     },
 
     renderRoomWaitingScreen(modal, data, role) {
-        if (this._lobbyPollInterval) clearInterval(this._lobbyPollInterval);
+        this.lobby?.stop();
         const room = data.room || {};
         const players = room.players || [];
         const inviteUrl = `${window.location.origin}/map/${data.region}?duel=${encodeURIComponent(data.room_id)}`;
@@ -7901,10 +7863,8 @@ var DuelManager = {
         };
 
         const cancelLobby = async () => {
-            if (this._lobbyPollInterval) {
-                clearInterval(this._lobbyPollInterval);
-                this._lobbyPollInterval = null;
-            }
+            this.lobby?.stop();
+            this.lobby = null;
             try {
                 await fetch(`/api/duel/action/${data.room_id}`, {
                     method: 'POST',
@@ -7921,46 +7881,19 @@ var DuelManager = {
             this.launchDuelOnMap(data);
         };
 
-        const lobbyPollInterval = setInterval(async () => {
-            try {
-                const res = await fetch(`/api/duel/state/${data.room_id}?player_id=${encodeURIComponent(data.player_id)}`);
-                if (!res.ok) return;
-                const state = await res.json();
-                const currentRoom = state.room || {};
-                const curPlayers = currentRoom.players || [];
-                if (curPlayers.length >= 2) {
-                    const opp = curPlayers.find(p => p.player_id !== data.player_id) || curPlayers[1];
-                    const oppSlot = document.getElementById('duel-opp-slot');
-                    if (oppSlot) {
-                        oppSlot.style.background = 'rgba(16, 185, 129, 0.12)';
-                        oppSlot.style.border = '1px solid rgba(16, 185, 129, 0.45)';
-                        oppSlot.innerHTML = `
-                            <div style="display: flex; align-items: center; gap: 10px;">
-                                <span>⚔️</span>
-                                <span style="font-size: 13.5px; font-weight: 700; color: #FFFFFF;">${escapeHtml(opp.name)} (${escapeHtml(opp.group || '-')})</span>
-                            </div>
-                            <span style="font-size: 11px; color: #34D399; font-weight: 700;">ПОДКЛЮЧЁН! 🚀</span>
-                        `;
-                    }
-                    clearInterval(lobbyPollInterval);
-                    this._lobbyPollInterval = null;
-                    setTimeout(() => this.launchDuelOnMap(data), 350);
-                } else if (currentRoom.status === 'cancelled') {
-                    clearInterval(lobbyPollInterval);
-                    this._lobbyPollInterval = null;
-                    this.closeModal();
-                }
-            } catch (e) {}
-        }, 1000);
-
-        this._lobbyPollInterval = lobbyPollInterval;
+        this.lobby = duelHttp(data.room_id, data.player_id, currentRoom => {
+            if (currentRoom.status === 'cancelled') this.closeModal();
+            else if (currentRoom.players.length === 2) this.launchDuelOnMap(data);
+        }, state => {
+            const slot = document.getElementById('duel-opp-slot');
+            if (slot && state === 'lost') slot.textContent = 'Нет связи с сервером';
+            else if (slot && slot.textContent === 'Нет связи с сервером') slot.textContent = 'Ожидание соперника';
+        });
     },
 
     launchDuelOnMap(data) {
-        if (this._lobbyPollInterval) {
-            clearInterval(this._lobbyPollInterval);
-            this._lobbyPollInterval = null;
-        }
+        this.lobby?.stop();
+        this.lobby = null;
         this.closeModal();
 
         const targetRegion = data.region || 'rostov';
@@ -8001,64 +7934,25 @@ var DuelManager = {
         this.hasFinished = false;
         this._gameplayStarted = false;
         this._activeRound = -1;
-        this.isWsConnected = false;
-        this._pollingActive = false;
-        this._pollInFlight = false;
-        this._readySent = false;
-        this._connState = (DUEL_WEBSOCKET_ENABLED && this.WEBSOCKET_ENABLED) ? 'connecting' : 'polling';
-        this._wsFailures = 0;
-        this._httpFailures = 0;
-        this._httpConfirmed = false;
-        this._maxWsRetries = 4;
+        this.roomState = null;
+        this._connState = 'connecting';
 
         closeWelcomeModal();
         this.injectStyles();
         this.renderLiveHUD();
         this.showWaitingOverlay();
-        this.connectWebSocket();
+        this.transport = duelHttp(roomId, playerId, room => this.updateFromRoomState(room),
+            state => this.updateConnectionBadge(state));
+        this.sendAction({type: 'ready', ready: true});
     },
 
     clearAllTimers() {
-        this._pollingActive = false;
-        this._pollInFlight = false;
-        if (this._wsTimeout) { clearTimeout(this._wsTimeout); this._wsTimeout = null; }
-        if (this._reconnectTimer) { clearTimeout(this._reconnectTimer); this._reconnectTimer = null; }
-        if (this._pingTimer) { clearInterval(this._pingTimer); this._pingTimer = null; }
-        if (this.pollTimer) { clearTimeout(this.pollTimer); clearInterval(this.pollTimer); this.pollTimer = null; }
+        this.transport?.stop();
+        this.transport = null;
+        this.lobby?.stop();
+        this.lobby = null;
         if (this._roundTimerInterval) { clearInterval(this._roundTimerInterval); this._roundTimerInterval = null; }
-        if (this._lobbyPollInterval) { clearInterval(this._lobbyPollInterval); this._lobbyPollInterval = null; }
         if (window._centerNextQuestionTimer) { clearTimeout(window._centerNextQuestionTimer); window._centerNextQuestionTimer = null; }
-    },
-
-    fetchRoomState: async function() {
-        try {
-            const res = await fetch(`/api/duel/state/${this.roomId}?player_id=${encodeURIComponent(this.playerId)}`, { cache: 'no-store' });
-            if (res.status === 404) {
-                this._httpFailures += 1;
-                this.showDuelToast('error', 'Комната дуэли не найдена или истекла');
-                return null;
-            }
-            if (res.ok) {
-                const data = await res.json();
-                this._httpFailures = 0;
-                this._httpConfirmed = true;
-                if (!this.isWsConnected && this.active && !this.hasFinished) {
-                    this.updateConnectionBadge('polling');
-                }
-                if (data && data.room) {
-                    this.updateFromRoomState(data.room);
-                    return data.room;
-                }
-            } else {
-                this._httpFailures += 1;
-            }
-        } catch (e) {
-            this._httpFailures += 1;
-        }
-        if (!this.isWsConnected && this._httpFailures >= 3 && this.active && !this.hasFinished) {
-            this.updateConnectionBadge('lost');
-        }
-        return null;
     },
 
     showWaitingOverlay: function() {
@@ -8079,9 +7973,7 @@ var DuelManager = {
         const modeTitle = DUEL_MODE_LABELS[this.mode] || DUEL_MODE_LABELS.center;
         const regionTitle = typeof getRegionName === 'function' ? getRegionName(this.region) : this.region;
         const inviteUrl = `${window.location.origin}/map/${this.region}?duel=${encodeURIComponent(this.roomId)}`;
-        const wsBadge = this.isWsConnected
-            ? '<span style="color:#34D399;">🟢 WebSocket подключён</span>'
-            : '<span style="color:#FBBF24;">🟡 Работа через HTTP-синхронизацию</span>';
+        const httpBadge = this._connState === 'lost' ? 'Нет связи с сервером' : 'Синхронизация по HTTP';
 
         el.innerHTML = `
             <div style="background:#0B1120;border:2px solid rgba(59,130,246,0.65);border-radius:22px;padding:28px;text-align:center;max-width:480px;width:100%;color:#F8FAFC;box-shadow:0 25px 60px rgba(0,0,0,0.85);">
@@ -8111,7 +8003,7 @@ var DuelManager = {
                     ${hasOpp
                         ? `<div style="color:#34D399;font-weight:700;">⚔️ Соперник подключён: ${escapeHtml(opp?.name || 'Игрок 2')}</div>`
                         : '<div style="color:#CBD5E1;">⏳ Передайте код второму игроку — игра начнётся сразу после подключения.</div>'}
-                    <div style="font-size:11.5px;margin-top:4px;">${wsBadge}</div>
+                    <div style="font-size:11.5px;margin-top:4px;">${httpBadge}</div>
                 </div>
 
                 <div id="duel-waiting-error" style="display:none;background:rgba(239,68,68,0.15);border:1px solid #EF4444;color:#FCA5A5;border-radius:10px;padding:8px 12px;font-size:12px;margin-bottom:12px;"></div>
@@ -8166,10 +8058,7 @@ var DuelManager = {
         clearDuelQueryParams();
 
         try {
-            if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-                this.ws.send(JSON.stringify({ type: 'cancel' }));
-                this.ws.close(1000, 'cancelled');
-            } else if (rid && pid) {
+            if (rid && pid && this.roomState?.status !== 'cancelled') {
                 await fetch(`/api/duel/action/${rid}`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
@@ -8223,274 +8112,12 @@ var DuelManager = {
             clearTimeout(window._centerNextQuestionTimer);
             window._centerNextQuestionTimer = null;
         }
-        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-            this.ws.send(JSON.stringify({ type: 'surrender' }));
-            // Fallback REST check if WS reply delayed
-            setTimeout(() => {
-                if (!this.hasFinished) this.fetchRoomState();
-            }, 800);
-        } else {
-            fetch(`/api/duel/action/${this.roomId}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ player_id: this.playerId, action: 'surrender', payload: {} })
-            }).then(r => r.json()).then(data => {
-                if (data && data.room) this.updateFromRoomState(data.room);
-            }).catch(() => {
-                this.showDuelToast('error', 'Не удалось отправить сдачу на сервер');
-            });
-        }
+        this.sendAction({type:'surrender'});
     },
 
-    connectWebSocket() {
-        if (this.hasFinished || !this.active) return;
-        if (!DUEL_WEBSOCKET_ENABLED || !this.WEBSOCKET_ENABLED) {
-            this.isWsConnected = false;
-            this.updateConnectionBadge('polling');
-            this.fallbackToPolling();
-            return;
-        }
-        if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
-            return;
-        }
-        if (this._wsTimeout) {
-            clearTimeout(this._wsTimeout);
-            this._wsTimeout = null;
-        }
-        const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const url = `${proto}//${location.host}/ws/duel/${this.roomId}/${this.playerId}`;
-        try {
-            const ws = new WebSocket(url);
-            this.ws = ws;
-            ws.onopen = async () => {
-                if (this.ws !== ws || this.hasFinished || !this.active) {
-                    try { ws.close(1000, 'stale'); } catch (e) {}
-                    return;
-                }
-                if (this._wsTimeout) { clearTimeout(this._wsTimeout); this._wsTimeout = null; }
-                if (this._reconnectTimer) { clearTimeout(this._reconnectTimer); this._reconnectTimer = null; }
-                if (this.pollTimer) { clearInterval(this.pollTimer); this.pollTimer = null; }
-
-                this.isWsConnected = true;
-                this._wsFailures = 0;
-                this._httpFailures = 0;
-                this._httpConfirmed = true;
-                this.updateConnectionBadge('connected');
-
-                if (this._pingTimer) clearInterval(this._pingTimer);
-                this._pingTimer = setInterval(() => {
-                    if (this.ws === ws && ws.readyState === WebSocket.OPEN) {
-                        ws.send(JSON.stringify({ type: 'ping' }));
-                    }
-                }, 20000);
-
-                this.sendAction({ type: 'ping' });
-                const state = await this.fetchRoomState();
-                if (this.ws !== ws || !state || this.hasFinished) return;
-
-                if (state.status === 'finished') {
-                    this.hideWaitingOverlay();
-                    this.onGameOver(state);
-                } else if (state.status === 'cancelled') {
-                    this.cancelWaitingRoom();
-                } else if (state.status === 'playing') {
-                    this.hideWaitingOverlay();
-                    if (!this._gameplayStarted) {
-                        this.startGamePlay(state);
-                    } else {
-                        this.updateFromRoomState(state);
-                    }
-                } else {
-                    this.showWaitingOverlay();
-                    this.sendAction({ type: 'ready', ready: true });
-                }
-            };
-            ws.onmessage = (e) => {
-                if (this.ws !== ws) return;
-                try {
-                    const msg = JSON.parse(e.data);
-                    this.handleSocketMessage(msg);
-                } catch (err) {}
-            };
-            ws.onerror = () => {
-                if (this.ws !== ws || this.hasFinished || !this.active) return;
-                this.fallbackToPolling();
-                if (!this._httpConfirmed || this._httpFailures > 0) {
-                    this.updateConnectionBadge(this._httpFailures >= 3 ? 'lost' : 'reconnecting');
-                }
-            };
-            ws.onclose = () => {
-                if (this.ws !== ws) return;
-                this.ws = null;
-                this.isWsConnected = false;
-                if (this._wsTimeout) { clearTimeout(this._wsTimeout); this._wsTimeout = null; }
-                if (this._pingTimer) { clearInterval(this._pingTimer); this._pingTimer = null; }
-                if (this.hasFinished || !this.active) {
-                    return;
-                }
-                this._wsFailures += 1;
-                this.fallbackToPolling();
-
-                if (this._httpConfirmed && this._httpFailures === 0) {
-                    this.updateConnectionBadge('polling');
-                } else if (this._httpFailures >= 3) {
-                    this.updateConnectionBadge('lost');
-                } else {
-                    this.updateConnectionBadge('reconnecting');
-                }
-
-                if (!this._reconnectTimer && this._wsFailures <= (this._maxWsRetries || 4)) {
-                    const backoffMs = Math.min(15000, 2000 * Math.pow(2, Math.max(0, this._wsFailures - 1)));
-                    this._reconnectTimer = setTimeout(() => {
-                        this._reconnectTimer = null;
-                        if (this.active && !this.hasFinished && !this.isWsConnected) {
-                            this.connectWebSocket();
-                        }
-                    }, backoffMs);
-                }
-            };
-        } catch (e) {
-            this.fallbackToPolling();
-        }
-        const activeWsRef = this.ws;
-        this._wsTimeout = setTimeout(() => {
-            if (this.ws === activeWsRef && !this.isWsConnected && this.active && !this.hasFinished) {
-                this.fallbackToPolling();
-                if (this._httpConfirmed && this._httpFailures === 0) {
-                    this.updateConnectionBadge('polling');
-                }
-            }
-        }, 2200);
+    sendAction(action) {
+        this.transport?.send(action);
     },
-
-    fallbackToPolling() {
-        if (this._pollingActive || this.pollTimer || this.hasFinished || !this.active) return;
-        this._pollingActive = true;
-        this.updateConnectionBadge('polling');
-
-        if (!this._readySent) {
-            this._readySent = true;
-            this.sendAction({ type: 'ready', ready: true });
-        }
-
-        const scheduleNextPoll = () => {
-            if (!this._pollingActive || !this.active || this.hasFinished || this.isWsConnected) {
-                this.pollTimer = null;
-                this._pollingActive = false;
-                return;
-            }
-            const status = this.roomState ? this.roomState.status : 'waiting';
-            const playerCount = (this.roomState && Array.isArray(this.roomState.players)) ? this.roomState.players.length : 1;
-            let delayMs = 1000;
-            if (this._httpFailures > 0) {
-                delayMs = Math.min(4000, 1000 * Math.pow(2, Math.min(2, this._httpFailures)));
-            } else if (status === 'waiting' && playerCount < 2) {
-                delayMs = 1500;
-            }
-            this.pollTimer = setTimeout(async () => {
-                if (!this._pollingActive || !this.active || this.hasFinished || this.isWsConnected) {
-                    this.pollTimer = null;
-                    this._pollingActive = false;
-                    return;
-                }
-                if (!this._pollInFlight) {
-                    this._pollInFlight = true;
-                    try {
-                        await this.fetchRoomState();
-                        if (this.roomState && (this.roomState.status === 'waiting' || this.roomState.status === 'ready') && !this._gameplayStarted) {
-                            const me = (this.roomState.players || []).find(p => p.player_id === this.playerId);
-                            if (me && !me.ready) {
-                                this.sendAction({ type: 'ready', ready: true });
-                            }
-                        }
-                    } finally {
-                        this._pollInFlight = false;
-                    }
-                }
-                scheduleNextPoll();
-            }, delayMs);
-        };
-
-        scheduleNextPoll();
-    },
-
-    sendAction(actionData) {
-        if (!actionData.action_id) actionData.action_id = crypto.randomUUID();
-        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-            this.ws.send(JSON.stringify(actionData));
-        } else {
-            fetch(`/api/duel/action/${this.roomId}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    player_id: this.playerId,
-                    action: actionData.type || 'action',
-                    payload: actionData
-                })
-            }).then(r => r.json()).then(data => {
-                if (data && data.room) this.updateFromRoomState(data.room);
-            }).catch(() => {});
-        }
-    },
-
-    handleSocketMessage(msg) {
-        if (!msg) return;
-        if (msg.type === 'pong' && typeof msg.server_now === 'number') {
-            this._serverTimeOffset = msg.server_now - (Date.now() / 1000);
-            return;
-        }
-        if (msg.type === 'error') {
-            const errEl = document.getElementById('duel-waiting-error');
-            if (errEl) {
-                errEl.textContent = msg.message || 'Ошибка WebSocket-соединения';
-                errEl.style.display = 'block';
-            }
-            this.showDuelToast('error', msg.message || 'Ошибка дуэли');
-            return;
-        }
-        if (msg.type === 'room_cancelled') {
-            this.cancelWaitingRoom();
-            return;
-        }
-        if (msg.room) {
-            this.updateFromRoomState(msg.room);
-        }
-        if (msg.type === 'player_connected') {
-            if (this.roomState && !this._gameplayStarted && this.roomState.status !== 'finished') {
-                this.showWaitingOverlay();
-                if (msg.player_id !== this.playerId) {
-                    this.showDuelToast('success', `🟢 ${msg.player_name || 'Соперник'} подключился`);
-                }
-            } else if (msg.player_id !== this.playerId) {
-                this.setOpponentStatusBadge('online');
-                this.showDuelToast('success', `🟢 ${msg.player_name || 'Соперник'} снова в сети`);
-            }
-        } else if (msg.type === 'player_disconnected') {
-            if (msg.player_id !== this.playerId && !this.hasFinished) {
-                this.setOpponentStatusBadge('offline');
-                this.showDuelToast('warning', `⚠️ ${msg.player_name || 'Соперник'} потерял соединение`);
-            }
-        } else if (msg.type === 'countdown') {
-            this.hideWaitingOverlay();
-            this.showCountdownOverlay(msg.seconds);
-        } else if (msg.type === 'game_start') {
-            this.hideWaitingOverlay();
-            this.startGamePlay(msg.room);
-        } else if (msg.type === 'round_next') {
-            if (this.mode === 'center' && msg.room && !this.hasFinished) {
-                if (typeof msg.timed_out_round === 'number') {
-                    this.showDuelToast('warning', `⏱ Время раунда ${msg.timed_out_round + 1} вышло — переходим дальше`);
-                }
-                this.enterCenterRound(msg.room);
-            }
-        } else if (msg.type === 'opponent_action') {
-            this.onOpponentAction(msg);
-        } else if (msg.type === 'game_over') {
-            this.hideWaitingOverlay();
-            this.onGameOver(msg.room);
-        }
-    },
-
     updateFromRoomState(room) {
         if (!room) return;
         if (typeof room.server_now === 'number') {
@@ -8556,12 +8183,7 @@ var DuelManager = {
         this.region = room.region || this.region;
         this.total = room.total_items || this.total || (this.mode === 'puzzle' ? 25 : 7);
 
-        if (!getMapObject()) {
-            setTimeout(() => {
-                if (!this._gameplayStarted && !this.hasFinished) this.startGamePlay(room);
-            }, 150);
-            return;
-        }
+        if (!getMapObject()) return;
 
         this._gameplayStarted = true;
         hideMapLoader(true);
@@ -8763,19 +8385,16 @@ var DuelManager = {
             </div>
             <div id="duel-live-event-banner" class="duel-event-banner"></div>
         `;
-        this.updateConnectionBadge(this._connState || ((DUEL_WEBSOCKET_ENABLED && this.WEBSOCKET_ENABLED) ? 'connecting' : 'polling'));
+        this.updateConnectionBadge(this._connState);
     },
 
     updateConnectionBadge(state) {
         this._connState = state || 'connecting';
         const el = document.getElementById('hud-conn-status');
         if (!el) return;
-        if (state === 'connected') {
-            el.textContent = '🟢 WebSocket подключён';
+        if (state === 'polling') {
+            el.textContent = '🟢 HTTP';
             el.style.color = '#34D399';
-        } else if (state === 'polling') {
-            el.textContent = '🟡 Работа через HTTP-синхронизацию';
-            el.style.color = '#FBBF24';
         } else if (state === 'lost') {
             el.textContent = '🔴 Соединение потеряно';
             el.style.color = '#F87171';
@@ -8952,16 +8571,6 @@ var DuelManager = {
 
         const confirmModal = document.getElementById('duel-surrender-confirm-modal');
         if (confirmModal) confirmModal.remove();
-
-        // Закрываем WebSocket корректно ПОСЛЕ установки hasFinished = true
-        if (this.ws) {
-            try {
-                if (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING) {
-                    this.ws.close(1000, 'game_over');
-                }
-            } catch (e) {}
-            this.ws = null;
-        }
 
         const players = (room && room.players) || [];
         const myP = players.find(p => p.player_id === this.playerId) || { name: 'Вы', score: this.myScore, progress: this.myProgress, correct_answers: 0, mistakes: 0 };
@@ -9345,6 +8954,9 @@ window.clearActiveQuizDraft = clearActiveQuizDraft;
 if (typeof window !== 'undefined') {
     window.addEventListener('load', () => {
         DuelManager.initFromUrl();
+    });
+    window.addEventListener('pageshow', event => {
+        if (event.persisted && DuelManager.active) DuelManager.initFromUrl();
     });
     window.addEventListener('pagehide', () => {
         DuelManager.clearAllTimers();

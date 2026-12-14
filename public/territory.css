@@ -1,0 +1,42 @@
+#hist-ws-stage[hidden], .section-header[hidden], #an-statistics[hidden], #an-summary[hidden] {display:none}
+.tabs-bar {flex-wrap:wrap}
+.tabs-bar .tab-btn {white-space:normal; flex:1 1 auto}
+#an-place, #an-summary:not([hidden]) {display:flex; align-items:center; flex-wrap:wrap; gap:.75rem; margin-bottom:1rem}
+#an-place select {flex:1; min-width:0; max-width:32rem}
+#an-summary, #an-statistics {padding:1rem; background:var(--ga-surface); border:1px solid var(--ga-border); border-radius:12px}
+#an-summary div {flex-basis:100%; font-size:.84rem; color:var(--ga-text-muted)}
+#an-summary > * {min-width:0; max-width:100%; overflow-wrap:anywhere}
+#an-statistics caption {overflow-wrap:anywhere}
+#an-summary span {font-size:.9rem}
+#tab-timeline .tl-links {flex-wrap:wrap}
+#tab-timeline .tl-heading h2 {display:inline; margin-right:1rem}
+@media print {.tabs-bar, .an-cross-links {display:none!important}}
+#an-summary span {padding:.6rem; background:var(--ga-bg); border-radius:8px}
+#an-statistics {max-height:54vh; overflow:auto}
+#an-statistics table {width:100%; border-collapse:collapse; text-align:left}
+#an-statistics caption {padding:.75rem 0; text-align:left}
+#an-statistics td {border-top:1px solid var(--ga-border); padding:.5rem}
+#an-statistics button {border:none; background:none; font:inherit; color:var(--ga-primary); text-align:left; cursor:pointer}
+#an-rows .is-selected {background:var(--ga-bg); font-weight:700}
+#tab-timeline {padding:0; min-width:0}
+#an-open-timeline[hidden] {display:none}
+#tl-legend-toggle {font-size:.8rem; padding:.2rem .4rem}
+#tl-legend-toggle[aria-expanded=true]::after {content:" −"}
+#tl-legend-toggle[aria-expanded=false]::after {content:" +"}
+@media screen {#tl-legend-toggle[aria-expanded=false] + #tl-legend {display:none}}
+@media print {#tl-legend-toggle {display:none}}
+#tl-ws-bar, #tl-ws-bar .ga-ws-actions {flex-wrap:wrap; max-width:100%}
+#tl-legend {margin-top:.35rem}
+#tab-timeline .tl-heading {flex-wrap:wrap}
+@media (max-width:720px) {
+    .tabs-bar .tab-btn {flex:1 1 43%; padding:.6rem .25rem}
+    #an-place select {flex-basis:100%}
+    #an-place {gap:.4rem}
+    #an-summary, #an-statistics {padding:.6rem; font-size:.85rem}
+    #an-statistics table {table-layout:fixed}
+    #an-statistics td, #an-statistics th {font-size:.78rem; padding:.45rem .12rem; overflow-wrap:anywhere}
+    #an-statistics button {padding:0; max-width:100%; overflow-wrap:anywhere}
+    #an-statistics th:nth-child(2) {width:5rem}
+    #an-place a {overflow-wrap:anywhere}
+    #tab-timeline .tl-heading > * {min-width:0}
+}

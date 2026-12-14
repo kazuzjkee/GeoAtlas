@@ -352,7 +352,10 @@
     if (state.mapReady) applyGeometry();
   }
   function revision() {
-    const version = state.pendingSnapshot?.version || state.assignment?.datasetVersion;
+    const linked = !state.assignment && !state.projectId && params.get('indicator') === state.indicator
+      && params.get('region') === state.region && /^\d+$/.test(params.get('version') || '');
+    const version = state.pendingSnapshot?.version || state.assignment?.datasetVersion ||
+      (linked ? Number(params.get('version')) : undefined);
     return Number.isInteger(version) && state.indicator.startsWith('stat_') ? {version} : {};
   }
   async function sourceCatalog(signal) { const region = state.region, source = state.source;

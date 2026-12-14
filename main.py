@@ -1138,7 +1138,8 @@ window.serverMapZoom = {self.zoom};
 '''
 
         quiz_js_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'quiz.js')
-        quiz_ver = int(os.path.getmtime(quiz_js_path)) if os.path.exists(quiz_js_path) else 1
+        with open(quiz_js_path, 'rb') as quiz_source:
+            quiz_ver = hashlib.sha256(quiz_source.read().replace(b"\r\n", b"\n")).hexdigest()[:12]
         resources_js_path = os.path.join(BASE_DIR, 'public', 'map-resources.js')
         resources_ver = int(os.path.getmtime(resources_js_path)) if os.path.exists(resources_js_path) else 1
         branding_data = {}

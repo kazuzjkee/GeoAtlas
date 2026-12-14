@@ -59,7 +59,7 @@
                 <div class="hero-actions">
                     <a href="#regions-section" class="ga-btn ga-btn-primary">Открыть карты регионов →</a>
                     <a href="/laboratory" class="ga-btn ga-btn-secondary">ГИС-лаборатория</a>
-                    <a href="/analytics" class="ga-btn ga-btn-secondary">Анализ данных</a>
+                    <a href="/analytics" class="ga-btn ga-btn-secondary">Аналитика территорий</a>
                     <a href="/education" class="ga-btn ga-btn-secondary">Учебный кабинет</a>
                 </div>
 
@@ -203,8 +203,8 @@
                         <div class="passport-showcase-source" id="ps-source">Источник: загрузка метаданных…</div>
 
                         <div class="passport-showcase-actions">
-                            <a href="/analytics" class="ga-btn ga-btn-secondary ga-btn-sm">Сравнить в аналитике</a>
-                            <a href="/timeline" class="ga-btn ga-btn-secondary ga-btn-sm">Динамика по годам</a>
+                            <a id="ps-compare" href="/analytics?tab=compare" class="ga-btn ga-btn-secondary ga-btn-sm">Сравнить в аналитике</a>
+                            <a id="ps-timeline" href="/analytics?tab=timeline" class="ga-btn ga-btn-secondary ga-btn-sm">Динамика по годам</a>
                         </div>
                     </div>
 
@@ -227,14 +227,14 @@
                 <div class="section-header-block">
                     <span class="section-tag-pill">🧭 Рабочие инструменты</span>
                     <h2 class="section-h2" id="tools-heading">Четыре основных направления работы в GeoAtlas</h2>
-                    <p class="section-sub">Все инструменты используют единый географический контекст: выбранный регион и район сохраняются при переходах.</p>
+                    <p class="section-sub">Выберите территорию в аналитике, изучите её в лаборатории или оформите тематическую карту.</p>
                 </div>
 
                 <div class="bento-card-12">
                     <article class="tool-bento-item">
                         <div>
                             <span class="bento-tag tag-blue">Изучать рельеф</span>
-                            <h3 class="bento-title">3D-карты и топография</h3>
+                            <h3 class="bento-title">Рельеф и 3D</h3>
                             <p class="bento-text">Цифровая модель поверхности Copernicus DEM GLO-30, уклоны, экспозиция, горизонтали, профили высот и измерения WGS84.</p>
                         </div>
                         <div class="bento-actions">
@@ -246,7 +246,7 @@
                         <div>
                             <span class="bento-tag tag-emerald">Исследовать территории</span>
                             <h3 class="bento-title">ГИС-лаборатория и ДЗЗ</h3>
-                            <p class="bento-text">14 слоёв, буферы в проекции AEQD, зональная статистика ESA WorldCover и пилотные снимки Sentinel-2 L2A (20 м).</p>
+                            <p class="bento-text">Векторный анализ, зональная статистика ESA WorldCover и пилотные снимки Sentinel-2 L2A (20 м).</p>
                         </div>
                         <div class="bento-actions">
                             <a href="/laboratory" class="ga-btn ga-btn-primary ga-btn-sm">Лаборатория</a>
@@ -379,7 +379,7 @@
                             <div>
                                 <h3 class="footer-links-title">Навигация и справка</h3>
                                 <ul class="footer-links-list">
-                                    <li><a href="/help">Центр помощи (21 гайд)</a></li>
+                                    <li><a href="/help">База знаний и руководства</a></li>
                                     <li><a href="/methodology">Источники и методология</a></li>
                                     <li><a href="/education">Учебный кабинет</a></li>
                                     <li><a href="/account/privacy">Кабинет конфиденциальности</a></li>

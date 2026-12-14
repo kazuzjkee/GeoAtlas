@@ -420,7 +420,7 @@
 
     async function loadPassportShowcase() {
         try {
-            const res = await fetch('/api/analytics/historical?region=rostov', { credentials: 'same-origin' });
+            const res = await fetch('/api/analytics/historical?region=rostov&include_geometry=false', { credentials: 'same-origin' });
             if (!res.ok) return;
             const data = await res.json();
             const raw = data.territories || {};
@@ -441,6 +441,13 @@
             const series = popEntry.series || popEntry;
             const years = Object.keys(series).filter((y) => Number(y) >= 2010 && series[y] !== null).sort();
             const vals = years.map((y) => Number(series[y]));
+            if (/^\d{8}$/.test(sample.oktmo)) {
+                for (const tab of ['compare','timeline']) {
+                    const params = new URLSearchParams({tab, region:'rostov', oktmo:sample.oktmo, indicator:'population_avg'});
+                    if (years.length) params.set('year', years.at(-1));
+                    document.getElementById('ps-' + tab).href = '/analytics?' + params;
+                }
+            }
             const latestVal = vals.length ? vals[vals.length - 1] : null;
             const area = sample.area_km2 ? Number(sample.area_km2) : null;
             const density = (latestVal && area) ? (latestVal / area) : null;

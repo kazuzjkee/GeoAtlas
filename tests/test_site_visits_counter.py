@@ -1,4 +1,3 @@
-import asyncio
 import concurrent.futures
 import json
 import os
@@ -9,11 +8,10 @@ import time
 import urllib.request
 
 import pytest
-import websockets
 
 import db
 import server
-from tests.test_duel import _http_json, _live_uvicorn, _test_auth_header
+from tests.test_duel import _http_json, _live_uvicorn
 
 
 @pytest.fixture
@@ -88,7 +86,7 @@ def test_concurrent_home_requests_lose_no_increments(isolated_db):
     assert db.get_site_stat("site_visits") == total_hits
 
 
-def test_static_assets_tiles_apis_and_websocket_do_not_increment(client, isolated_db, monkeypatch):
+def test_static_assets_tiles_apis_and_duel_http_do_not_increment(client, isolated_db, monkeypatch):
     client.get("/")
     assert db.get_site_stat("site_visits") == 1
 
@@ -107,22 +105,13 @@ def test_static_assets_tiles_apis_and_websocket_do_not_increment(client, isolate
     assert client.get("/api/stats/visits").status_code == 200
     assert db.get_site_stat("site_visits") == 1
 
-    # Real WebSocket duel connect + ping + state polling must not change visits
+    # Real HTTP actions and polling must not count as visits.
     with _live_uvicorn() as port:
         _, created = _http_json(port, "/api/duel/create", {"mode": "center", "region": "rostov", "host_name": "WS"})
         rid = created["room_id"]
         pid = created["player_id"]
-
-        async def _ws_ping():
-            async with websockets.connect(
-                f"ws://127.0.0.1:{port}/ws/duel/{rid}/{pid}",
-                additional_headers=_test_auth_header(),
-            ) as ws:
-                await ws.send(json.dumps({"type": "ping"}))
-                raw = await asyncio.wait_for(ws.recv(), timeout=5)
-                assert json.loads(raw)["type"] in ("pong", "player_connected", "game_start")
-
-        asyncio.run(_ws_ping())
+        _, ready = _http_json(port, f"/api/duel/action/{rid}", {"player_id": pid, "action": "ready"})
+        assert ready["room"]["players"][0]["ready"]
         _, state = _http_json(port, f"/api/duel/state/{rid}?player_id={pid}")
         assert state["status"] == "ok"
 

@@ -1,7 +1,7 @@
 from dotenv import load_dotenv
 load_dotenv()
 
-from fastapi import FastAPI, HTTPException, Depends, status, UploadFile, File, Form, WebSocket, WebSocketDisconnect, Request
+from fastapi import FastAPI, HTTPException, Depends, status, UploadFile, File, Form, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -14,7 +14,7 @@ from xml.sax.saxutils import escape as xml_escape
 import zipfile
 import gzip
 import tempfile
-import asyncio
+from functools import wraps
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from pydantic import BaseModel
 from typing import Dict, List, Any, Optional, Tuple
@@ -455,18 +455,6 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
-        # Cancel active duel timers and flush room snapshots cleanly on shutdown.
-        for room in list(DUEL_ROOMS.values()):
-            for attr in ("_countdown_task", "_round_timer_task", "_advance_task"):
-                task = getattr(room, attr, None)
-                if task is not None and not task.done():
-                    task.cancel()
-            for player in list(getattr(room, "players", {}).values()):
-                if getattr(player, "ws", None) is not None:
-                    try:
-                        await player.ws.close(code=1001)
-                    except Exception:
-                        pass
         try:
             save_duel_rooms_to_disk()
         except Exception:
@@ -718,7 +706,7 @@ async def security_headers(request: Request, call_next):
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://maxcdn.bootstrapcdn.com https://netdna.bootstrapcdn.com; "
         "font-src 'self' data: https://fonts.gstatic.com https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://maxcdn.bootstrapcdn.com https://netdna.bootstrapcdn.com; "
         "img-src 'self' data: https://basemaps.cartocdn.com https://*.basemaps.cartocdn.com https://*.arcgisonline.com https://*.openstreetmap.org https://*.openstreetmap.fr https://*.opentopomap.org https://cdn.jsdelivr.net https://cdnjs.cloudflare.com https://maxcdn.bootstrapcdn.com https://netdna.bootstrapcdn.com; "
-        "connect-src 'self' wss://geoatlas.sfedu.ru wss: ws: https://api.openrouteservice.org https://basemaps.cartocdn.com https://*.basemaps.cartocdn.com https://*.arcgisonline.com https://*.openstreetmap.org https://*.openstreetmap.fr https://*.opentopomap.org; "
+        "connect-src 'self' https://api.openrouteservice.org https://basemaps.cartocdn.com https://*.basemaps.cartocdn.com https://*.arcgisonline.com https://*.openstreetmap.org https://*.openstreetmap.fr https://*.opentopomap.org; "
         "base-uri 'self'; object-src 'none'; form-action 'self'; frame-ancestors 'self';"
     )
 
@@ -864,6 +852,7 @@ class SyncBatchRequest(BaseModel):
     items: List[ResultSubmit]
 
 class DuelCreateRequest(BaseModel):
+    request_id: Optional[str] = None
     mode: str = "center"  # "center" or "puzzle"
     region: str = "rostov"  # "rostov", "krasnodar", "russia"
     host_name: str = "Студент"
@@ -1389,11 +1378,15 @@ def _build_analytics_region_bundle(rk: str, pass_path: str, meta_path: str,
     }
 
 
+@app.get("/timeline", response_class=HTMLResponse, response_model=None)
 @app.get("/analytics", response_class=HTMLResponse, response_model=None)
 def analytics_page():
     html_path = os.path.join(BASE_DIR, "analytics.html")
     if os.path.exists(html_path):
-        return HTMLResponse(content=_read_cached_text_file(html_path), headers={"Cache-Control": "no-cache, must-revalidate"})
+        page = _read_cached_text_file(html_path)
+        timeline = _read_cached_text_file(os.path.join(BASE_DIR, "timeline.html"))
+        return HTMLResponse(content=page.replace("<!-- timeline-panel -->", timeline),
+                            headers={"Cache-Control": "no-cache, must-revalidate"})
     return HTMLResponse("<h1>Аналитика территорий GeoAtlas</h1>", status_code=200)
 
 
@@ -1637,8 +1630,8 @@ def api_passport_profile(region: str, oktmo: str) -> Dict[str, Any]:
 
 
 @app.get("/api/analytics/historical")
-def api_analytics_historical(region: str = "rostov", include_geometry: bool = True) -> Dict[str, Any]:
-    bundle = geo_statistics.overlay(_load_analytics_region_bundle(region))
+def api_analytics_historical(region: str = "rostov", include_geometry: bool = True, version: Optional[int] = None) -> Dict[str, Any]:
+    bundle = geo_statistics.overlay(_load_analytics_region_bundle(region), version=version)
     hydro_urls = {}
     for kind in ("rivers", "water_bodies"):
         prefix = f"{bundle['region']}_{kind}_"
@@ -2000,6 +1993,7 @@ def api_analytics_export_csv(
     year_b: Optional[str] = None,
     class_id: str = "40",
     items: str = "",
+    version: Optional[int] = None,
 ) -> Response:
     import csv
     import io
@@ -2021,7 +2015,7 @@ def api_analytics_export_csv(
     writer.writerow(columns)
 
     if mode == "historical":
-        bundle = geo_statistics.overlay(_load_analytics_region_bundle(region), indicator)
+        bundle = geo_statistics.overlay(_load_analytics_region_bundle(region), indicator, version)
         meta = bundle["metadata"]
         ind_meta = (meta.get("indicators") or {}).get(indicator)
         if not ind_meta:
@@ -2084,7 +2078,7 @@ def api_analytics_export_csv(
                     year_data.get("nodata_km2", ""), t.get("area_km2", ""),
                 ])
     elif mode == "compare":
-        cmp_data = api_analytics_compare(items=items, indicator=indicator, year=year)
+        cmp_data = api_analytics_compare(items=items, indicator=indicator, year=year, version=version)
         for t in cmp_data["territories"]:
             writer.writerow([
                 t["region_title"], t["name"], t["oktmo"],
@@ -2122,6 +2116,7 @@ def api_analytics_compare(
     items: str,
     indicator: str = "population_avg",
     year: Optional[str] = None,
+    version: Optional[int] = None,
 ) -> Dict[str, Any]:
     """Compares 2 or 3 territories (intra-regional or cross-regional) with strict comparability checks."""
     raw_items = [x.strip() for x in (items or "").split(",")]
@@ -2141,7 +2136,7 @@ def api_analytics_compare(
             raise HTTPException(status_code=400, detail="Выберите разные существующие территории")
         seen_territories.add((rk, ok))
         if rk not in bundles:
-            bundles[rk] = geo_statistics.overlay(_load_analytics_region_bundle(rk), indicator)
+            bundles[rk] = geo_statistics.overlay(_load_analytics_region_bundle(rk), indicator, version)
         b = bundles[rk]
         ind_meta = (b["metadata"].get("indicators") or {}).get(indicator)
         if not ind_meta:
@@ -3064,7 +3059,7 @@ def get_admin_system_health(
     return {
         "checked_at_msk": checked_at_msk,
         "app_status": "ok" if db_ok else "degraded",
-        "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "3.9.0",
+        "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "4.0.0",
         "git_commit": git_commit if git_commit and git_commit != "unknown" else None,
         "image_build_date": os.environ.get("GEOATLAS_BUILD_DATE") or None,
         "app_started_at_msk": datetime.fromtimestamp(started_at, msk).strftime("%Y-%m-%d %H:%M:%S"),
@@ -3188,7 +3183,7 @@ def get_admin_overview(
         "system": {
             "checked_at_msk": health["checked_at_msk"],
             "app_status": health["app_status"],
-            "app_version": health.get("app_version", "3.9.0"),
+            "app_version": health.get("app_version", "4.0.0"),
             "sqlite_ok": health["sqlite_ok"],
             "geodata_available": health["geodata_available"],
             "worldcover_mbtiles_ok": health["geodata"]["worldcover_mbtiles_ok"],
@@ -4875,7 +4870,7 @@ def get_service_worker():
         )
     raise HTTPException(status_code=404, detail="sw.js не найден")
 
-# Duel multiplayer (WebSockets & REST polling)
+# HTTP duels. One Uvicorn worker owns the in-memory rooms.
 
 _DUEL_MODE_ALIASES = {
     "center": "center",
@@ -4949,7 +4944,6 @@ class DuelPlayer:
         self.placed_ids: List[str] = []
         self.finished = False
         self.finish_time: Optional[float] = None
-        self.ws: Optional[WebSocket] = None
         self.last_ping = time.time()
 
     def to_dict(self) -> Dict[str, Any]:
@@ -4969,7 +4963,7 @@ class DuelPlayer:
             "placed_ids": list(self.placed_ids),
             "finished": self.finished,
             "finish_time": self.finish_time,
-            "online": (self.ws is not None) or (time.time() - self.last_ping < 15),
+            "online": time.time() - self.last_ping < 15,
         }
 
     def public_dict(self) -> Dict[str, Any]:
@@ -5023,9 +5017,7 @@ class DuelRoom:
         self.start_time: Optional[float] = None
         self.end_time: Optional[float] = None
         self.countdown: int = 3
-        self._countdown_task: Optional[asyncio.Task] = None
-        self._round_timer_task: Optional[asyncio.Task] = None
-        self._advance_task: Optional[asyncio.Task] = None
+        self.request_id = None
 
         if self.mode == "center":
             self.generate_center_questions()
@@ -5084,15 +5076,9 @@ class DuelRoom:
         for p in self.players.values():
             p.total = self.puzzle_total
 
-    def cancel_timers(self):
-        for attr in ("_round_timer_task", "_advance_task"):
-            task = getattr(self, attr, None)
-            if task and not task.done():
-                task.cancel()
-            setattr(self, attr, None)
-
     def to_dict(self) -> Dict[str, Any]:
         return {
+            "request_id": self.request_id,
             "room_id": self.room_id,
             "mode": self.mode,
             "region": self.region,
@@ -5118,9 +5104,15 @@ class DuelRoom:
             "countdown": self.countdown,
         }
 
-    def public_state(self) -> Dict[str, Any]:
+    def public_state(self, viewer_id=None) -> Dict[str, Any]:
         state = self.to_dict()
         state["players"] = [player.public_dict() for player in self.players.values()]
+        state.pop("request_id", None)
+        state["server_now"] = time.time()
+        if self.mode == "puzzle" and viewer_id in self.players:
+            for info in state["players"]:
+                if info["player_id"] == viewer_id:
+                    info["placed_ids"] = list(self.players[viewer_id].placed_ids)
         state["questions"] = [
             {"index": question["index"], "name": question["name"], "status": question.get("status", "")}
             for question in self.questions
@@ -5158,22 +5150,13 @@ class DuelRoom:
         room.start_time = data.get("start_time")
         room.end_time = data.get("end_time")
         room.countdown = int(data.get("countdown", 3))
-        room._round_timer_task = None
-        room._advance_task = None
+        room.request_id = data.get("request_id")
         room.players = {}
         for p_data in data.get("players", []):
             if isinstance(p_data, dict):
                 p = DuelPlayer.from_dict(p_data)
                 room.players[p.player_id] = p
         return room
-
-    async def broadcast(self, message: Dict[str, Any]):
-        for p in list(self.players.values()):
-            if p.ws:
-                try:
-                    await p.ws.send_json(message)
-                except Exception:
-                    p.ws = None
 
     def check_finished(self):
         if self.status in ("finished", "cancelled"):
@@ -5191,7 +5174,6 @@ class DuelRoom:
                 self.finish_reason = self.finish_reason or "completed"
                 self.end_time = time.time()
                 db.record_audit_event("duel_finished", actor_role="system", summary="Дуэль завершена (режим Center)", meta={"mode": "center"})
-                self.cancel_timers()
                 if p1.score > p2.score:
                     self.winner = p1.player_id
                     self.winner_name = p1.name
@@ -5227,7 +5209,6 @@ class DuelRoom:
                 self.finish_reason = self.finish_reason or "completed"
                 self.end_time = time.time()
                 db.record_audit_event("duel_finished", actor_role="system", summary="Дуэль завершена (режим Puzzle)", meta={"mode": "puzzle"})
-                self.cancel_timers()
                 if p1.progress > p2.progress:
                     self.winner = p1.player_id
                     self.winner_name = p1.name
@@ -5304,7 +5285,7 @@ def load_duel_rooms_from_disk() -> None:
 
 
 def load_room_fresh(room_id: str) -> Optional["DuelRoom"]:
-    """Возвращает комнату из памяти или с диска (для multi-worker / cold start)."""
+    """Восстанавливает комнату после перезапуска единственного worker."""
     code = room_id.strip().upper()
     if code in active_duel_rooms:
         return active_duel_rooms[code]
@@ -5332,9 +5313,7 @@ def clean_stale_duel_rooms():
     stale = [rid for rid, r in active_duel_rooms.items() if now - r.created_at > 7200]
     if stale:
         for rid in stale:
-            r = active_duel_rooms.pop(rid, None)
-            if r:
-                r.cancel_timers()
+            active_duel_rooms.pop(rid, None)
         save_duel_rooms_to_disk()
 
 
@@ -5433,7 +5412,6 @@ def _accept_duel_action_id(room: DuelRoom, player: DuelPlayer, raw_id: Any) -> b
 
 
 def _apply_surrender(room: DuelRoom, player: DuelPlayer) -> None:
-    room.cancel_timers()
     player.finished = True
     player.finish_time = time.time()
     opp = next((p for pid, p in room.players.items() if pid != player.player_id), None)
@@ -5476,52 +5454,17 @@ def _advance_center_round_sync(room: DuelRoom, timed_out: bool = False) -> bool:
     return False
 
 
-async def _schedule_round_timeout(room: DuelRoom, round_idx: int) -> None:
-    try:
-        await asyncio.sleep(room.round_duration)
-        if room.status != "playing" or room.mode != "center" or room.current_round != round_idx:
-            return
-        finished = _advance_center_round_sync(room, timed_out=True)
-        save_duel_rooms_to_disk()
-        if finished:
-            await room.broadcast({"type": "game_over", "room": room.public_state()})
-        else:
-            room._round_timer_task = asyncio.create_task(_schedule_round_timeout(room, room.current_round))
-            await room.broadcast({
-                "type": "round_next",
-                "round": room.current_round,
-                "timed_out_round": round_idx,
-                "round_started_at": room.round_started_at,
-                "round_duration": room.round_duration,
-                "room": room.public_state(),
-            })
-    except asyncio.CancelledError:
-        return
-
-
-async def _delayed_advance_center_round(room: DuelRoom, round_idx: int) -> None:
-    try:
-        await asyncio.sleep(1.0)
-        if room.status != "playing" or room.mode != "center" or room.current_round != round_idx:
-            return
-        finished = _advance_center_round_sync(room, timed_out=False)
-        save_duel_rooms_to_disk()
-        if finished:
-            await room.broadcast({"type": "game_over", "room": room.public_state()})
-        else:
-            room._round_timer_task = asyncio.create_task(_schedule_round_timeout(room, room.current_round))
-            await room.broadcast({
-                "type": "round_next",
-                "round": room.current_round,
-                "round_started_at": room.round_started_at,
-                "round_duration": room.round_duration,
-                "room": room.public_state(),
-            })
-    except asyncio.CancelledError:
-        return
+def _serialized_duel(handler):
+    """Keep the state transition, snapshot and atomic save under the same lock."""
+    @wraps(handler)
+    def locked(*args, **kwargs):
+        with _duel_file_lock:
+            return handler(*args, **kwargs)
+    return locked
 
 
 @app.post("/api/duel/create")
+@_serialized_duel
 def create_duel_room(req: DuelCreateRequest, user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
     owner_id = require_duel_identity(user)
     clean_stale_duel_rooms()
@@ -5530,6 +5473,19 @@ def create_duel_room(req: DuelCreateRequest, user: Dict[str, Any] = Depends(requ
         raise HTTPException(status_code=503, detail=_RUSSIA_UNAVAILABLE_MSG)
     mode = normalize_duel_mode(req.mode)
     region_id = resolve_region_info(req.region)["id"] if req.region else "rostov"
+
+    if req.request_id:
+        if len(req.request_id) > 128:
+            raise HTTPException(400, "Неверный идентификатор запроса")
+        for prior in active_duel_rooms.values():
+            if prior.request_id != req.request_id:
+                continue
+            host = next((p for p in prior.players.values() if p.is_host and p.owner_user_id == owner_id), None)
+            if host:
+                return {"status": "ok", "room_id": prior.room_id, "player_id": host.player_id,
+                        "role": "host", "mode": prior.mode, "region": prior.region,
+                        "map_url": f"/map/{prior.region}?duel={prior.room_id}&player={host.player_id}&role=host&mode={prior.mode}",
+                        "room": prior.public_state(host.player_id)}
 
     room_code = f"DUEL-{random.randint(1000, 9999)}"
     while room_code in active_duel_rooms:
@@ -5545,6 +5501,7 @@ def create_duel_room(req: DuelCreateRequest, user: Dict[str, Any] = Depends(requ
         owner_user_id=owner_id,
     )
     room = DuelRoom(room_code, mode, region_id, host)
+    room.request_id = req.request_id
     active_duel_rooms[room_code] = room
     logger.info("Duel room created: %s (mode=%s, region=%s)", room_code, room.mode, room.region)
     save_duel_rooms_to_disk()
@@ -5563,6 +5520,7 @@ def create_duel_room(req: DuelCreateRequest, user: Dict[str, Any] = Depends(requ
 
 
 @app.post("/api/duel/join")
+@_serialized_duel
 def join_duel_room(req: DuelJoinRequest, user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
     owner_id = require_duel_identity(user)
     clean_stale_duel_rooms()
@@ -5635,6 +5593,7 @@ def _sync_center_round_timeout_if_elapsed(room: DuelRoom) -> bool:
 
 
 @app.get("/api/duel/state/{room_id}")
+@_serialized_duel
 def get_duel_room_state(room_id: str, player_id: Optional[str] = None, user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
     code = room_id.strip().upper()
     room = load_room_fresh(code)
@@ -5645,24 +5604,27 @@ def get_duel_room_state(room_id: str, player_id: Optional[str] = None, user: Dic
     player.last_ping = time.time()
 
     _sync_center_round_timeout_if_elapsed(room)
-    return {"status": "ok", "room": room.public_state()}
+    return {"status": "ok", "room": room.public_state(player.player_id)}
 
 
 @app.post("/api/duel/action/{room_id}")
+@_serialized_duel
 def handle_duel_action(room_id: str, req: DuelActionRequest, user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
     code = room_id.strip().upper()
     room = load_room_fresh(code)
     if not room:
         raise HTTPException(status_code=404, detail=f"Комната '{code}' не найдена")
 
-    _sync_center_round_timeout_if_elapsed(room)
     player = require_duel_player(room, user, req.player_id)
+    _sync_center_round_timeout_if_elapsed(room)
 
     player.last_ping = time.time()
     action = req.action
     payload = req.payload or {}
 
-    if action == "ready":
+    if room.status in ("finished", "cancelled"):
+        return {"status": "ok", "room": room.public_state(player.player_id)}
+    if action == "ready" and room.status != "playing":
         player.ready = bool(payload.get("ready", True))
         if room.status in ("waiting", "ready", "countdown") and len(room.players) == 2 and all(p.ready for p in room.players.values()):
             room.status = "playing"
@@ -5672,7 +5634,6 @@ def handle_duel_action(room_id: str, req: DuelActionRequest, user: Dict[str, Any
 
     elif action == "cancel":
         if room.status in ("waiting", "ready") and player.is_host:
-            room.cancel_timers()
             room.status = "cancelled"
             room.finish_reason = "cancelled"
             room.end_time = time.time()
@@ -5688,7 +5649,10 @@ def handle_duel_action(room_id: str, req: DuelActionRequest, user: Dict[str, Any
             room.round_started_at = time.time()
 
     elif action == "answer_center":
-        q_idx = int(payload.get("question_index", room.current_round))
+        try:
+            q_idx = int(payload.get("question_index", -1))
+        except (ValueError, TypeError, OverflowError):
+            raise HTTPException(400, "Неверный номер раунда")
         accepted, _, _, round_done = _record_center_answer(
             room,
             player,
@@ -5728,234 +5692,8 @@ def handle_duel_action(room_id: str, req: DuelActionRequest, user: Dict[str, Any
             room.check_finished()
 
     save_duel_rooms_to_disk()
-    return {"status": "ok", "room": room.public_state()}
+    return {"status": "ok", "room": room.public_state(player.player_id)}
 
-
-@app.websocket("/ws/duel/{room_id}/{player_id}")
-async def websocket_duel_endpoint(websocket: WebSocket, room_id: str, player_id: str):
-    origin = websocket.headers.get("origin", "")
-    if origin:
-        allowed_origins = get_csrf_trusted_origins()
-        if os.environ.get("ENVIRONMENT", "development").strip().lower() != "production":
-            req_origin = _normalize_origin(str(websocket.base_url))
-            if req_origin:
-                allowed_origins.add(req_origin)
-        norm_origin = _normalize_origin(origin)
-        if not norm_origin or norm_origin not in allowed_origins:
-            await websocket.close(code=4403)
-            return
-    user = get_optional_current_user(websocket)
-    if user is None:
-        await websocket.close(code=4401)
-        return
-    code = room_id.strip().upper()
-    room = load_room_fresh(code)
-
-    try:
-        if not room:
-            raise HTTPException(status_code=404)
-        player = require_duel_player(room, user, player_id)
-    except HTTPException:
-        await websocket.close(code=4403)
-        return
-    await websocket.accept()
-
-    if room.status == "cancelled":
-        await websocket.send_json({"type": "room_cancelled", "message": "Комната отменена создателем", "room": room.public_state()})
-        await websocket.close()
-        return
-
-    old_ws = player.ws
-    player.ws = websocket
-    player.last_ping = time.time()
-    if old_ws is not None and old_ws is not websocket:
-        try:
-            await old_ws.close(code=1000)
-        except Exception:
-            pass
-
-    await room.broadcast({
-        "type": "player_connected",
-        "player_id": player_id,
-        "player_name": player.name,
-        "room": room.public_state(),
-    })
-
-    if room.status == "finished":
-        await websocket.send_json({"type": "game_over", "room": room.public_state()})
-
-    try:
-        while True:
-            raw_text = await websocket.receive_text()
-            try:
-                data = json.loads(raw_text)
-                if not isinstance(data, dict):
-                    raise ValueError("Payload must be a JSON object")
-            except Exception:
-                await websocket.send_json({"type": "error", "message": "Некорректный формат WebSocket-сообщения"})
-                continue
-
-            msg_type = data.get("type", "")
-            player.last_ping = time.time()
-
-            if msg_type == "ping":
-                await websocket.send_json({"type": "pong", "time": time.time(), "server_now": time.time()})
-
-            elif msg_type == "ready":
-                if room.status in ("finished", "cancelled"):
-                    continue
-                player.ready = bool(data.get("ready", True))
-                await room.broadcast({
-                    "type": "player_ready_changed",
-                    "player_id": player_id,
-                    "ready": player.ready,
-                    "room": room.public_state(),
-                })
-
-                if room.status in ("waiting", "ready") and len(room.players) == 2 and all(p.ready for p in room.players.values()):
-                    room.status = "countdown"
-
-                    async def _run_countdown():
-                        try:
-                            for sec in (3, 2, 1):
-                                if room.status != "countdown":
-                                    return
-                                await room.broadcast({"type": "countdown", "seconds": sec, "room": room.public_state()})
-                                await asyncio.sleep(1)
-                            if room.status != "countdown":
-                                return
-                            room.status = "playing"
-                            room.start_time = time.time()
-                            room.current_round = 0
-                            room.round_started_at = time.time()
-                            save_duel_rooms_to_disk()
-                            if room.mode == "center":
-                                room._round_timer_task = asyncio.create_task(_schedule_round_timeout(room, 0))
-                            await room.broadcast({"type": "game_start", "room": room.public_state()})
-                        except asyncio.CancelledError:
-                            return
-
-                    if getattr(room, "_countdown_task", None) is not None and not room._countdown_task.done():
-                        room._countdown_task.cancel()
-                    room._countdown_task = asyncio.create_task(_run_countdown())
-
-            elif msg_type == "answer_center":
-                q_idx = int(data.get("question_index", room.current_round))
-                accepted, pts, dist, round_done = _record_center_answer(
-                    room,
-                    player,
-                    q_idx,
-                    data.get("points"),
-                    data.get("distance"),
-                    lat=data.get("lat"),
-                    lon=data.get("lon"),
-                )
-                if not accepted:
-                    continue
-
-                save_duel_rooms_to_disk()
-                await room.broadcast({
-                    "type": "opponent_action",
-                    "player_id": player_id,
-                    "action": "answer_center",
-                    "question_index": q_idx,
-                    "points": pts,
-                    "distance": round(dist, 2),
-                    "score": player.score,
-                    "progress": player.progress,
-                    "correct_answers": player.correct_answers,
-                    "mistakes": player.mistakes,
-                    "target_name": data.get("target_name", ""),
-                    "room": room.public_state(),
-                })
-
-                if round_done:
-                    room.cancel_timers()
-                    room._advance_task = asyncio.create_task(_delayed_advance_center_round(room, q_idx))
-
-            elif msg_type == "place_piece":
-                accepted = _record_puzzle_piece(
-                    room,
-                    player,
-                    data.get("district_id"),
-                    data.get("placed_count"),
-                    data.get("mistakes"),
-                )
-                if not accepted:
-                    continue
-
-                save_duel_rooms_to_disk()
-                await room.broadcast({
-                    "type": "opponent_action",
-                    "player_id": player_id,
-                    "action": "place_piece",
-                    "district_id": data.get("district_id", ""),
-                    "district_name": data.get("district_name", ""),
-                    "placed_count": player.progress,
-                    "score": player.score,
-                    "mistakes": player.mistakes,
-                    "room": room.public_state(),
-                })
-
-                if room.status == "finished":
-                    await room.broadcast({"type": "game_over", "room": room.public_state()})
-
-            elif msg_type == "puzzle_mistake":
-                if room.status == "playing" and room.mode == "puzzle" and _accept_duel_action_id(room, player, data.get("action_id")):
-                    player.mistakes += 1
-                    save_duel_rooms_to_disk()
-                    await room.broadcast({
-                        "type": "opponent_action",
-                        "player_id": player_id,
-                        "action": "puzzle_mistake",
-                        "district_name": data.get("district_name", ""),
-                        "mistakes": player.mistakes,
-                        "score": player.score,
-                        "placed_count": player.progress,
-                        "room": room.public_state(),
-                    })
-
-            elif msg_type == "finish":
-                if room.status == "playing" and (
-                    (room.mode == "puzzle" and player.progress >= player.total) or
-                    (room.mode == "center" and player.progress >= len(room.questions))
-                ):
-                    player.finished = True
-                    player.finish_time = time.time()
-                    room.check_finished()
-                    save_duel_rooms_to_disk()
-                    await room.broadcast({"type": "player_finished", "player_id": player_id, "room": room.public_state()})
-                    if room.status == "finished":
-                        await room.broadcast({"type": "game_over", "room": room.public_state()})
-
-            elif msg_type == "cancel":
-                if room.status in ("waiting", "ready") and player.is_host:
-                    room.cancel_timers()
-                    room.status = "cancelled"
-                    room.finish_reason = "cancelled"
-                    room.end_time = time.time()
-                    save_duel_rooms_to_disk()
-                    await room.broadcast({"type": "room_cancelled", "room": room.public_state()})
-
-            elif msg_type == "surrender":
-                if room.status != "finished":
-                    _apply_surrender(room, player)
-                    save_duel_rooms_to_disk()
-                await room.broadcast({"type": "game_over", "room": room.public_state()})
-
-    except WebSocketDisconnect:
-        if player.ws is websocket:
-            player.ws = None
-        if room.status not in ("finished", "cancelled"):
-            await room.broadcast({
-                "type": "player_disconnected",
-                "player_id": player_id,
-                "player_name": player.name,
-                "room": room.public_state(),
-            })
-    except Exception:
-        if player.ws is websocket:
-            player.ws = None
 
 _CARTO_ALLOWED_STYLES = {"voyager", "dark_all", "light_all"}
 _CARTO_SUBDOMAINS = ("a", "b", "c", "d")

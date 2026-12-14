@@ -11,7 +11,7 @@ flowchart TD
     App["FastAPI server.py (3.0.0-rc1)"]
 
     subgraph Routers["Модульные роутеры и подсистемы"]
-        Core["Карты, Практикум, Словарь, Дуэли (HTTP + WebSocket), Admin 2.0"]
+        Core["Карты, Практикум, Словарь, Дуэли (HTTP polling), Admin 2.0"]
         Analytics["Аналитика МО, 3D / Морфометрия / Горизонтали (terrain.py)"]
         Lab["Лаборатория (/laboratory, lab_engine.py)"]
         Timeline["Атлас во времени (/timeline, timeline_core.py)"]

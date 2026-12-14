@@ -1,4 +1,4 @@
-"""Reliability & operational resilience checks (migrations, failures, WS/HTTP duels, Docker/Compose)."""
+"""Reliability & operational resilience checks (migrations, failures, HTTP duels, Docker/Compose)."""
 
 from __future__ import annotations
 
@@ -220,7 +220,7 @@ def test_map_manager_interrupted_upload_preserves_published_version(tmp_path, mo
     assert map_manager.get_by_slug(slug)["current_version"] == 1
 
 
-def test_duel_websocket_and_http_fallback(tmp_path, monkeypatch):
+def test_duel_http_two_clients(tmp_path, monkeypatch):
     monkeypatch.setattr(db, "DATA_DIR", str(tmp_path))
     monkeypatch.setattr(db, "DB_FILE", str(tmp_path / "geoatlas.db"))
     monkeypatch.setattr(server, "DUEL_DATA_DIR", str(tmp_path))
@@ -249,11 +249,6 @@ def test_duel_websocket_and_http_fallback(tmp_path, monkeypatch):
     assert r2.json()["room"]["status"] == "playing"
     assert c1.get(f"/api/duel/state/{rid}?player_id={p1_id}").status_code == 200
 
-    with c1.websocket_connect(f"/ws/duel/{rid}/{p1_id}") as ws:
-        assert ws.receive_json()["type"] == "player_connected"
-        ws.send_json({"type": "ping"})
-        assert ws.receive_json()["type"] == "pong"
-        ws.send_json({"type": "surrender"})
-        over = ws.receive_json()
-        assert over["type"] == "game_over"
-        assert over["room"]["status"] == "finished"
+    end = c1.post(f"/api/duel/action/{rid}", json={"player_id": p1_id, "action": "surrender"}).json()["room"]
+    assert end["status"] == "finished" and end["winner"] == p2_id
+    assert c2.get(f"/api/duel/state/{rid}").json()["room"]["winner"] == p2_id

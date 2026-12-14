@@ -67,9 +67,9 @@ def test_hydrology_e2e_regions_themes_viewports_and_exports(tmp_path):
             page.wait_for_timeout(150)
             page.screenshot(path=str(art_dir / shot_name))
 
-        # Test PNG download and PDF print on Rostov
+        # The workspace remembers Krasnodar. The explicit lab link must override it.
         page.set_viewport_size({"width": 1366, "height": 900})
-        page.goto(f"{BASE_URL}/hydrology", wait_until="domcontentloaded", timeout=30000)
+        page.goto(f"{BASE_URL}/hydrology?region=rostov", wait_until="domcontentloaded", timeout=30000)
         page.evaluate("document.documentElement.dataset.theme = 'light'")
         page.wait_for_function("() => document.querySelectorAll('#hy-basin option').length === 31", timeout=30000)
         first_basin = page.eval_on_selector("#hy-basin", "el => el.options[1].value")

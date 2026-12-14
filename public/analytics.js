@@ -45,7 +45,6 @@
     let histSelectedOktmo = null;
     let pendingInitialOktmo = null;
     let histFetchSeq = 0;
-    let histRequest = null;
     let compareRequest = null;
     let compareSequence = 0;
     const histRegionCache = {};
@@ -152,15 +151,184 @@
     };
 
     const _trackedModes = new Set();
+    const field = id => document.getElementById(id);
+    let activeTab = 'historical';
+    let context = new URLSearchParams(location.search);
+    const versionParam = () => context.has('version') ? '&version=' + encodeURIComponent(context.get('version')) : '';
+    window.territoryGeometry = loadGeometry;
+
+    function loadHistStats(region) {
+        const key = region + versionParam();
+        if (!histRegionCache[key]) {
+            const pending = fetch('/api/analytics/historical?region=' + encodeURIComponent(region) + '&include_geometry=false' + versionParam())
+                .then(response => {
+                    if (!response.ok) throw new Error('HTTP ' + response.status);
+                    return response.json();
+                }).catch(error => {
+                    if (histRegionCache[key] === pending) delete histRegionCache[key];
+                    throw error;
+                });
+            histRegionCache[key] = pending;
+        }
+        return histRegionCache[key];
+    }
+
+    let mapLibreReady;
+    async function openTimeline() {
+        try {
+            if (!window.maplibregl) {
+                mapLibreReady ||= new Promise((resolve, reject) => {
+                    const base = 'https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl';
+                    const css = document.createElement('link');
+                    css.rel = 'stylesheet';
+                    css.href = base + '.css';
+                    const script = document.createElement('script');
+                    script.src = base + '.js';
+                    script.onload = resolve;
+                    script.onerror = reject;
+                    document.head.append(css, script);
+                });
+                await mapLibreReady;
+            }
+            if (activeTab === 'timeline') await window.timeAtlas.open(context);
+        } catch {
+            mapLibreReady = null;
+            field('tl-status').textContent = 'Не удалось открыть динамику. Проверьте подключение и повторите выбор вкладки.';
+        }
+    }
+
+    function remember(values) {
+        for (const [key, val] of Object.entries(values)) {
+            if (val) context.set(key, val);
+            else context.delete(key);
+        }
+        context.set('tab', activeTab);
+        if (activeTab !== 'timeline' || location.pathname !== '/timeline')
+            history.replaceState(null, '', '/analytics?' + context);
+    }
+
+    let listedData;
+    function renderTerritories(slice) {
+        const select = field('an-territory');
+        const territories = histData.territories;
+        if (listedData !== histData) {
+            listedData = histData;
+            select.replaceChildren(new Option('Все территории', ''));
+            for (const [code,t] of Object.entries(territories).sort((a,b)=>a[1].name.localeCompare(b[1].name,'ru')))
+                select.add(new Option(t.name + ' · ' + code, code));
+        }
+        select.value = histSelectedOktmo || '';
+        const t = territories[select.value];
+        const link = field('an-passport');
+        link.hidden = !t;
+        if (t) link.href = '/map/' + field('hist-region').value + '?passport=' + select.value;
+        const period = slice.mode === 'diff' ? slice.yrA + ' − ' + slice.yrB : slice.yrA;
+        const caption = [slice.name, slice.unit, period, slice.source, slice.version && 'Версия ' + slice.version].filter(Boolean).join(' · ');
+        if (activeTab === 'overview') {
+            const summary = field('an-summary');
+            summary.replaceChildren();
+            const title = document.createElement('strong');
+            title.textContent = t ? t.name + ' · ОКТМО ' + select.value : select.options.length - 1 + ' муниципальных образований';
+            const details = document.createElement('div');
+            details.textContent = caption + ' · Последний год ряда ' + histYears.at(-1);
+            summary.append(title,details);
+            if (t) {
+                for (const key of new Set([slice.indKey,'population_avg','average_wage'])) {
+                    const meta = histData.metadata.indicators[key];
+                    if (!meta) continue;
+                    const entry = document.createElement('span');
+                    const value = t.indicators?.[key]?.series?.[slice.yrA];
+                    entry.textContent = formatIndicatorName(key,meta) + ' (' + slice.yrA + ') · ' +
+                        (value == null ? 'нет данных' : fmtNum(value,meta.unit));
+                    summary.append(entry);
+                }
+            }
+        }
+        if (activeTab !== 'statistics') return;
+        field('an-caption').textContent = caption;
+        const filter = field('an-filter').value.trim().toLowerCase();
+        const body = field('an-rows');
+        body.replaceChildren();
+        for (const opt of select.options) {
+            if (!opt.value || !opt.text.toLowerCase().includes(filter)) continue;
+            const row = body.insertRow();
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = territories[opt.value].name;
+            button.onclick = () => { select.value = opt.value; select.dispatchEvent(new Event('change')); };
+            row.insertCell().append(button);
+            row.insertCell().textContent = opt.value;
+            const value = slice.values[opt.value];
+            row.insertCell().textContent = value == null ? 'нет данных' : fmtNum(value,slice.unit);
+            row.classList.toggle('is-selected',opt.selected);
+        }
+    }
+
+    function pick(id, value) {
+        const el = field(id);
+        if (!value || !Array.from(el.options).some(o => o.value === value)) return false;
+        el.value = value;
+        return true;
+    }
+
+    async function restoreHistorical() {
+        const region = context.get('region') || 'rostov';
+        const code = context.get('oktmo');
+        const indicator = context.get('indicator');
+        const year = context.get('year');
+        if (!histData || field('hist-region').value !== region) {
+            pick('hist-region',region);
+            pendingInitialOktmo = code;
+            await loadHistoricalRegion();
+        }
+        if (!histData || !['overview','historical','statistics'].includes(activeTab)) return;
+        histSelectedOktmo = histData.territories[code] ? code : null;
+        if (indicator !== field('hist-indicator').value && pick('hist-indicator',indicator)) onHistoricalIndicatorChange();
+        const index = histYears.findIndex(y => String(y) === year);
+        if (index >= 0) field('hist-year-idx').value = index;
+        renderHistoricalYearPills();
+        renderHistoricalMap(true);
+    }
+
+    function compareContext() {
+        const [region,oktmo] = field('cmp-t1').value.split(':');
+        if (oktmo) remember({region,oktmo,indicator:field('cmp-indicator').value,year:field('cmp-year').value || context.get('year')});
+    }
+
+    function startComparison() {
+        const region = context.get('region') || 'rostov';
+        const code = context.get('oktmo');
+        if (!pick('cmp-t1',region + ':' + code) && !field('cmp-t1').value.startsWith(region + ':'))
+            field('cmp-t1').value = Array.from(field('cmp-t1').options).find(o => o.value.startsWith(region + ':'))?.value || '';
+        if (field('cmp-t1').value === field('cmp-t2').value)
+            field('cmp-t2').value = Array.from(field('cmp-t2').options).find(o => o.value.startsWith(region + ':') && o.value !== field('cmp-t1').value).value;
+        pick('cmp-indicator',context.get('indicator'));
+        return runComparison({syncYears:true,year:context.get('year')});
+    }
+
     window.switchAnalyticsTab = function (tabId) {
+        const previous = activeTab;
+        if (previous === 'timeline' && window.maplibregl) context = window.timeAtlas.leave();
+        if (previous === 'compare') compareContext();
+        if (previous === 'land-cover') remember({region:field('lc-region').value,oktmo:lcSelectedOktmo});
+        activeTab = tabId.replace('tab-','');
+        const historical = ['historical','overview','statistics'].includes(activeTab);
+        remember({});
+        field('an-open-timeline').hidden = activeTab !== 'historical';
+        field('an-summary').hidden = activeTab !== 'overview';
+        field('an-statistics').hidden = activeTab !== 'statistics';
+        field('hist-ws-stage').hidden = activeTab === 'statistics';
+        document.querySelector('.section-header').hidden = activeTab === 'timeline';
+        if (activeTab === 'timeline') openTimeline();
+        if (historical && _anInitialized) restoreHistorical();
         document.querySelectorAll('[data-an-tab]').forEach(b => {
             const isActive = b.dataset.anTab === tabId;
             b.classList.toggle('active', isActive);
             b.setAttribute('aria-selected', isActive ? 'true' : 'false');
         });
-        ['tab-historical', 'tab-land-cover', 'tab-compare'].forEach(id => {
+        ['tab-historical', 'tab-land-cover', 'tab-compare', 'tab-timeline'].forEach(id => {
             const el = document.getElementById(id);
-            if (el) el.style.display = id === tabId ? 'block' : 'none';
+            if (el) el.style.display = id === (historical ? 'tab-historical' : tabId) ? 'block' : 'none';
         });
         const modeKey = tabId.replace('tab-', '');
         if (_anInitialized && ws) ws.state.save('analytics', { tab: modeKey });
@@ -172,7 +340,7 @@
                 body: JSON.stringify({ event_type: 'analytics_mode', target: modeKey }),
             }).catch(() => {});
         }
-        if (tabId === 'tab-historical' && histMap) {
+        if (historical && histMap) {
             setTimeout(() => {
                 histMap.invalidateSize();
                 if (histData?.bounds && (!Number.isFinite(histMap.getZoom()) || histMap.getZoom() < 4)) {
@@ -181,8 +349,12 @@
             }, 80);
         }
         if (tabId === 'tab-land-cover') {
-            if (!lcData) loadLandCoverRegion();
+            const changed = field('lc-region').value !== context.get('region');
+            pick('lc-region',context.get('region'));
+            lcSelectedOktmo = context.get('oktmo');
+            if (!lcData || changed) loadLandCoverRegion();
             else if (lcMap) {
+                renderLandCoverView();
                 setTimeout(() => {
                     lcMap.invalidateSize();
                     if (lcData?.bounds && (!Number.isFinite(lcMap.getZoom()) || lcMap.getZoom() < 4)) {
@@ -191,7 +363,10 @@
                 }, 80);
             }
         }
-        if (tabId === 'tab-compare' && !compareLoaded) initCompareTab();
+        if (tabId === 'tab-compare') {
+            if (compareLoaded) startComparison();
+            else initCompareTab();
+        }
     };
 
     function quantileBreaks(values, k = 5) {
@@ -263,16 +438,10 @@
     async function loadHistoricalRegion() {
         const seq = ++histFetchSeq;
         const rk = document.getElementById('hist-region')?.value || 'rostov';
-        if (histRequest) histRequest.abort();
-        const controller = histRequest = new AbortController();
         let nextData;
         try {
             const [statistics, geometry] = await Promise.all([
-                histRegionCache[rk] || fetch(`/api/analytics/historical?region=${encodeURIComponent(rk)}&include_geometry=false`,
-                    { signal: controller.signal }).then(response => {
-                    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-                    return response.json();
-                }).then(data => (histRegionCache[rk] = data)),
+                loadHistStats(rk),
                 loadGeometry(rk),
             ]);
             nextData = { ...statistics, ...geometry };
@@ -466,6 +635,7 @@
         }
 
         const slice = getHistoricalSlice();
+        renderTerritories(slice);
         const vals = slice.values;
         const missingCount = Object.values(vals).filter(value => value === null).length;
 
@@ -522,6 +692,7 @@
                 layer.bindTooltip(`<strong>${escapeHtml(feat.properties.name)}</strong><br>${escapeHtml(indName)}: ${fmtNum(v, unit)}`, { sticky: true });
                 layer.on('click', () => {
                     histSelectedOktmo = ok;
+                    renderTerritories(slice);
                     syncAnalyticsContextLinks(true);
                     selectHistoricalTerritory(ok, feat.properties.name, indKey, yrA, yrB, mode, unit, indName);
                 });
@@ -736,6 +907,7 @@
         }
         if (ws) ws.detachChartDataTable('lc-chart');
         lcData = lcRegionCache[rk];
+        if (context.get('region') === rk) lcSelectedOktmo = context.get('oktmo');
         window.GeoAtlasTelemetry?.open(`land-cover:${rk}`);
         setLandCoverExportEnabled(true);
 
@@ -1030,14 +1202,6 @@
         compareInitPromise = (async () => {
             const errEl = document.getElementById('cmp-error');
             try {
-                const loadHistStats = async (rk) => {
-                    if (histRegionCache[rk]) return histRegionCache[rk];
-                    const r = await fetch(`/api/analytics/historical?region=${encodeURIComponent(rk)}&include_geometry=false`);
-                    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-                    const data = await r.json();
-                    histRegionCache[rk] = data;
-                    return data;
-                };
                 const [rRes, kRes] = await Promise.all([
                     loadHistStats('rostov'),
                     loadHistStats('krasnodar'),
@@ -1071,7 +1235,7 @@
                     if (previous && inds[previous]) indSel.value = previous;
                 }
                 compareLoaded = true;
-                await runComparison({ syncYears: true });
+                await startComparison();
             } catch (err) {
                 compareLoaded = false;
                 if (errEl) {
@@ -1097,13 +1261,14 @@
         const yrSel = document.getElementById('cmp-year');
         const items = [t1, t2, t3].filter(Boolean).join(',');
 
-        const yrParam = (!opts.syncYears && yrSel && yrSel.value) ? `&year=${encodeURIComponent(yrSel.value)}` : '';
+        const requested = opts.year || (!opts.syncYears && yrSel?.value);
+        const yrParam = requested ? `&year=${encodeURIComponent(requested)}` : '';
         if (errEl) {
             errEl.style.display = 'block';
             errEl.textContent = 'Обновление сравнения…';
         }
         try {
-            const res = await fetch(`/api/analytics/compare?items=${encodeURIComponent(items)}&indicator=${encodeURIComponent(ind)}${yrParam}`, { signal: controller.signal });
+            const res = await fetch(`/api/analytics/compare?items=${encodeURIComponent(items)}&indicator=${encodeURIComponent(ind)}${yrParam}${versionParam()}`, { signal: controller.signal });
             if (!res.ok) {
                 const body = await res.json().catch(() => ({}));
                 throw new Error(body.detail || `Ошибка сервера (HTTP ${res.status})`);
@@ -1119,6 +1284,7 @@
                     yrSel.innerHTML = commonYrs.map(y => `<option value="${y}">${y}</option>`).join('');
                     yrSel.value = (!opts.syncYears && commonYrs.map(String).includes(prev)) ? prev : String(data.selected_year || commonYrs[0]);
                     yrSel.disabled = false;
+                    if (activeTab === 'compare') syncAnalyticsContextLinks(true);
                 } else {
                     yrSel.innerHTML = '<option value="">Нет общих лет</option>';
                     yrSel.disabled = true;
@@ -1224,7 +1390,7 @@
 
     // ==================== 4. CSV & PNG EXPORTS ====================
     window.exportAnalyticsCsv = function (mode) {
-        let url = `/api/analytics/export/csv?mode=${encodeURIComponent(mode)}`;
+        let url = `/api/analytics/export/csv?mode=${encodeURIComponent(mode)}${versionParam()}`;
         if (mode === 'historical') {
             const rk = document.getElementById('hist-region')?.value || 'rostov';
             const { indKey, mode: histMode, yrA, yrB } = getHistoricalSlice();
@@ -1517,36 +1683,36 @@
     const ws = window.GeoAtlasWorkspace || null;
     let _anInitialized = false;
 
-    function getActiveAnalyticsTab() {
-        const lcBtn = document.getElementById('tab-btn-land-cover');
-        const cmpBtn = document.getElementById('tab-btn-compare');
-        if (lcBtn?.classList.contains('active')) return 'land-cover';
-        if (cmpBtn?.classList.contains('active')) return 'compare';
-        return 'historical';
-    }
+    function getActiveAnalyticsTab() { return activeTab; }
 
     function syncAnalyticsContextLinks(saveToHistory = false) {
         const tab = getActiveAnalyticsTab();
+        if (tab === 'timeline') return;
+        if (tab === 'compare') compareContext();
         const isLc = tab === 'land-cover';
-        const region = isLc
+        const comparing = tab === 'compare';
+        const region = comparing ? context.get('region') : isLc
             ? (document.getElementById('lc-region')?.value || 'rostov')
             : (document.getElementById('hist-region')?.value || 'rostov');
-        const oktmo = isLc ? (lcSelectedOktmo || '') : (histSelectedOktmo || '');
-        const ind = isLc
+        const oktmo = comparing ? context.get('oktmo') : isLc ? (lcSelectedOktmo || '') : (histSelectedOktmo || '');
+        const ind = comparing ? context.get('indicator') : isLc
             ? (document.getElementById('lc-class')?.value ? `${document.getElementById('lc-class').value}:share` : '')
             : (document.getElementById('hist-indicator')?.value || '');
-        const year = isLc
+        const year = comparing ? context.get('year') : isLc
             ? (document.getElementById('lc-year')?.value || '')
             : (getCurrentHistState().yrA || '');
 
+        if (_anInitialized && tab !== 'compare') remember(isLc ? {region,oktmo} : {region,oktmo,indicator:ind,year});
+        const version = !isLc && (context.get('version') ||
+            (histData?.metadata.indicators[ind]?.imported && histData.metadata.indicators[ind].dataset_version));
         const tlLink = document.getElementById('an-open-timeline');
         const stLink = document.getElementById('an-open-studio');
         const labLink = document.getElementById('an-open-lab');
         if (ws?.context) {
-            if (tlLink) tlLink.href = ws.context.buildUrl('/timeline', { region, oktmo, indicator: isLc ? '' : ind, year: isLc ? '' : year });
-            if (stLink) stLink.href = ws.context.buildUrl('/studio', { region, oktmo, source: isLc ? 'landcover' : 'history', indicator: ind, year });
+            if (tlLink) tlLink.href = ws.context.buildUrl('/timeline', { version,region, oktmo, indicator: isLc ? '' : ind, year: isLc ? '' : year });
+            if (stLink) stLink.href = ws.context.buildUrl('/studio', { version,region, oktmo, source: isLc ? 'landcover' : 'history', indicator: ind, year });
             if (labLink) labLink.href = ws.context.buildUrl('/laboratory', { region, oktmo, layer: isLc ? 'worldcover' : 'stats', indicator: isLc ? '' : ind, year });
-            if (saveToHistory && _anInitialized) {
+            if (saveToHistory && _anInitialized && !version && !context.has('assignment')) {
                 const label = (isLc ? lcData?.territories?.[oktmo]?.name : histData?.territories?.[oktmo]?.name) || '';
                 ws.context.save({
                     region,
@@ -1749,14 +1915,14 @@
         }
         const qRegion = ctxRes.context.region || 'rostov';
         const qOktmo = ctxRes.context.oktmo || '';
-        const qTab = ctxRes.context.tab || '';
+        const qTab = params.get('tab') || ctxRes.context.tab || '';
         const qInd = ctxRes.context.indicator || '';
         const qYear = ctxRes.context.year || '';
 
         const overrides = {};
         if (qRegion === 'rostov' || qRegion === 'krasnodar') overrides.region = qRegion;
         if (/^\d{8}$/.test(qOktmo)) overrides.oktmo = qOktmo;
-        if (qTab === 'historical' || qTab === 'land-cover' || qTab === 'compare') overrides.tab = qTab;
+        if (['overview','statistics','timeline','historical','land-cover','compare'].includes(qTab)) overrides.tab = qTab;
         else if (qOktmo || qInd) overrides.tab = 'historical';
         if (qInd) overrides.indicator = qInd;
 
@@ -1782,10 +1948,36 @@
             await loadHistoricalRegion();
             if (compareLoaded) await initCompareTab();
         });
+        const effTab = location.pathname === '/timeline' ? 'timeline' : restored.tab || 'historical';
+        field('an-filter').oninput = () => renderTerritories(getHistoricalSlice());
+        field('an-territory').onchange = e => {
+            histSelectedOktmo = e.target.value || null;
+            renderHistoricalMap(true);
+            syncAnalyticsContextLinks(true);
+        };
+        for (const id of ['an-open-timeline','tl-analytics','tl-top-analytics']) {
+            field(id).onclick = e => {
+                if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+                e.preventDefault();
+                window.switchAnalyticsTab(id === 'an-open-timeline' ? 'tab-timeline' : 'tab-historical');
+            };
+        }
+        if (effTab === 'timeline') {
+            _anInitialized = true;
+            pendingInitialOktmo = null;
+            window.switchAnalyticsTab('tab-timeline');
+            return;
+        }
+        if (!context.has('region')) context.set('region',effRegion);
+        if (!context.has('indicator') && qInd) context.set('indicator',qInd);
+        if (!context.has('oktmo') && qOktmo) context.set('oktmo',qOktmo);
         loadHistoricalRegion().then(() => {
             const effInd = qInd || restored.indicator || '';
             if (effInd) {
                 const indSel = document.getElementById('hist-indicator');
+                if (effInd.startsWith('stat_') && context.has('version') && !histData?.metadata.indicators[effInd]) {
+                    ws?.showContextBanner('an-ctx-banner', {code:'invalid_version',message:'Запрошенная версия недоступна на этих границах. Проверьте выбранный показатель.'});
+                }
                 if (indSel && Array.from(indSel.options).some(o => o.value === effInd)) {
                     indSel.value = effInd;
                     onHistoricalIndicatorChange();
@@ -1820,7 +2012,6 @@
                 btn.addEventListener('click', () => setTimeout(() => syncAnalyticsContextLinks(false), 0));
             });
         });
-        const effTab = restored.tab || 'historical';
         if (effTab === 'land-cover') {
             window.switchAnalyticsTab('tab-land-cover');
             if (qClass) {
@@ -1832,8 +2023,8 @@
                     }
                 }, 400);
             }
-        } else if (effTab === 'compare') {
-            window.switchAnalyticsTab('tab-compare');
+        } else if (['compare','overview','statistics'].includes(effTab)) {
+            window.switchAnalyticsTab('tab-' + effTab);
         }
     });
 
@@ -1848,7 +2039,7 @@
 
     window.addEventListener('pagehide', () => {
         pageAbort.abort();
-        histRequest?.abort();
+        histFetchSeq++;
         lcRegionRequest?.abort();
         lcPointRequest?.abort();
         lcExportRequest?.abort();

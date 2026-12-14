@@ -1,8 +1,8 @@
-# GeoAtlas 3.9.0 — Production Readiness Report
+# Готовность GeoAtlas 4.0.0
 
-**Дата оценки:** 14.12.2026
-**Релиз / версия приложения:** `GeoAtlas 3.9.0` (`schema_migrations v1–v10`, Service Worker `geoatlas-public-v30`)
-**Рабочая ветка:** `main` (от базы `0f43c8ef62c2fbd25bc0503704c769ffabf18897`, P0 `7fa574c66049cc3efd5edb9979d37ee16f471a59`)
+14 декабря 2026 года · main от `76cfd0a` · SQLite v10 · Service Worker `geoatlas-public-v31`.
+
+[Приёмка 4.0](release/geoatlas-4.0.0.md). Обязательные браузерные проверки 26/26, ещё 10 сценариев на изолированных стендах. Проверены два запуска на временных томах после миграции. Сохранение реальных данных и доступность production сможет подтвердить оператор после [обслуживания через Portainer](portainer-recovery.md).
 
 ## 1. Итоговый вердикт
 
@@ -11,7 +11,7 @@
 
 Решение относится к изолированной приёмке. Для конкретного SHA необходимы успешные удалённые проверки и подтверждение тега GHCR. Оператор отдельно проверяет целевую инфраструктуру.
 
-## 2. Матрица готовности (16 критериев)
+## 2. Предыдущая матрица готовности (исторические результаты до 4.0)
 
 | № | Область проверки | Статус | Фактическое основание / ограничение |
 | --- | --- | --- | --- |
@@ -35,7 +35,7 @@
 ## 3. Обязательные блокирующие условия перед открытием для широкой аудитории
 
 1. **Согласование оператора ПДн (ЮФУ) и утверждение комплекта 152-ФЗ:** заполнение реквизитов оператора (`GEOATLAS_OPERATOR_*`), утверждение документов и перевод `GEOATLAS_LEGAL_STATUS=approved`.
-2. **Обновление TLS-сертификата `*.r61.net`** и одноразовая миграция прав legacy-томов `geoatlas_data`/`geoatlas_backups` (`0:0 → 10001:10001`) через веб-интерфейс Portainer (см. [operations.md](operations.md)) перед переходом production на образ `3.9.0`.
+2. Подтвердить действующий TLS через администратора ЮФУ. При exit 77 выполнить [двухфазную миграцию томов](portainer-recovery.md) до запуска приложения. Проверить внешний бэкап, вход и целостность данных.
 3. **Лицензионные ограничения:** `GEOATLAS_HYDROLOGY_ENABLED=0` (HydroSHEDS v1) и скрытые регионы (`russia`, `adygey`, `volgograd`, `astrakhan`, `stavropol`) остаются отключёнными.
 
 Связанные отчёты: [release/geoatlas-3.9.0.md](release/geoatlas-3.9.0.md), [ux-review.md](ux-review.md), [feature-review.md](feature-review.md), [ci-cd.md](ci-cd.md), [geographic-context.md](geographic-context.md), [accessibility-validation.md](accessibility-validation.md), [performance-benchmark.md](performance-benchmark.md), [security-validation.md](security-validation.md), [disaster-recovery.md](disaster-recovery.md), [operations.md](operations.md).

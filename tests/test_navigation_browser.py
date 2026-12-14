@@ -116,6 +116,14 @@ def test_3d_map_is_reachable_from_shared_menu():
         page.locator("#ga-more-menu a[href='/maps3d']").click()
         page.wait_for_url("**/maps3d")
         assert page.locator("#m3d-map").count() == 1
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.goto(BASE + "/dictionary", wait_until="domcontentloaded")
+        page.locator("#ga-mobile-toggle").click()
+        mobile = page.locator("#ga-mobile-drawer a[href='/maps3d']")
+        assert mobile.count() == 1 and mobile.is_visible()
+        mobile.click()
+        page.wait_for_url("**/maps3d")
+        assert page.locator("#m3d-map").count() == 1
         browser.close()
 
 

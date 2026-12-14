@@ -11,8 +11,10 @@
   const state = { region:'rostov', indicator:'population_avg', indicatorB:'population_avg', year:null, yearB:null,
     catalog:null, data:null, dataB:null, geometry:null, mapA:null, mapB:null, compare:false, playing:null,
     selected:[], chart:null, abort:null, request:0, compareAbort:null, compareRequest:0,
-    geometryCache:new Map(), catalogCache:new Map(), seriesCache:new Map(),
+    catalogCache:new Map(), seriesCache:new Map(),
     assignment:null, returnUrl:null, syncLock:false, mobileMap:'a' };
+  let active = false;
+  let initialized = false;
   let params = new URLSearchParams(location.search);
   state.returnUrl = params.get('return') || null;
   const pageAbort = new AbortController();
@@ -100,9 +102,9 @@
     const first=chosen[0];$('tl-passport').hidden=!first;if(first)$('tl-passport').href=`/map/${state.region}?passport=${encodeURIComponent(first.oktmo)}`;
     const wsCtx=window.GeoAtlasWorkspace?.context;
     if(wsCtx){
-      const ctxObj={region:state.region,indicator:state.indicator,year:state.year,oktmo:first?.oktmo||''};
+      const ctxObj={version:params.get('version')||(data.metadata.imported ? data.metadata.dataset_version : null),region:state.region,indicator:state.indicator,year:state.year,oktmo:first?.oktmo||''};
       const stHref=wsCtx.buildUrl('/studio',{...ctxObj,source:'history'});
-      const anHref=wsCtx.buildUrl('/analytics',ctxObj);
+      const anHref=wsCtx.buildUrl('/analytics',{...ctxObj,tab:'historical'});
       const labHref=wsCtx.buildUrl('/laboratory',{...ctxObj,layer:'stats'});
       if($('tl-studio'))$('tl-studio').href=stHref;
       if($('tl-top-studio'))$('tl-top-studio').href=stHref;
@@ -129,11 +131,14 @@
       chosen.map(t=>({label:t.name,data:data.years.map(y=>t.series[String(y)] ?? null)})),
       {labelHeader:'Год'}
     ); }
-  function updateUrl() { const p=new URLSearchParams({region:state.region,indicator:state.indicator,year:String(state.year),
+  function updateUrl() { if (!active) return; const p=new URLSearchParams({region:state.region,indicator:state.indicator,year:String(state.year),
     year_a:$('tl-year-a').value,year_end:$('tl-year-end').value});
     if(params.has('version'))p.set('version',params.get('version'));
     if(state.selected[0])p.set('oktmo',state.selected[0]);if(state.compare){p.set('compare','1');p.set('indicator_b',state.indicatorB);p.set('year_b',String(state.yearB));}
-    if(state.assignment)p.set('assignment',state.assignment.id);if(state.returnUrl)p.set('return',state.returnUrl);params=p;history.replaceState(null,'',`/timeline?${p}`);
+    if(state.assignment)p.set('assignment',state.assignment.id);if(state.returnUrl)p.set('return',state.returnUrl);params=p;
+    const path = location.pathname === '/timeline' ? '/timeline' : '/analytics';
+    if(path === '/analytics') p.set('tab','timeline');
+    history.replaceState(null,'',path+'?'+p);
     if(window.GeoAtlasWorkspace){
       window.GeoAtlasWorkspace.state.save('timeline',{region:state.region,indicator:state.indicator});
       if(!state.assignment && !params.has('version') && window.GeoAtlasWorkspace.context){
@@ -150,7 +155,7 @@
     if(next>=list.length){if($('tl-repeat').checked)updateYear(list[0]);else stop();}else if(next<0)updateYear(list[0]);else updateYear(list[next]);}
   function play() {if(state.playing){stop();return;}if(!state.data)return;$('tl-play').textContent='⏸';state.playing=setInterval(()=>step(1),Number($('tl-speed').value));}
   const pinned = () => params.has('version') ? {version:params.get('version')} : {};
-  async function loadSeries(indicator,signal) {const key=`${state.region}:${indicator}`;if(!state.seriesCache.has(key))state.seriesCache.set(key,await fetchJson(url('/api/timeline/series',{region:state.region,indicator,...pinned()}),signal));return state.seriesCache.get(key);}
+  async function loadSeries(indicator,signal) {const key=`${state.region}:${indicator}:${params.get('version')||''}`;if(!state.seriesCache.has(key))state.seriesCache.set(key,await fetchJson(url('/api/timeline/series',{region:state.region,indicator,...pinned()}),signal));return state.seriesCache.get(key);}
   async function load(region, indicator) {stop();state.abort?.abort();const controller=new AbortController();state.abort=controller;const token=++state.request;
     state.region=region;state.indicator=indicator;note('Загрузка рядов и геометрии…');try{
       const catalog=state.catalogCache.has(region)?state.catalogCache.get(region):await fetchJson(url('/api/timeline/catalog',{region,...pinned()}),controller.signal);
@@ -166,8 +171,8 @@
       const comparable=catalog.indicators.filter(i=>compatible(indicator,i.id));
       if(!comparable.some(i=>i.id===state.indicatorB))state.indicatorB=indicator;
       optionList($('tl-indicator-b'),comparable.map(i=>i.id),state.indicatorB,Object.fromEntries(comparable.map(i=>[i.id,i.name])));
-      const [data,geometry]=await Promise.all([loadSeries(indicator,controller.signal),state.geometryCache.has(region)?state.geometryCache.get(region):fetchJson(url('/api/analytics/geometry',{region}),controller.signal)]);
-      if(token!==state.request)return;state.data=data;state.geometry=geometry;state.geometryCache.set(region,geometry);
+      const [data,geometry]=await Promise.all([loadSeries(indicator,controller.signal),window.territoryGeometry(region)]);
+      if(token!==state.request)return;state.data=data;state.geometry=geometry;
       window.GeoAtlasTelemetry?.open(`timeline:${region}`);
       state.year=validYear(data,params.get('year')||state.year);optionList($('tl-year'),data.years,state.year);
       for(const id of ['tl-view','tl-rank']){const option=$(id).querySelector('option[value="relative"]');option.disabled=signed.has(indicator);
@@ -302,7 +307,14 @@
       ws?.detachChartDataTable('tl-chart');
       try{state.mapA?.remove();state.mapB?.remove();}catch(_){}state.mapA=state.mapB=null;},{once:true});
   }
-  async function init(){bind();await educationContext();
+  async function init(){bind();
+    const narrow = matchMedia('(max-width: 768px)');
+    const toggle = $('tl-legend-toggle');
+    const resetLegend = () => toggle.setAttribute('aria-expanded', String(!narrow.matches));
+    toggle.onclick = () => toggle.setAttribute('aria-expanded', String(toggle.getAttribute('aria-expanded') !== 'true'));
+    narrow.addEventListener('change', resetLegend);
+    resetLegend();
+    await educationContext();
     const ws=window.GeoAtlasWorkspace;
     const isPinned=Boolean(state.assignment||params.has('version'));
     const ctxRes=ws?.context
@@ -326,5 +338,36 @@
       return load(state.region,state.indicator);
     });
     state.compare=params.get('compare')==='1';$('tl-region').value=state.region;await load(state.region,state.indicator);}
-  init();
+  window.timeAtlas = {
+    async open(query) {
+      active = true;
+      params = new URLSearchParams(query);
+      if (!initialized) {
+        initialized = true;
+        await init();
+      } else {
+        const region = params.get('region') || state.region;
+        const indicator = params.get('indicator') || state.indicator;
+        $('tl-region').value = region;
+        if (!state.data || state.data.region !== region || state.data.indicator !== indicator) {
+          await load(region, indicator);
+        } else {
+          const code = params.get('oktmo');
+          if (code !== state.selected[0]) state.selected = state.data.territories.some(t=>t.oktmo===code) ? [code] : [];
+          updateYear(params.get('year') || state.year);
+        }
+      }
+      state.mapA?.resize();
+      state.mapB?.resize();
+    },
+    leave() {
+      active = false;
+      stop();
+      state.request++;
+      state.compareRequest++;
+      state.abort?.abort();
+      state.compareAbort?.abort();
+      return new URLSearchParams(params);
+    }
+  };
 })();

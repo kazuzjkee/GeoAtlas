@@ -309,4 +309,7 @@ def test_inline_json_escaping_and_ws_duel_origin_guard():
             headers={"Origin": "https://evil.example"},
         ):
             pass
-    assert exc_info.value.code == 4403
+    assert exc_info.value.code == 1000  # No WS route is registered
+    assert not any(getattr(r, "path", "").startswith("/ws/duel") for r in server.app.routes)
+    assert client.post(f"/api/duel/action/{room['room_id']}", headers={"Origin": "https://evil.example"},
+                       json={"player_id": room["player_id"], "action": "cancel"}).status_code == 403

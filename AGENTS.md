@@ -28,7 +28,7 @@
 
 | Файлы | Назначение |
 | --- | --- |
-| `server.py`, `routers/` | FastAPI, маршруты, CSRF, доступ, прокси тайлов, дуэли WebSocket, поиск workspace |
+| `server.py`, `routers/` | FastAPI, маршруты, CSRF, доступ, прокси тайлов, дуэли через HTTP polling, поиск workspace |
 | `db.py`, `auth_service.py`, `legal_store.py` | SQLite, идемпотентные миграции `db.init_db()`, сессии, OIDC, согласия 152-ФЗ |
 | `main.py`, `Py_Geo/shape/`, `public/maps/` | Генератор Folium, шейп-файлы, собранные карты и метаданные |
 | `quiz.js`, `public/map.css`, `public/map-controls.*`, `public/map-workspace.*` | Контролы Leaflet/MapLibre, единое рабочее пространство карт |

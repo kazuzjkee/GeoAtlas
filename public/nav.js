@@ -33,8 +33,8 @@
         if (!header) return;
         const path = location.pathname;
         const active = path === '/' ? 'home' : path.startsWith('/dictionary') ? 'dictionary'
-            : path.startsWith('/analytics') ? 'analytics' : path.startsWith('/timeline') ? 'timeline' : path.startsWith('/maps3d') ? 'maps3d'
-            : path.startsWith('/laboratory') ? 'laboratory' : path.startsWith('/studio') ? 'studio' : path.startsWith('/remote-sensing') ? 'remote-sensing' : path.startsWith('/hydrology') ? 'hydrology' : path.startsWith('/atlases') ? 'atlases' : path.startsWith('/education') ? 'education'
+            : path.startsWith('/analytics') ? 'analytics' : path.startsWith('/timeline') ? 'analytics' : path.startsWith('/maps3d') ? 'maps3d'
+            : path.startsWith('/laboratory') ? 'laboratory' : path.startsWith('/studio') ? 'studio' : path.startsWith('/remote-sensing') ? 'remote-sensing' : path.startsWith('/hydrology') ? 'laboratory' : path.startsWith('/atlases') ? 'atlases' : path.startsWith('/education') ? 'education'
             : path === '/help' ? 'help' : path.startsWith('/methodology') ? 'methodology' : path.startsWith('/legal') ? 'legal'
             : path.startsWith('/account/privacy') ? 'privacy-cabinet'
             : path.startsWith('/practicum') ? 'practicum' : path.startsWith('/admin') ? 'admin' : '';
@@ -42,6 +42,41 @@
             const roleAttr = cls.includes('nav-more-item') && !extra.includes('role=') ? ' role="menuitem"' : '';
             return `<a href="${href}" class="${cls}${active === key ? ' active' : ''}"${active === key ? ' aria-current="page"' : ''}${roleAttr}${extra}>${label}</a>`;
         };
+        // Keep desktop and mobile routes, task groups and active states in sync.
+        const groups = [
+            ['Изучать территории', [
+                ['/#regions-section','maps','Региональные карты'],
+                ['/maps3d','maps3d','Рельеф и 3D · топография и статистика'],
+            ]],
+            ['Анализировать данные', [
+                ['/analytics','analytics','Аналитика территорий'],
+                ['/laboratory','laboratory','Лаборатория · пространственный анализ'],
+                ['/remote-sensing','remote-sensing','Спутниковые исследования'],
+            ]],
+            ['Создавать карты', [
+                ['/studio','studio','Конструктор карт · Map Studio'],
+            ]],
+            ['Обучаться и преподавать', [
+                ['/education','education','Учебный кабинет и задания'],
+                ['/atlases','atlases','Учебные атласы'],
+                ['/practicum','practicum','Практикум на карте'],
+            ]],
+            ['Справка и профиль', [
+                ['/help','help','База знаний · справочный центр'],
+                ['/dictionary','dictionary','Географический словарь'],
+                ['/methodology','methodology','Источники и методология'],
+                ['/account/privacy','privacy-cabinet','Конфиденциальность'],
+            ]],
+        ];
+        function workspaceMenu(mobile) {
+            return groups.map(([title,items], index) => {
+                const links = items.map(([href,key,label]) =>
+                    link(href, key, label, mobile ? 'nav-drawer-link' : 'nav-more-item')).join('');
+                if (!mobile) return '<div class="nav-more-group-title" role="presentation">' + title + '</div>' + links;
+                const home = index === 0 ? link('/', 'home', 'Главная', 'nav-drawer-link') : '';
+                return '<div class="nav-drawer-section-title">' + title + '</div><div class="nav-drawer-grid">' + home + links + '</div>';
+            }).join('');
+        }
         header.innerHTML = `
             <div class="nav-inner">
                 <div class="brand-block">
@@ -56,25 +91,7 @@
                     ${link('/analytics', 'analytics', 'Аналитика')}${link('/laboratory', 'laboratory', 'Лаборатория')}
                     <div class="nav-more-wrap"><button type="button" id="ga-more-btn" class="nav-flat-link${['dictionary', 'maps3d', 'practicum', 'help', 'methodology', 'education', 'atlases', 'timeline', 'studio', 'remote-sensing', 'hydrology', 'privacy-cabinet'].includes(active) ? ' active' : ''}" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Все разделы ▾</button>
                         <div id="ga-more-menu" class="nav-more-menu" role="menu" aria-label="Все разделы" aria-hidden="true">
-                            <div class="nav-more-group-title" role="presentation">Изучать территории</div>
-                            ${link('/#regions-section', 'maps', 'Региональные карты', 'nav-more-item')}
-                            ${link('/maps3d', 'maps3d', '3D-рельеф и топография', 'nav-more-item')}
-                            <div class="nav-more-group-title" role="presentation">Анализировать данные</div>
-                            ${link('/analytics', 'analytics', 'Статистика и паспорта районов', 'nav-more-item')}
-                            ${link('/timeline', 'timeline', 'Динамика по годам', 'nav-more-item')}
-                            ${link('/remote-sensing', 'remote-sensing', 'Спутниковые снимки (ДЗЗ)', 'nav-more-item')}
-                            <div class="nav-more-group-title" role="presentation">Создавать карты</div>
-                            ${link('/laboratory', 'laboratory', 'Пространственная ГИС-лаборатория', 'nav-more-item')}
-                            ${link('/studio', 'studio', 'Тематические карты и печать', 'nav-more-item')}
-                            <div class="nav-more-group-title" role="presentation">Обучаться и преподавать</div>
-                            ${link('/education', 'education', 'Учебный кабинет и задания', 'nav-more-item')}
-                            ${link('/atlases', 'atlases', 'Учебные атласы', 'nav-more-item')}
-                            ${link('/practicum', 'practicum', 'Практикум на карте', 'nav-more-item')}
-                            ${link('/dictionary', 'dictionary', 'Географический словарь', 'nav-more-item')}
-                            <div class="nav-more-group-title" role="presentation">Справка и профиль</div>
-                            ${link('/help', 'help', 'Справочный центр', 'nav-more-item')}
-                            ${link('/methodology', 'methodology', 'Источники и методология', 'nav-more-item')}
-                            ${link('/account/privacy', 'privacy-cabinet', 'Конфиденциальность', 'nav-more-item')}
+                            ${workspaceMenu(false)}
                             <button type="button" class="nav-more-item nav-more-action" role="menuitem" data-ga-feedback-trigger="nav">🛠 Сообщить о проблеме</button>
                         </div></div>
                 </nav>
@@ -88,17 +105,9 @@
                 </div>
             </div>
             <div id="ga-mobile-drawer" class="nav-mobile-drawer" aria-label="Мобильное меню" aria-hidden="true">
-                <div class="nav-drawer-section-title">Изучать территории</div><div class="nav-drawer-grid">
-                    ${link('/', 'home', 'Главная', 'nav-drawer-link')}${link('/#regions-section', 'maps', 'Региональные карты', 'nav-drawer-link')}${link('/maps3d', 'maps3d', '3D-рельеф и топография', 'nav-drawer-link')}
-                </div><div class="nav-drawer-section-title">Анализировать данные</div><div class="nav-drawer-grid">
-                    ${link('/analytics', 'analytics', 'Статистика и паспорта', 'nav-drawer-link')}${link('/timeline', 'timeline', 'Динамика по годам', 'nav-drawer-link')}${link('/remote-sensing', 'remote-sensing', 'Спутниковые снимки (ДЗЗ)', 'nav-drawer-link')}
-                </div><div class="nav-drawer-section-title">Создавать карты</div><div class="nav-drawer-grid">
-                    ${link('/laboratory', 'laboratory', 'ГИС-лаборатория', 'nav-drawer-link')}${link('/studio', 'studio', 'Тематические карты', 'nav-drawer-link')}
-                </div><div class="nav-drawer-section-title">Обучаться и преподавать</div><div class="nav-drawer-grid">
-                    ${link('/education', 'education', 'Учебный кабинет и задания', 'nav-drawer-link')}${link('/atlases', 'atlases', 'Учебные атласы', 'nav-drawer-link')}${link('/practicum', 'practicum', 'Практикум', 'nav-drawer-link')}${link('/dictionary', 'dictionary', 'Словарь', 'nav-drawer-link')}
-                </div><div class="nav-drawer-section-title">Справка и профиль</div><div class="nav-drawer-grid">
-                    ${link('/help', 'help', 'Справочный центр', 'nav-drawer-link')}${link('/methodology', 'methodology', 'Методология', 'nav-drawer-link')}<a href="/education#notifications" class="nav-drawer-link">Уведомления <span id="ga-mobile-notification-count" hidden></span></a>
-                    <a href="/account/privacy" class="nav-drawer-link">🔒 Конфиденциальность</a>
+                ${workspaceMenu(true)}
+                <div class="nav-drawer-grid">
+                    <a href="/education#notifications" class="nav-drawer-link">Уведомления <span id="ga-mobile-notification-count" hidden></span></a>
                     <button type="button" class="nav-drawer-link" data-ga-feedback-trigger="mobile">🛠 Сообщить о проблеме</button>
                     <a href="/admin" class="nav-drawer-link ga-role-admin" hidden>👨‍🏫 Кабинет преподавателя</a>
                     <button type="button" class="nav-drawer-link ga-account-link">🎓 Вход</button>

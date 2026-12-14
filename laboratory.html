@@ -133,6 +133,16 @@
                             <button type="button" id="lab-run-analyze" class="lab-btn lab-btn-primary">Анализировать полигон</button>
                         </div>
                     </div>
+                    <details class="lab-card-sub" id="lab-research">
+                        <summary>Отраслевые исследования</summary>
+                        <p>Зональная статистика доступна после анализа полигона. Для исследования всего региона выберите инструмент.</p>
+                        <div class="lab-row-actions">
+                            <a class="lab-btn" id="lab-terrain" href="/maps3d">Рельеф и морфометрия</a>
+                            <a class="lab-btn" id="lab-cover" href="/analytics?tab=land-cover">Земной покров</a>
+                            <a class="lab-btn" id="lab-satellite" href="/remote-sensing">Спутниковые индексы</a>
+                            <a class="lab-btn" id="lab-hydrology" hidden>Гидрология</a>
+                        </div>
+                    </details>
                     <div id="lab-analysis-output" class="lab-analysis-output">
                         <p class="lab-muted">Выберите или нарисуйте объект и нажмите «Анализировать полигон» или «Построить буфер».</p>
                     </div>

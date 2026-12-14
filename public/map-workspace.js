@@ -336,6 +336,7 @@
         if (reg && (BUILTIN_REGIONS[reg] || USER_MAP_RE.test(reg))) params.set('region', reg);
         if (ok) params.set('oktmo', ok);
 
+        if (['/analytics', '/timeline', '/studio'].includes(targetPath) && merged.version) params.set('version', String(merged.version));
         if (targetPath === '/analytics') {
             if (merged.tab) params.set('tab', merged.tab);
             if (merged.indicator) params.set('indicator', merged.indicator);
@@ -344,7 +345,6 @@
         } else if (targetPath === '/timeline') {
             if (merged.indicator) params.set('indicator', merged.indicator);
             if (merged.year && merged.year !== 'dem') params.set('year', String(merged.year));
-            if (merged.version) params.set('version', String(merged.version));
         } else if (targetPath === '/studio') {
             if (merged.source) params.set('source', merged.source);
             if (merged.indicator) params.set('indicator', merged.indicator);
@@ -572,6 +572,13 @@
                     const { region: _r, regionKind: _rk, oktmo: _o, ...otherUrl } = urlCheck.clean;
                     base = { ...base, ...otherUrl, region: defaults.region, regionKind: 'builtin' };
                 } else {
+                    if (reqReg && reqReg !== base.region) {
+                        delete base.oktmo;
+                        delete base.label;
+                        delete base.path;
+                        delete base.regionTitle;
+                    }
+                    if (urlCheck.clean.oktmo !== undefined && urlCheck.clean.oktmo !== base.oktmo) delete base.label;
                     base = { ...base, ...urlCheck.clean };
                     if (resolvedSource !== 'pinned') resolvedSource = 'url';
                 }
@@ -607,8 +614,12 @@
                 || readStorageJson(window.localStorage, CTX_STORAGE_KEY)
                 || {};
             const merged = { ...prev, ...clean, updatedAt: now };
-            if (clean.region && prev.region && clean.region !== prev.region && clean.oktmo === undefined) {
-                delete merged.oktmo;
+            const changedRegion = clean.region && clean.region !== prev.region;
+            if (changedRegion && clean.oktmo === undefined) delete merged.oktmo;
+            if (changedRegion && !clean.regionTitle) delete merged.regionTitle;
+            if (changedRegion || merged.oktmo !== prev.oktmo) {
+                if (!clean.label) delete merged.label;
+                if (!clean.path) delete merged.path;
             }
             try { window.sessionStorage.setItem(CTX_STORAGE_KEY, JSON.stringify(merged)); } catch (_) {}
             try { window.localStorage.setItem(CTX_STORAGE_KEY, JSON.stringify(merged)); } catch (_) {}

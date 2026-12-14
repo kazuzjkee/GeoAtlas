@@ -163,6 +163,10 @@ const fromSession = ctx.resolve('timeline', { search: '' });
 // 4. Pinned mode ignores session/local storage (Education snapshot reproducibility)
 const pinnedRes = ctx.resolve('timeline', { search: '?region=rostov&indicator=births', pinned: true });
 
+const switched = ctx.resolve('laboratory', {search: '?region=rostov'}).context;
+ctx.save({region:'rostov', oktmo:'60601000', module:'laboratory'});
+const saved = ctx.readStored().data;
+
 // 5. Stale context notice
 localStorage.setItem('geoatlas_geo_ctx_v1', JSON.stringify({ region: 'krasnodar', updatedAt: Date.now() - 40 * 86400 * 1000 }));
 sessionStorage.clear();
@@ -185,6 +189,7 @@ console.log(JSON.stringify({
   fromSessionRegion: fromSession.context.region,
   fromSessionOktmo: fromSession.context.oktmo,
   fromSessionSource: fromSession.source,
+  switched, saved,
   pinnedRegion: pinnedRes.context.region,
   pinnedOktmo: pinnedRes.context.oktmo || '',
   pinnedSource: pinnedRes.source,
@@ -204,6 +209,9 @@ console.log(JSON.stringify({
     assert res["fromSessionRegion"] == "krasnodar"
     assert res["fromSessionOktmo"] == "03701000"
     assert res["fromSessionSource"] == "session"
+    assert res["switched"]["region"] == "rostov"
+    assert not res["switched"].get("oktmo") and not res["switched"].get("label")
+    assert res["saved"]["oktmo"] == "60601000" and not res["saved"].get("label")
     assert res["pinnedRegion"] == "rostov"
     assert res["pinnedOktmo"] == ""
     assert res["pinnedSource"] == "pinned"

@@ -31,7 +31,7 @@ flowchart TB
         Backups["Каталог резервных копий geoatlas_backups (.db, .json SHA-256, -maps.tar.gz)"]
     end
 
-    Client <-->|"HTTPS / REST JSON / PNG / PBF / WebSocket"| RP
+    Client <-->|"HTTPS / REST JSON / PNG / PBF / HTTP polling"| RP
     RP <-->|"HTTP / WS"| Core
     Core --> Routers
     Core --> Engines

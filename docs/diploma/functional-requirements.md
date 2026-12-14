@@ -9,7 +9,7 @@
 | --- | --- | --- | --- |
 | FR-S1 | Просмотр региональных карт (`55` МО РО, `44` МО КК) с автоматическим отображением рек и водоёмов, поиск объектов и открытие географических паспортов | `server.py`, `main.py`, `public/map-workspace.js` | `tests/test_ux_32_browser.py`, `tests/test_analytics.py` |
 | FR-S2 | Анализ муниципальной статистики, земного покрова ESA WorldCover, 3D-рельефа, профилей высот, Time Atlas, Map Studio, Лаборатории и Sentinel-2 | `routers/laboratory.py`, `timeline.py`, `studio.py`, `remote_sensing.py`, `terrain.py` | `tests/test_laboratory.py`, `test_timeline.py`, `test_studio_api.py`, `test_terrain.py`, `test_remote_sensing.py` |
-| FR-S3 | Прохождение практикума, словаря, карточек и дуэлей 1v1 (WebSocket + HTTP fallback) | `server.py`, `quiz.js`, `public/practicum.js` | `tests/test_education.py`, `tests/test_duel.py`, `tests/test_reliability_audit.py` |
+| FR-S3 | Прохождение практикума, словаря, карточек и дуэлей 1v1 (HTTP polling) | `server.py`, `quiz.js`, `public/practicum.js` | `tests/test_education.py`, `tests/test_duel.py`, `tests/test_reliability_audit.py` |
 | FR-S4 | Вступление в учебные группы по инвайту, выполнение заданий, сохранение черновиков и отправка неизменяемого снимка работы | `routers/education.py`, `education_store.py` | `tests/test_education_232.py`, `tests/test_ux_32_browser.py` |
 | FR-S5 | Чтение назначенных учебных атласов, учёт прогресса по главам, доступ к справочному центру (`/help`) и кабинету конфиденциальности (`/account/privacy`) | `routers/atlases.py`, `routers/help.py`, `routers/legal.py` | `tests/test_atlases.py`, `tests/test_help_browser.py`, `tests/test_legal_compliance.py` |
 

@@ -1,4 +1,4 @@
-import asyncio
+from concurrent.futures import ThreadPoolExecutor
 import contextlib
 import json
 import socket
@@ -9,7 +9,6 @@ import urllib.request
 
 import pytest
 import uvicorn
-import websockets
 from fastapi.testclient import TestClient
 
 
@@ -82,16 +81,6 @@ def _http_json(port: int, path: str, body: dict | None = None, actor: str = "hos
     )
     with urllib.request.urlopen(req, timeout=8) as resp:
         return resp.status, json.loads(resp.read().decode("utf-8"))
-
-
-async def _drain_until(ws, target_type: str, player_filter: str | None = None, limit: int = 120):
-    for _ in range(limit):
-        raw = await asyncio.wait_for(ws.recv(), timeout=8)
-        msg = json.loads(raw)
-        if msg.get("type") == target_type:
-            if player_filter is None or msg.get("player_id") == player_filter:
-                return msg
-    raise AssertionError(f"Did not receive {target_type} (filter={player_filter})")
 
 
 def test_duel_create_returns_unique_code_and_validates_mode(client):
@@ -173,282 +162,97 @@ def test_duel_state(client):
     assert r3.json()["room"]["status"] in ["waiting", "ready"]
 
 
-def test_duel_websocket_center_all_rounds_normal_finish():
-    with _live_uvicorn() as port:
-        s1, d1 = _http_json(port, "/api/duel/create", {
-            "mode": "center", "region": "rostov",
-            "host_name": "CenterP1", "host_group": "G1", "host_email": "c1@sfedu.ru",
-        })
-        assert s1 == 200
-        room_id, p1_id = d1["room_id"], d1["player_id"]
+def _match(client, join_client, mode="center"):
+    body = {"mode": mode, "region": "rostov", "request_id": str(time.time_ns())}
+    host = client.post("/api/duel/create", json=body).json()
+    rid = host["room_id"]
+    assert client.post("/api/duel/create", json=body).json()["room_id"] == rid
+    guest = join_client.post("/api/duel/join", json={"room_id": rid}).json()
+    assert join_client.post("/api/duel/join", json={"room_id": rid}).json()["player_id"] == guest["player_id"]
+    ids = host["player_id"], guest["player_id"]
 
-        s2, d2 = _http_json(port, "/api/duel/join", {
-            "room_id": room_id, "player_name": "CenterP2", "player_group": "G2", "player_email": "c2@sfedu.ru",
-        }, actor="join")
-        assert s2 == 200
-        p2_id = d2["player_id"]
-        assert d1["room"]["mode"] == d2["room"]["mode"] == "center"
+    def action(i, name, **payload):
+        r = (client, join_client)[i].post("/api/duel/action/" + rid, json={
+            "player_id": ids[i], "action": name, "payload": payload})
+        assert r.status_code == 200
+        return r.json()["room"]
 
-        async def run_match():
-            from server import active_duel_rooms
-            private_questions = active_duel_rooms[room_id].questions
-            u1 = f"ws://127.0.0.1:{port}/ws/duel/{room_id}/{p1_id}"
-            u2 = f"ws://127.0.0.1:{port}/ws/duel/{room_id}/{p2_id}"
-            async with (
-                websockets.connect(u1, additional_headers=_test_auth_header()) as ws1,
-                websockets.connect(u2, additional_headers=_test_auth_header("join")) as ws2,
-            ):
-                await _drain_until(ws1, "player_connected", player_filter=p1_id)
-                await _drain_until(ws2, "player_connected", player_filter=p2_id)
+    def state(i):
+        return (client, join_client)[i].get("/api/duel/state/" + rid, params={"player_id": ids[i]}).json()["room"]
 
-                await ws1.send(json.dumps({"type": "ping"}))
-                assert (await _drain_until(ws1, "pong"))["type"] == "pong"
-
-                await ws1.send(json.dumps({"type": "ready", "ready": True}))
-                await ws2.send(json.dumps({"type": "ready", "ready": True}))
-
-                start1 = await _drain_until(ws1, "game_start")
-                start2 = await _drain_until(ws2, "game_start")
-                questions = start1["room"]["questions"]
-                assert len(questions) == 7
-                assert questions == start2["room"]["questions"]
-                assert all("lat" not in q and "lon" not in q for q in questions)
-                assert start1["room"]["current_round"] == 0
-
-                for r_idx, q in enumerate(private_questions):
-                    # P1 clicks near exact coordinates -> +3 pts; P2 clicks far away -> 0 pts
-                    await ws1.send(json.dumps({
-                        "type": "answer_center",
-                        "question_index": r_idx,
-                        "lat": q["lat"],
-                        "lon": q["lon"],
-                        "target_name": q["name"],
-                    }))
-                    opp_on_2 = await _drain_until(ws2, "opponent_action", player_filter=p1_id)
-                    assert opp_on_2["points"] == 3
-                    assert opp_on_2["progress"] == r_idx + 1
-                    assert opp_on_2["score"] == (r_idx + 1) * 3
-
-                    await ws2.send(json.dumps({
-                        "type": "answer_center",
-                        "question_index": r_idx,
-                        "lat": q["lat"] + 2.5,
-                        "lon": q["lon"] + 2.5,
-                        "target_name": q["name"],
-                    }))
-                    opp_on_1 = await _drain_until(ws1, "opponent_action", player_filter=p2_id)
-                    assert opp_on_1["points"] == 0
-
-                    if r_idx < len(questions) - 1:
-                        rn1 = await _drain_until(ws1, "round_next")
-                        rn2 = await _drain_until(ws2, "round_next")
-                        assert rn1["round"] == r_idx + 1
-                        assert rn2["round"] == r_idx + 1
-                    else:
-                        over1 = await _drain_until(ws1, "game_over")
-                        over2 = await _drain_until(ws2, "game_over")
-                        assert over1["room"]["status"] == "finished"
-                        assert over1["room"]["finish_reason"] == "completed"
-                        assert over1["room"]["winner"] == p1_id
-                        assert over2["room"]["winner"] == p1_id
-                        p1_final = next(p for p in over1["room"]["players"] if p["player_id"] == p1_id)
-                        p2_final = next(p for p in over1["room"]["players"] if p["player_id"] == p2_id)
-                        assert p1_final["score"] == 21
-                        assert p1_final["correct_answers"] == 7
-                        assert p2_final["score"] == 0
-                        assert p2_final["mistakes"] == 7
-
-        asyncio.run(run_match())
-        _, st = _http_json(port, f"/api/duel/state/{room_id}")
-        assert st["room"]["status"] == "finished"
-        assert st["room"]["winner"] == p1_id
+    assert action(0, "ready")["status"] == "ready"
+    assert action(1, "ready")["status"] == "playing"
+    assert state(0)["mode"] == state(1)["mode"] == mode
+    return rid, ids, action, state
 
 
-def test_duel_websocket_puzzle_mode_sync_and_finish():
-    with _live_uvicorn() as port:
-        _, d1 = _http_json(port, "/api/duel/create", {
-            "mode": "puzzle", "region": "krasnodar",
-            "host_name": "Puz1", "host_group": "G1", "host_email": "puz1@sfedu.ru",
-        })
-        room_id, p1_id = d1["room_id"], d1["player_id"]
-        piece_ids = d1["room"]["puzzle_piece_ids"]
-        assert len(piece_ids) >= 2
-
-        _, d2 = _http_json(port, "/api/duel/join", {
-            "room_id": room_id, "player_name": "Puz2", "player_group": "G2", "player_email": "puz2@sfedu.ru",
-        }, actor="join")
-        p2_id = d2["player_id"]
-        assert d2["mode"] == "puzzle"
-        assert d2["room"]["puzzle_anchor_id"] == d1["room"]["puzzle_anchor_id"]
-        assert d2["room"]["puzzle_piece_ids"] == piece_ids
-
-        async def run_puzzle():
-            u1 = f"ws://127.0.0.1:{port}/ws/duel/{room_id}/{p1_id}"
-            u2 = f"ws://127.0.0.1:{port}/ws/duel/{room_id}/{p2_id}"
-            async with (
-                websockets.connect(u1, additional_headers=_test_auth_header()) as ws1,
-                websockets.connect(u2, additional_headers=_test_auth_header("join")) as ws2,
-            ):
-                await _drain_until(ws1, "player_connected", player_filter=p1_id)
-                await _drain_until(ws2, "player_connected", player_filter=p2_id)
-
-                await ws1.send(json.dumps({"type": "ready", "ready": True}))
-                await ws2.send(json.dumps({"type": "ready", "ready": True}))
-
-                start1 = await _drain_until(ws1, "game_start")
-                start2 = await _drain_until(ws2, "game_start")
-                assert start1["room"]["mode"] == "puzzle"
-                assert start2["room"]["mode"] == "puzzle"
-
-                await ws2.send(json.dumps({"type": "puzzle_mistake", "district_name": "Тестовый", "action_id": "mistake-1"}))
-                mist_msg = await _drain_until(ws1, "opponent_action", player_filter=p2_id)
-                assert mist_msg["action"] == "puzzle_mistake"
-                assert mist_msg["mistakes"] == 1
-
-                for idx, did in enumerate(piece_ids, 1):
-                    await ws1.send(json.dumps({
-                        "type": "place_piece",
-                        "district_id": did,
-                        "district_name": f"Район {idx}",
-                        "placed_count": idx,
-                        "mistakes": 0,
-                    }))
-                    opp = await _drain_until(ws2, "opponent_action", player_filter=p1_id)
-                    assert opp["placed_count"] == idx
-                    assert opp["score"] == idx * 10
-
-                over1 = await _drain_until(ws1, "game_over")
-                over2 = await _drain_until(ws2, "game_over")
-                assert over1["room"]["status"] == "finished"
-                assert over1["room"]["finish_reason"] == "completed"
-                assert over1["room"]["winner"] == p1_id
-                assert over2["room"]["winner"] == p1_id
-
-        asyncio.run(run_puzzle())
+def test_http_center_all_rounds_and_reconnect(client, join_client):
+    import server
+    rid, ids, act, state = _match(client, join_client)
+    questions = server.active_duel_rooms[rid].questions
+    assert len(questions) == 7
+    assert state(0)["questions"] == state(1)["questions"]
+    assert all("lat" not in q and "lon" not in q for q in state(0)["questions"])
+    with ThreadPoolExecutor(2) as pool:
+        for index, q in enumerate(questions):
+            assert state(0)["current_round"] == state(1)["current_round"] == index
+            a = pool.submit(act, 0, "answer_center", question_index=index, lat=q["lat"], lon=q["lon"])
+            b = pool.submit(act, 1, "answer_center", question_index=index, lat=0, lon=0)
+            a.result()
+            b.result()
+            act(0, "answer_center", question_index=index, lat=q["lat"], lon=q["lon"])
+            assert state(1)["players"][0]["score"] == 3 * (index + 1)
+    for i in [0, 1]:
+        room = state(i)
+        assert room["status"] == "finished" and room["winner"] == ids[0]
+        assert room["finish_reason"] == "completed"
+        p, q = room["players"]
+        assert (p["correct_answers"], p["score"], q["mistakes"], q["score"]) == (7, 21, 7, 0)
 
 
-@pytest.mark.parametrize("surrender_who", ["host", "join"])
-def test_duel_websocket_surrender_both_sides(surrender_who):
-    with _live_uvicorn() as port:
-        _, d1 = _http_json(port, "/api/duel/create", {
-            "mode": "center", "region": "rostov",
-            "host_name": "WS Host", "host_group": "G1", "host_email": "h@sfedu.ru",
-        })
-        room_id, p1_id = d1["room_id"], d1["player_id"]
-        _, d2 = _http_json(port, "/api/duel/join", {
-            "room_id": room_id, "player_name": "WS Join", "player_group": "G2", "player_email": "j@sfedu.ru",
-        }, actor="join")
-        p2_id = d2["player_id"]
-
-        async def run_surrender():
-            u1 = f"ws://127.0.0.1:{port}/ws/duel/{room_id}/{p1_id}"
-            u2 = f"ws://127.0.0.1:{port}/ws/duel/{room_id}/{p2_id}"
-            async with (
-                websockets.connect(u1, additional_headers=_test_auth_header()) as ws1,
-                websockets.connect(u2, additional_headers=_test_auth_header("join")) as ws2,
-            ):
-                await _drain_until(ws1, "player_connected", player_filter=p1_id)
-                await _drain_until(ws2, "player_connected", player_filter=p2_id)
-                await ws1.send(json.dumps({"type": "ready", "ready": True}))
-                await ws2.send(json.dumps({"type": "ready", "ready": True}))
-                await _drain_until(ws1, "game_start")
-                await _drain_until(ws2, "game_start")
-
-                expected_winner = p2_id if surrender_who == "host" else p1_id
-                sender_ws = ws1 if surrender_who == "host" else ws2
-                await sender_ws.send(json.dumps({"type": "surrender"}))
-
-                over1 = await _drain_until(ws1, "game_over")
-                over2 = await _drain_until(ws2, "game_over")
-                assert over1["room"]["status"] == "finished"
-                assert over1["room"]["finish_reason"] == "surrender"
-                assert over1["room"]["winner"] == expected_winner
-                assert over2["room"]["winner"] == expected_winner
-
-        asyncio.run(run_surrender())
+def test_http_puzzle_sync_and_finish(client, join_client):
+    _, ids, act, state = _match(client, join_client, "puzzle")
+    pieces = state(0)["puzzle_piece_ids"]
+    assert len(pieces) >= 2 and pieces == state(1)["puzzle_piece_ids"]
+    assert state(0)["puzzle_anchor_id"] == state(1)["puzzle_anchor_id"]
+    for _ in range(2):
+        act(0, "puzzle_mistake", action_id="same")
+    assert state(1)["players"][0]["mistakes"] == 1
+    for i, piece in enumerate(pieces, 1):
+        for _ in range(2):
+            act(0, "place_piece", district_id=piece)
+        other = state(1)["players"][0]
+        assert (other["progress"], other["score"]) == (i, i * 10)
+        assert piece in state(0)["players"][0]["placed_ids"] and "placed_ids" not in other
+    for i in [0, 1]:
+        room = state(i)
+        assert room["winner"] == ids[0] and room["status"] == "finished"
+        assert room["finish_reason"] == "completed"
 
 
-def test_duel_websocket_round_timeout_and_reverse_proxy_headers():
-    from server import active_duel_rooms
-
-    with _live_uvicorn() as port:
-        _, d1 = _http_json(port, "/api/duel/create", {
-            "mode": "center", "region": "rostov",
-            "host_name": "ProxyHost", "host_group": "G1", "host_email": "ph@sfedu.ru",
-        })
-        room_id, p1_id = d1["room_id"], d1["player_id"]
-        _, d2 = _http_json(port, "/api/duel/join", {
-            "room_id": room_id, "player_name": "ProxyJoin", "player_group": "G2", "player_email": "pj@sfedu.ru",
-        }, actor="join")
-        p2_id = d2["player_id"]
-
-        # Shorten round duration to exercise server timeout sync deterministically
-        active_duel_rooms[room_id].round_duration = 1
-
-        # Also validate WebSocket Upgrade through a real asyncio TCP reverse proxy forwarding Upgrade/Connection/X-Forwarded-*
-        async def run_proxied():
-            proxy_server = await asyncio.start_server(
-                lambda r, w: _pipe_proxy(r, w, port),
-                "127.0.0.1",
-                0,
-            )
-            proxy_port = proxy_server.sockets[0].getsockname()[1]
-            try:
-                u1 = f"ws://127.0.0.1:{proxy_port}/ws/duel/{room_id}/{p1_id}"
-                u2 = f"ws://127.0.0.1:{proxy_port}/ws/duel/{room_id}/{p2_id}"
-                extra_headers = {"X-Forwarded-Proto": "https", "X-Forwarded-For": "10.0.0.5", **_test_auth_header()}
-                join_headers = {"X-Forwarded-Proto": "https", "X-Forwarded-For": "10.0.0.5", **_test_auth_header("join")}
-                async with (
-                    websockets.connect(u1, additional_headers=extra_headers) as ws1,
-                    websockets.connect(u2, additional_headers=join_headers) as ws2,
-                ):
-                    await _drain_until(ws1, "player_connected", player_filter=p1_id)
-                    await _drain_until(ws2, "player_connected", player_filter=p2_id)
-                    await ws1.send(json.dumps({"type": "ready", "ready": True}))
-                    await ws2.send(json.dumps({"type": "ready", "ready": True}))
-                    await _drain_until(ws1, "game_start")
-                    await _drain_until(ws2, "game_start")
-
-                    # Wait for round 0 timeout -> both receive round_next simultaneously without answering
-                    rn1 = await _drain_until(ws1, "round_next")
-                    rn2 = await _drain_until(ws2, "round_next")
-                    assert rn1["round"] == 1
-                    assert rn2["round"] == 1
-
-                    await ws1.send(json.dumps({"type": "surrender"}))
-                    over = await _drain_until(ws2, "game_over")
-                    assert over["room"]["winner"] == p2_id
-            finally:
-                proxy_server.close()
-                await proxy_server.wait_closed()
-
-        asyncio.run(run_proxied())
+@pytest.mark.parametrize("loser", [0, 1])
+def test_http_surrender_both_sides(client, join_client, loser):
+    _, ids, act, state = _match(client, join_client)
+    end = act(loser, "surrender")
+    for action in ("cancel", "surrender", "ready"):
+        assert act(1-loser, action)["end_time"] == end["end_time"]
+    for i in [0, 1]:
+        room = state(i)
+        assert room["status"] == "finished" and room["finish_reason"] == "surrender"
+        assert room["winner"] == ids[1-loser]
 
 
-async def _pipe_proxy(client_reader, client_writer, target_port: int):
-    upstream_reader, upstream_writer = await asyncio.open_connection("127.0.0.1", target_port)
-
-    async def forward(src, dst):
-        try:
-            while True:
-                chunk = await src.read(4096)
-                if not chunk:
-                    break
-                dst.write(chunk)
-                await dst.drain()
-        except Exception:
-            pass
-        finally:
-            try:
-                dst.close()
-            except Exception:
-                pass
-
-    await asyncio.gather(
-        forward(client_reader, upstream_writer),
-        forward(upstream_reader, client_writer),
-        return_exceptions=True,
-    )
+def test_http_timeout_and_simultaneous_finish_behind_proxy(client, join_client):
+    import server
+    client.headers.update({"X-Forwarded-Proto": "https", "X-Forwarded-Host": "geoatlas.sfedu.ru"})
+    rid, ids, act, state = _match(client, join_client)
+    server.active_duel_rooms[rid].round_started_at -= 21
+    with ThreadPoolExecutor(2) as pool:
+        assert [r["current_round"] for r in pool.map(state, (0, 1))] == [1, 1]
+        assert all(p["mistakes"] == 1 for p in state(0)["players"])
+        ends = list(pool.map(lambda i: act(i, "surrender"), (0, 1)))
+    assert ends[0]["winner"] == ends[1]["winner"] in ids
+    assert ends[0]["end_time"] == ends[1]["end_time"]
 
 
 def test_duel_http_polling_full_lifecycle(client, join_client):

@@ -8,7 +8,7 @@ import os
 from typing import Any, Callable
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import HTMLResponse, Response
+from fastapi.responses import Response
 
 from geo_statistics import overlay
 from timeline_core import EXCLUDED_YEARS, aggregate, change, finite
@@ -24,10 +24,6 @@ def register_timeline_routes(app: FastAPI, *, base_dir: str,
     def available_years(bundle: dict[str, Any], region: str, indicator: str) -> list[int]:
         excluded = EXCLUDED_YEARS.get((region, indicator), set())
         return [year for year in bundle["years_by_indicator"].get(indicator, []) if year not in excluded]
-
-    def page() -> HTMLResponse:
-        with open(os.path.join(base_dir, "timeline.html"), encoding="utf-8") as file:
-            return HTMLResponse(file.read(), headers={"Cache-Control": "no-cache, must-revalidate"})
 
     def series(region: str = "rostov", indicator: str = "population_avg", version: int | None = None) -> dict[str, Any]:
         if region not in {"rostov", "krasnodar"}:
@@ -132,7 +128,6 @@ def register_timeline_routes(app: FastAPI, *, base_dir: str,
                         headers={"Content-Disposition": 'attachment; filename="geoatlas-timeline.csv"',
                                  "Cache-Control": "no-store"})
 
-    app.add_api_route("/timeline", page, methods=["GET"], response_class=HTMLResponse)
     app.add_api_route("/api/timeline/catalog", catalog, methods=["GET"])
     app.add_api_route("/api/timeline/series", series, methods=["GET"])
     app.add_api_route("/api/timeline/changes", changes, methods=["GET"])

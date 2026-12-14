@@ -288,10 +288,18 @@
         state.region = region;
         state.hydroBasinId = null;
         if ($('lab-region')) $('lab-region').value = region;
+        const query = 'region=' + encodeURIComponent(region);
+        $('lab-terrain').href = '/maps3d?view=terrain&' + query;
+        $('lab-cover').href = '/analytics?tab=land-cover&' + query;
+        $('lab-satellite').href = '/remote-sensing?' + query;
+        $('lab-hydrology').hidden = true;
+        $('lab-hydrology').removeAttribute('href');
         setNotice('');
         clearTerrainSources();
         const bundle = await ensureBundle(region);
         if (seq !== state.regionSeq) return;
+        if (state.selectedOktmo && !bundle.features.some(f => f.oktmo === state.selectedOktmo))
+            state.selectedOktmo = '';
         const fc = {
             type: 'FeatureCollection',
             features: (bundle.features || []).map((f) => {
@@ -385,6 +393,10 @@
             ]);
             if (seq !== state.regionSeq) return;
             state.availability.hydro = !!(hydroRes?.regions?.[region]?.available);
+            if (state.availability.hydro) {
+                $('lab-hydrology').href = '/hydrology?region=' + encodeURIComponent(region);
+                $('lab-hydrology').hidden = false;
+            }
             state.availability.sentinel = !!(sentRes?.regions?.[region]?.spring?.available);
             state.availability.terrain = tMeta || null;
         } catch (_) {}

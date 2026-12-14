@@ -217,6 +217,20 @@
         .an-ws-stage.ga-ws-fullscreen-active #an-hist-object-card,
         .an-ws-stage.ga-ws-fullscreen-active #an-lc-object-card { max-width: 380px; }
     </style>
+  <style>
+    .tl-workspace.ga-ws-fullscreen-active { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 9999; background: var(--surface, #fff); overflow-y: auto; padding: 12px; }
+    @media (max-width: 900px) {
+      .tl-shell { padding: 10px 12px 24px !important; }
+      .tl-eyebrow, .tl-heading p { display: none; }
+      .tl-heading { margin-bottom: 6px !important; }
+      .tl-heading h2 { font-size: 20px !important; margin: 0 !important; }
+      .tl-controls { flex-wrap: nowrap !important; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
+      .tl-controls::-webkit-scrollbar { display: none; }
+      .tl-controls > * { flex: 0 0 auto; white-space: nowrap; }
+    }
+  </style>
+    <link rel="stylesheet" href="/public/timeline.css">
+    <link rel="stylesheet" href="/public/territory.css">
 </head>
 <body>
     <header class="top-navbar" data-geoatlas-nav></header>
@@ -237,13 +251,24 @@
         <div id="an-ctx-banner"></div>
 
         <div class="tabs-bar" role="tablist" aria-label="Разделы аналитики">
-            <button type="button" class="tab-btn active" role="tab" aria-selected="true" id="tab-btn-historical" data-an-tab="tab-historical" onclick="switchAnalyticsTab('tab-historical')">🕰️ Исторические карты</button>
-            <button type="button" class="tab-btn" role="tab" aria-selected="false" id="tab-btn-landcover" data-an-tab="tab-land-cover" onclick="switchAnalyticsTab('tab-land-cover')">🛰️ Земной покров</button>
-            <button type="button" class="tab-btn" role="tab" aria-selected="false" id="tab-btn-compare" data-an-tab="tab-compare" onclick="switchAnalyticsTab('tab-compare')">⚖️ Сравнение территорий</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" id="tab-btn-overview" data-an-tab="tab-overview" onclick="switchAnalyticsTab('tab-overview')">Обзор</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" id="tab-btn-statistics" data-an-tab="tab-statistics" onclick="switchAnalyticsTab('tab-statistics')">Статистика</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" id="tab-btn-compare" data-an-tab="tab-compare" onclick="switchAnalyticsTab('tab-compare')">Сравнение</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" id="tab-btn-timeline" data-an-tab="tab-timeline" onclick="switchAnalyticsTab('tab-timeline')">Динамика во времени</button>
+            <button type="button" class="tab-btn active" role="tab" aria-selected="true" id="tab-btn-historical" data-an-tab="tab-historical" onclick="switchAnalyticsTab('tab-historical')">Тематическая карта</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" id="tab-btn-landcover" data-an-tab="tab-land-cover" onclick="switchAnalyticsTab('tab-land-cover')">Земной покров</button>
         </div>
+
+        <!-- timeline-panel -->
 
         <!-- 1. ИСТОРИЧЕСКИЕ КАРТЫ -->
         <section id="tab-historical" class="card">
+            <div id="an-place">
+                <label for="an-territory">Муниципалитет</label>
+                <select id="an-territory" class="ctrl-input"></select>
+                <a id="an-passport" hidden>Открыть паспорт на карте</a>
+            </div>
+            <div id="an-summary" hidden></div>
             <div id="hist-geom-warning" class="err-banner" style="display:none;"></div>
             <button type="button" class="btn mobile-filter-toggle" onclick="toggleMobileParams('hist-params')">⚙️ Параметры исследования</button>
             <div class="workspace-grid">
@@ -296,6 +321,10 @@
                         </div>
                         <div id="hist-map" class="map-box"></div>
                         <div id="an-hist-object-card"></div>
+                    </div>
+                    <div id="an-statistics" hidden>
+                        <label>Фильтр по названию или ОКТМО <input type="search" class="ctrl-input" id="an-filter"></label>
+                        <table><caption id="an-caption"></caption><thead><tr><th>Территория</th><th>ОКТМО</th><th>Значение</th></tr></thead><tbody id="an-rows"></tbody></table>
                     </div>
                     <div id="hist-status-badges" class="status-badges"></div>
                     <div id="hist-nominal-warning" class="warn-banner" style="display:none;"></div>
@@ -432,6 +461,7 @@
     </main>
 
     <footer class="ga-site-footer" data-geoatlas-footer="compact"></footer>
+    <script src="/public/timeline.js"></script>
     <script src="/public/analytics.js"></script>
 </body>
 </html>

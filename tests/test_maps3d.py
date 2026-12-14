@@ -36,7 +36,10 @@ def test_maps3d_shared_navigation_links(anon_client):
     admin_html = (BASE_DIR / "admin.html").read_text(encoding="utf-8")
     assert 'class="top-navbar" data-geoatlas-nav' in admin_html
     nav_js = (BASE_DIR / "public" / "nav.js").read_text(encoding="utf-8")
-    assert nav_js.count("link('/maps3d', 'maps3d'") == 2  # desktop menu and mobile drawer
+    # The route has one definition and two render targets.
+    assert nav_js.count("['/maps3d','maps3d',") == 1
+    assert nav_js.count("${workspaceMenu(false)}") == 1
+    assert nav_js.count("${workspaceMenu(true)}") == 1
 
 
 def test_maps3d_javascript_contract(client):
