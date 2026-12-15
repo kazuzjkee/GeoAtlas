@@ -650,101 +650,11 @@
         }
     }
 
-    const ROLE_LABELS = {
-        student: 'Студент',
-        teacher: 'Преподаватель',
-        dean: 'Деканат',
-        admin: 'Администратор',
-    };
-
-    async function openStudentProfileModal() {
-        const modal = document.getElementById('student-dashboard-modal');
-        if (!modal) return;
-        let user = null;
-        try {
-            const res = await fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store' });
-            if (res.ok) {
-                const data = await res.json();
-                user = data && data.user;
-            }
-        } catch (_) {}
-        if (!user) {
-            location.href = '/login';
-            return;
-        }
-        const nameEl = document.getElementById('sdm-user-name');
-        const roleEl = document.getElementById('sdm-role-pill');
-        const metaEl = document.getElementById('sdm-user-meta');
-        const adminLink = document.getElementById('sdm-admin-link');
-        if (nameEl) nameEl.textContent = user.full_name || user.name || 'Пользователь';
-        if (roleEl) roleEl.textContent = ROLE_LABELS[user.role] || 'Пользователь';
-        if (metaEl) metaEl.textContent = [user.group, user.email].filter(Boolean).join(' · ');
-        if (adminLink) adminLink.hidden = user.role !== 'admin';
-        modal.querySelectorAll('[data-sdm-student]').forEach(link => { link.hidden = user.role !== 'student'; });
-        modal.hidden = false;
-        modal.style.display = 'flex';
-        document.body.classList.add('modal-open');
-        document.getElementById('sdm-close-btn')?.focus();
-    }
-
-    function closeStudentProfileModal() {
-        const modal = document.getElementById('student-dashboard-modal');
-        if (!modal) return;
-        modal.style.display = 'none';
-        document.body.classList.remove('modal-open');
-        const badge = document.getElementById('student-profile-badge');
-        if (badge && !badge.hidden) badge.focus();
-    }
-
-    async function logoutStudent() {
-        try {
-            await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
-        } catch (_) {}
-        try {
-            localStorage.removeItem('sfeduStudent');
-        } catch (_) {}
-        closeStudentProfileModal();
-        if (typeof window.syncGeoAtlasHeaderAuth === 'function') {
-            window.syncGeoAtlasHeaderAuth(null);
-        }
-        const authBtn = document.getElementById('auth-top-btn');
-        const profileBadge = document.getElementById('student-profile-badge');
-        const notifLink = document.getElementById('ga-notification-link');
-        const notifCount = document.getElementById('ga-notification-count');
-        if (authBtn) { authBtn.hidden = false; authBtn.style.removeProperty('display'); }
-        if (profileBadge) profileBadge.hidden = true;
-        if (notifLink) notifLink.hidden = true;
-        if (notifCount) notifCount.hidden = true;
-    }
-
-    function initProfileModalEvents() {
-        const modal = document.getElementById('student-dashboard-modal');
-        if (!modal) return;
-        document.getElementById('sdm-close-btn')?.addEventListener('click', closeStudentProfileModal);
-        document.getElementById('sdm-dismiss-btn')?.addEventListener('click', closeStudentProfileModal);
-        document.getElementById('sdm-logout-btn')?.addEventListener('click', logoutStudent);
-        modal.addEventListener('click', (e) => {
-            if (e.target === modal) closeStudentProfileModal();
-        });
-        document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape' && modal.style.display !== 'none') {
-                e.preventDefault();
-                closeStudentProfileModal();
-            }
-        });
-    }
-
-    window.openStudentProfileModal = openStudentProfileModal;
-    window.openStudentDashboardModal = openStudentProfileModal;
-    window.closeStudentProfileModal = closeStudentProfileModal;
-    window.closeStudentDashboardModal = closeStudentProfileModal;
-    window.logoutStudent = logoutStudent;
     window.goToSlide = goToSlide;
     window.setupSlidePresentationController = setupSlidePresentationController;
 
     document.addEventListener('DOMContentLoaded', () => {
         setupSlidePresentationController();
-        initProfileModalEvents();
         initHeroBackgroundMap();
         initRegionSearch();
         loadHomeSummary();

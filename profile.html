@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Личный кабинет — GeoAtlas</title>
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
+    <link rel="stylesheet" href="/public/design-system.css">
+    <link rel="stylesheet" href="/public/nav.css">
+    <link rel="stylesheet" href="/public/profile.css">
+    <script src="/public/theme.js"></script>
+    <script src="/public/nav.js" defer></script>
+    <script src="/public/profile.js" defer></script>
+</head>
+<body>
+    <header class="top-navbar" data-geoatlas-nav></header>
+    <main id="ga-main" class="pw" tabindex="-1">
+        <aside>
+            <div class="pw-id">
+                <span id="pw-initials" aria-hidden="true"></span>
+                <div><h1 id="pw-user">Личный кабинет</h1><p id="pw-role"></p></div>
+            </div>
+            <p id="pw-meta"></p>
+            <nav id="pw-sections" aria-label="Разделы личного кабинета">
+                <a href="#overview">Обзор</a>
+                <a href="#achievements">Достижения</a>
+                <a href="#statistics">Статистика</a>
+                <a href="#duels">Дуэли</a>
+                <a href="#projects">Мои проекты</a>
+                <a href="#education">Обучение</a>
+                <a href="#settings">Настройки</a>
+            </nav>
+        </aside>
+        <div class="pw-content">
+            <p class="pw-kicker">GeoAtlas · Личный кабинет</p>
+            <p id="profile-error" role="alert" hidden></p>
+            <section id="pw-view" aria-labelledby="pw-heading">
+                <h2 tabindex="-1" id="pw-heading">Обзор</h2>
+                <div id="pw-body"><p role="status">Загружаем результаты…</p></div>
+            </section>
+        </div>
+    </main>
+</body>
+</html>

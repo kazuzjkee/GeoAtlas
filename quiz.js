@@ -4399,15 +4399,6 @@ function handleMapClick(lat, lon, question) {
         pointsAwarded = 3;
         message = `Идеально! (${distance.toFixed(0)} км) +3 очка!`;
         badgeType = 'success';
-        window._consecutiveSniperCount = (window._consecutiveSniperCount || 0) + 1;
-        if (window._consecutiveSniperCount >= 3) {
-            unlockAchievement('sniper');
-        }
-    } else {
-        window._consecutiveSniperCount = 0;
-    }
-    if (distance <= 15) {
-        // already handled
     } else if (distance <= 40) {
         pointsAwarded = 2;
         message = `Хорошо! (${distance.toFixed(0)} км) +2 очка!`;
@@ -5207,11 +5198,6 @@ function saveResult(accuracy, wasExam = false, token = '', violations = 0, examS
     }
 
     if (wasExam) displayStatus = 'Непроверенная тренировка';
-    const hasZeroMistakes = (!currentSessionMistakes || currentSessionMistakes.length === 0) && (maxPossibleScore || 0) > 0;
-    if (accuracy === 100 || hasZeroMistakes) {
-        unlockAchievement('cartographer');
-    }
-
     const storageKey = getResultsStorageKey();
     const results = JSON.parse(localStorage.getItem(storageKey) || '[]');
     const submissionId = 'sub_' + Date.now() + '_' + Math.random().toString(36).slice(2, 10);
@@ -5302,29 +5288,6 @@ function saveResult(accuracy, wasExam = false, token = '', violations = 0, examS
         });
     }
 
-    // Проверка условий достижений
-    // Speedrunner: сдача быстрее половины лимита времени при точности > 80%
-    const totalAllowedTime = wasExam ? ((window.currentSyncTimeLimit || 10) * 60) : (totalQuestions * 20);
-    if (totalAllowedTime > 0 && timeSec <= (totalAllowedTime / 2) && accuracy > 80) {
-        unlockAchievement('speedrunner');
-    }
-
-    // Hydrologist: 100% точность в викторине по рекам
-    const isRiverQuiz = (currentQuiz === 'river' || (examCategory && examCategory.toLowerCase().includes('рек')) || (currentQuiz && currentQuiz.toLowerCase().includes('рек')));
-    if (isRiverQuiz && accuracy === 100) {
-        unlockAchievement('hydrologist');
-    }
-
-    // Geo-erudite: максимальный балл в комплексном экзамене
-    const isMixedExam = wasExam && (examCategory === 'mixed' || String(examCategory).toLowerCase().includes('комплекс'));
-    if (isMixedExam && accuracy === 100) {
-        unlockAchievement('geo_erudite');
-    }
-
-    // Steel nerves: 100% точность без нарушений Anti-Cheat
-    if (wasExam && accuracy === 100 && violations === 0) {
-        unlockAchievement('steel_nerves');
-    }
 }
 
 let globalLeaderboardCache = [];
@@ -5542,7 +5505,6 @@ async function logoutStudent() {
     localStorage.removeItem('sfeduStudent');
     localStorage.removeItem('activeExamSession');
     localStorage.removeItem('rostovQuizResults');
-    localStorage.removeItem('geoatlas_achievements');
     if ('caches' in window) {
         const keys = await caches.keys();
         await Promise.all(keys.filter(key => key.startsWith('geoatlas-')).map(key => caches.delete(key)));
@@ -5677,8 +5639,6 @@ function ensureQuizMapTitleAndEsc() {
             if (wm && wm.style.display !== 'none' && typeof closeWelcomeModal === 'function') closeWelcomeModal();
             const am = document.getElementById('adaptive-modal');
             if (am && am.style.display !== 'none' && typeof closeAdaptiveModal === 'function') closeAdaptiveModal();
-            const pm = document.getElementById('student-dashboard-modal') || document.getElementById('student-achievements-modal');
-            if (pm && pm.style.display !== 'none' && typeof closeStudentProfileModal === 'function') closeStudentProfileModal();
             const hm = document.getElementById('weakness-heatmap-modal');
             if (hm) hm.remove();
             const lbm = document.getElementById('quiz-leaderboard-modal');
@@ -6325,476 +6285,9 @@ async function checkAndApplySyncExamSession() {
 }
 
 
-// Achievements
-var GEOATLAS_ACHIEVEMENTS = [
-    {
-        id: 'first_steps',
-        aliasIds: ['kuban_expert'],
-        icon: '🌱',
-        title: 'Первые шаги',
-        desc: 'Успешно завершить свое первое тестирование с результатом от 80%'
-    },
-    {
-        id: 'geo_erudite',
-        aliasIds: ['erudite'],
-        icon: '🧠',
-        title: 'Краевед-отличник',
-        desc: 'Набрать максимальный балл в комплексном контрольном срезе'
-    },
-    {
-        id: 'sniper',
-        icon: '🎯',
-        title: 'Снайпер по райцентрам',
-        desc: '3 раза подряд указать центр района с погрешностью менее 15 км'
-    },
-    {
-        id: 'hydrologist',
-        icon: '🌊',
-        title: 'Мастер топонимики',
-        desc: 'Безошибочно определить все водные артерии и ключевые объекты гидрографии'
-    },
-    {
-        id: 'speedrunner',
-        icon: '⚡',
-        title: 'Быстрый ум',
-        desc: 'Сдать любой тест быстрее половины отведенного времени при точности > 80%'
-    },
-    {
-        id: 'steel_nerves',
-        icon: '🛡️',
-        title: 'Неудержимый',
-        desc: 'Сдать экзамен на 100% без единого срабатывания системы Anti-Cheat'
-    },
-    {
-        id: 'don_master',
-        icon: '🏆',
-        title: 'Абсолютный триумф',
-        desc: 'Сдать тестирование по Ростовской области или полигону РФ на 100% баллов'
-    },
-    {
-        id: 'cartographer',
-        icon: '🧩',
-        title: 'Картографический гроссмейстер',
-        desc: 'Собрать пазл региона с точностью 100% без штрафов'
-    },
-    {
-        id: 'duel_master',
-        icon: '⚔️',
-        title: 'Гладиатор дуэлей',
-        desc: 'Одержать победу в PvP-дуэли 1 на 1 против другого студента'
-    }
-];
-
-function getUnlockedAchievements() {
-    try {
-        const raw = localStorage.getItem('geoatlas_achievements');
-        return raw ? JSON.parse(raw) : {};
-    } catch(e) {
-        return {};
-    }
-}
-
-function unlockAchievement(achievementId) {
-    const ach = GEOATLAS_ACHIEVEMENTS.find(a => a.id === achievementId || (a.aliasIds && a.aliasIds.includes(achievementId)));
-    if (!ach) return;
-
-    const current = getUnlockedAchievements();
-    if (current[ach.id] || (ach.aliasIds && ach.aliasIds.some(aid => current[aid]))) return;
-
-    const dateStr = new Date().toLocaleDateString('ru-RU');
-    current[ach.id] = {
-        unlockedAt: dateStr,
-        timestamp: Date.now()
-    };
-    if (ach.aliasIds) {
-        ach.aliasIds.forEach(aid => {
-            current[aid] = current[ach.id];
-        });
-    }
-    try {
-        localStorage.setItem('geoatlas_achievements', JSON.stringify(current));
-    } catch(e) {}
-
-    showAchievementToast(ach);
-}
-
-function showAchievementToast(ach) {
-    let container = document.getElementById('geoatlas-achievement-toast-container');
-    if (!container) {
-        container = document.createElement('div');
-        container.id = 'geoatlas-achievement-toast-container';
-        container.style.cssText = 'position: fixed; bottom: 25px; right: 25px; z-index: 999999; display: flex; flex-direction: column; gap: 12px; pointer-events: none;';
-        document.body.appendChild(container);
-    }
-
-    const toast = document.createElement('div');
-    toast.className = 'achievement-toast-card';
-    toast.style.cssText = 'pointer-events: auto; min-width: 320px; max-width: 400px; background: linear-gradient(135deg, #1E1B4B 0%, #0F172A 100%); border: 2px solid #F59E0B; border-radius: 16px; padding: 16px 20px; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5), 0 0 25px rgba(245, 158, 11, 0.4); display: flex; align-items: center; gap: 16px; color: #F8FAFC; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; transform: translateX(120%); transition: transform 0.45s cubic-bezier(0.175, 0.885, 0.32, 1.275), opacity 0.4s ease; opacity: 0;';
-
-    toast.innerHTML = `
-        <div style="font-size: 38px; flex-shrink: 0; filter: drop-shadow(0 0 10px rgba(245, 158, 11, 0.6));">${ach.icon}</div>
-        <div style="flex: 1;">
-            <div style="font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; color: #FBBF24;">✨ Достижение разблокировано!</div>
-            <div style="font-size: 16px; font-weight: 700; color: #FFFFFF; margin-top: 2px;">${ach.title}</div>
-            <div style="font-size: 12px; color: #94A3B8; margin-top: 3px; line-height: 1.3;">${ach.desc}</div>
-        </div>
-    `;
-
-    container.appendChild(toast);
-
-    try {
-        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-        const now = audioCtx.currentTime;
-        [523.25, 659.25, 783.99, 1046.50].forEach((freq, i) => {
-            const osc = audioCtx.createOscillator();
-            const gain = audioCtx.createGain();
-            osc.type = 'triangle';
-            osc.frequency.setValueAtTime(freq, now + i * 0.08);
-            gain.gain.setValueAtTime(0.12, now + i * 0.08);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.08 + 0.35);
-            osc.connect(gain);
-            gain.connect(audioCtx.destination);
-            osc.start(now + i * 0.08);
-            osc.stop(now + i * 0.08 + 0.35);
-        });
-    } catch(e) {}
-
-    setTimeout(() => {
-        toast.style.transform = 'translateX(0)';
-        toast.style.opacity = '1';
-    }, 50);
-
-    setTimeout(() => {
-        toast.style.transform = 'translateX(120%)';
-        toast.style.opacity = '0';
-        setTimeout(() => {
-            if (toast.parentNode) toast.parentNode.removeChild(toast);
-        }, 500);
-    }, 5000);
-}
-
-async function openStudentProfileModal() {
-    await syncQuizAuthSession();
-    const student = getCurrentStudentInfo();
-    if (!student || !student.email) {
-        goToMainAuth();
-        return;
-    }
-
-    document.body.classList.add('modal-open');
-    document.body.style.overflow = 'hidden';
-
-    const brand = window.GEOATLAS_BRANDING || { university_short: 'ЮФУ', allowed_email_domain: 'sfedu.ru' };
-    const studentName = student.name || student.full_name || 'Пользователь';
-    const studentGroup = student.group || '';
-    const studentEmail = student.email;
-
-    let modal = document.getElementById('student-dashboard-modal') || document.getElementById('student-achievements-modal');
-    if (!modal) {
-        modal = document.createElement('div');
-        modal.id = 'student-dashboard-modal';
-        modal.className = 'app-modal-overlay';
-        modal.style.cssText = 'position: fixed; inset: 0; background: rgba(15, 23, 42, 0.88); backdrop-filter: blur(10px); z-index: 99999; display: flex; align-items: center; justify-content: center; padding: 16px; overflow-y: auto;';
-        modal.onclick = (e) => {
-            if (e.target === modal) closeStudentProfileModal();
-        };
-        modal.addEventListener('wheel', (e) => {
-            e.stopPropagation();
-        }, { passive: true });
-        document.body.appendChild(modal);
-    }
-
-    modal.style.display = 'flex';
-
-    if (['teacher', 'admin', 'dean'].includes(student.role)) {
-        const roleLabels = { teacher: 'Преподаватель', admin: 'Администратор', dean: 'Руководитель / Деканат' };
-        const roleLabel = roleLabels[student.role] || student.role;
-        const canAdmin = student.role === 'admin' || student.role === 'dean';
-        modal.innerHTML = `
-            <div style="background: #0B1120; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 24px; max-width: 620px; width: 100%; padding: 26px; box-shadow: 0 25px 60px rgba(0, 0, 0, 0.85); color: #F8FAFC; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
-                <div style="display:flex;justify-content:space-between;align-items:flex-start;border-bottom:1px solid rgba(255,255,255,0.1);padding-bottom:16px;margin-bottom:18px;gap:12px;">
-                    <div>
-                        <div style="font-size:20px;font-weight:800;color:#FFFFFF;">${escapeHtml(studentName)}</div>
-                        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:6px;font-size:12px;">
-                            <span style="background:rgba(37,99,235,0.2);border:1px solid rgba(37,99,235,0.45);color:#93C5FD;padding:2px 8px;border-radius:6px;">🏛️ ${escapeHtml(roleLabel)}</span>
-                            <span style="background:rgba(255,255,255,0.06);border:1px solid rgba(255,255,255,0.14);color:#CBD5E1;padding:2px 8px;border-radius:6px;">✉️ ${escapeHtml(studentEmail)}</span>
-                        </div>
-                    </div>
-                    <button onclick="closeStudentProfileModal()" style="background:rgba(255,255,255,0.05);border:1px solid rgba(255,255,255,0.1);color:#94A3B8;font-size:22px;width:34px;height:34px;border-radius:8px;cursor:pointer;">&times;</button>
-                </div>
-                <p style="color:#CBD5E1;font-size:13.5px;line-height:1.5;margin:0 0 18px;">Управление группами, заданиями и проверкой работ доступно в кабинете преподавателя.</p>
-                <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px;">
-                    <a href="/education" class="btn btn-primary" style="text-decoration:none;">🎓 Учебные группы и задания</a>
-                    <a href="/atlases" class="btn btn-secondary" style="text-decoration:none;color:#E2E8F0;">📚 Учебные атласы</a>
-                    ${canAdmin ? '<a href="/admin" class="btn btn-secondary" style="text-decoration:none;color:#E2E8F0;">⚙️ Панель администратора</a>' : ''}
-                </div>
-                <div style="display:flex;justify-content:space-between;align-items:center;border-top:1px solid rgba(255,255,255,0.1);padding-top:14px;">
-                    <button onclick="logoutStudent(); closeStudentProfileModal();" class="btn btn-secondary" style="border-color:rgba(239,68,68,0.4);color:#FCA5A5;font-size:12.5px;padding:8px 16px;">🚪 Выйти из аккаунта</button>
-                    <button onclick="closeStudentProfileModal()" class="btn btn-secondary" style="font-size:13px;padding:8px 20px;">Закрыть</button>
-                </div>
-            </div>
-        `;
-        return;
-    }
-
-    const isRussiaEnabled = Boolean(window.GEOATLAS_FEATURES && window.GEOATLAS_FEATURES.russia_map_enabled);
-    const loadingRegions = {
-        rostov: { status: 'Загрузка...', avg_accuracy: null, tests_count: '…' },
-        krasnodar: { status: 'Загрузка...', avg_accuracy: null, tests_count: '…' }
-    };
-    if (isRussiaEnabled) {
-        loadingRegions.russia = { status: 'Загрузка...', avg_accuracy: null, tests_count: '…' };
-    }
-    renderQuizDashboardContent(modal, {
-        student: { name: studentName, group: studentGroup, email: studentEmail },
-        stats: { total_tests: '…', avg_accuracy: null, integrity: null },
-        regions: loadingRegions,
-        recent_history: [],
-        loading: true
-    });
-
-    let dashboardError = 'Не удалось загрузить учебную статистику';
-    try {
-        const res = await fetch(`/api/student/dashboard?email=${encodeURIComponent(studentEmail)}&name=${encodeURIComponent(studentName)}`);
-        if (res.ok) {
-            const data = await res.json();
-            renderQuizDashboardContent(modal, { ...data, loading: false });
-            return;
-        }
-        dashboardError = res.status === 401 || res.status === 403 ? 'Нет доступа к учебной статистике' : `Ошибка сервера (${res.status})`;
-    } catch(e) {
-        dashboardError = 'Ошибка сети при загрузке статистики';
-    }
-
-    renderQuizDashboardContent(modal, {
-        student: { name: studentName, group: studentGroup, email: studentEmail },
-        stats: { total_tests: null, avg_accuracy: null, integrity: null },
-        regions: loadingRegions,
-        recent_history: [],
-        loading: false,
-        error: dashboardError
-    });
-}
-
-function renderQuizDashboardContent(modal, data) {
-    const brand = window.GEOATLAS_BRANDING || { university_short: 'ЮФУ' };
-    const unlocked = getUnlockedAchievements();
-    const unlockedCount = Object.keys(unlocked).length;
-    const totalCount = GEOATLAS_ACHIEVEMENTS.length;
-    const progressPct = Math.round((unlockedCount / totalCount) * 100);
-
-    const stats = data.stats || {};
-    const totalTests = stats.total_tests ?? 0;
-    const avgAccuracy = stats.avg_accuracy;
-    const integrity = stats.integrity ?? 100;
-    const accuracyColor = avgAccuracy >= 80 ? '#34D399' : (avgAccuracy >= 60 ? '#FBBF24' : '#F87171');
-
-    let achCardsHtml = '';
-    GEOATLAS_ACHIEVEMENTS.forEach(ach => {
-        const isUnlocked = !!unlocked[ach.id] || (ach.aliasIds && ach.aliasIds.some(aid => !!unlocked[aid]));
-        const unlockInfo = unlocked[ach.id] || (ach.aliasIds && ach.aliasIds.map(aid => unlocked[aid]).find(Boolean)) || {};
-        const cardStyle = isUnlocked
-            ? 'background: linear-gradient(145deg, rgba(245, 158, 11, 0.16), rgba(30, 41, 59, 0.9)); border: 1.5px solid #F59E0B; box-shadow: 0 0 16px rgba(245, 158, 11, 0.22); opacity: 1;'
-            : 'background: rgba(15, 23, 42, 0.6); border: 1px dashed rgba(255, 255, 255, 0.18); opacity: 0.45; filter: grayscale(1);';
-        const badgeHtml = isUnlocked
-            ? `<span style="background: rgba(245, 158, 11, 0.2); color: #FBBF24; border: 1px solid #F59E0B; padding: 2px 7px; border-radius: 6px; font-size: 10.5px; font-weight: 700;">Разблокировано • ${escapeHtml(unlockInfo.unlockedAt || 'OK')}</span>`
-            : `<span style="background: rgba(255, 255, 255, 0.05); color: #94A3B8; border: 1px solid rgba(255, 255, 255, 0.1); padding: 2px 7px; border-radius: 6px; font-size: 10.5px;">🔒 Закрыто</span>`;
-
-        achCardsHtml += `
-            <div style="${cardStyle} border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 8px;">
-                <div style="display: flex; justify-content: space-between; align-items: center;">
-                    <div style="font-size: 26px;">${ach.icon}</div>
-                    ${badgeHtml}
-                </div>
-                <div>
-                    <div style="font-size: 14px; font-weight: 700; color: #F8FAFC;">${escapeHtml(ach.title)}</div>
-                    <div style="font-size: 11.5px; color: #94A3B8; margin-top: 3px; line-height: 1.35;">${escapeHtml(ach.desc)}</div>
-                </div>
-            </div>
-        `;
-    });
-
-    const regionsData = data.regions || {};
-    const isRussiaEnabled = Boolean(window.GEOATLAS_FEATURES && window.GEOATLAS_FEATURES.russia_map_enabled);
-    const regionList = [
-        {
-            key: 'rostov',
-            name: 'Ростовская область',
-            tag: 'Пилотный полигон ЮФО • 55 районов',
-            icon: '🌻',
-            url: 'rostov_quiz_map.html',
-            gradient: 'linear-gradient(90deg, #2563EB, #10B981)',
-            data: regionsData.rostov || { avg_accuracy: null, tests_count: 0, status: 'Нет данных' }
-        },
-        {
-            key: 'krasnodar',
-            name: 'Краснодарский край',
-            tag: 'Кубань и Черноморье • 44 округа',
-            icon: '🍇',
-            url: 'krasnodar_quiz_map.html',
-            gradient: 'linear-gradient(90deg, #F59E0B, #10B981)',
-            data: regionsData.krasnodar || { avg_accuracy: null, tests_count: 0, status: 'Нет данных' }
-        }
-    ];
-    if (isRussiaEnabled) {
-        regionList.push({
-            key: 'russia',
-            name: 'Российская Федерация',
-            tag: 'Общероссийский срез • 89 субъектов',
-            icon: '🇷🇺',
-            url: 'russia_quiz_map.html',
-            gradient: 'linear-gradient(90deg, #6366F1, #38BDF8)',
-            data: regionsData.russia || { avg_accuracy: null, tests_count: 0, status: 'Нет данных' }
-        });
-    }
-
-    let regionsHtml = regionList.map(r => {
-        const reg = r.data;
-        const acc = reg.avg_accuracy;
-        const status = reg.status || 'Нет данных';
-        return `
-            <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 14px; padding: 14px 18px; display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;">
-                    <div style="display: flex; align-items: center; gap: 8px;">
-                        <span style="font-size: 20px;">${r.icon}</span>
-                        <div>
-                            <span style="font-size: 14.5px; font-weight: 700; color: #F1F5F9;">${escapeHtml(r.name)}</span>
-                            <div style="font-size: 11.5px; color: #64748B;">${escapeHtml(r.tag)}</div>
-                        </div>
-                    </div>
-                    <span style="font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 6px; background: rgba(16, 185, 129, 0.18); color: #34D399; border: 1px solid rgba(16, 185, 129, 0.4);">${escapeHtml(status)}</span>
-                </div>
-                <div style="width: 100%; height: 9px; background: rgba(255, 255, 255, 0.08); border-radius: 999px; overflow: hidden;">
-                    <div style="width: ${acc ?? 0}%; height: 100%; background: ${r.gradient}; border-radius: 999px;"></div>
-                </div>
-                <div style="display: flex; justify-content: space-between; align-items: center; font-size: 12px; color: #94A3B8;">
-                    <span>Точность: <strong style="color: #FFFFFF;">${acc == null ? 'Нет данных' : acc + '%'}</strong> • Попыток: <strong>${reg.tests_count ?? 0}</strong></span>
-                    <a href="${r.url}" class="btn btn-secondary" style="font-size: 11px; padding: 3px 8px; border-radius: 6px; text-decoration: none; color: #E2E8F0;">К карте →</a>
-                </div>
-            </div>
-        `;
-    }).join('');
-
-    let historyRowsHtml = '';
-    const history = data.recent_history || [];
-    if (history.length > 0) {
-        historyRowsHtml = history.map(item => `
-            <tr>
-                <td style="font-size: 11px; color: #94A3B8; padding: 8px;">${escapeHtml(item.date || '—')}</td>
-                <td style="font-weight: 600; color: #FFFFFF; padding: 8px;">${escapeHtml(item.quiz_type || 'Тестирование')}<br><small style="color: #94A3B8;">Регион: ${escapeHtml(({ rostov: 'Ростовская область', krasnodar: 'Краснодарский край', russia: 'Россия' })[item.region] || 'Не определено')} · ${escapeHtml(item.verification_status === 'verified_exam' ? 'Проверено' : 'Тренировка / непроверено')}</small></td>
-                <td style="padding: 8px;">${escapeHtml(item.score)} / ${escapeHtml(item.max_score || 10)}</td>
-                <td style="padding: 8px; font-weight: 700; color: ${(item.accuracy >= 80) ? '#34D399' : (item.accuracy >= 60 ? '#FBBF24' : '#F87171')};">${escapeHtml(item.accuracy)}%</td>
-                <td style="color: #94A3B8; font-size: 12px; padding: 8px;">${escapeHtml(item.time_spent || '—')}</td>
-                <td style="padding: 8px;"><span style="font-size: 11px; padding: 2px 6px; border-radius: 4px; background: rgba(16, 185, 129, 0.15); color: #34D399;">${item.violations ? '⚠️ ' + item.violations + ' нар.' : '🛡️ Чисто'}</span></td>
-            </tr>
-        `).join('');
-    } else {
-        historyRowsHtml = `<tr><td colspan="6" style="text-align: center; color: #64748B; padding: 18px 8px;">История прохождений пока пуста. Пройдите любой тест, чтобы зафиксировать результат.</td></tr>`;
-    }
-
-    modal.innerHTML = `
-        <div style="background: #0B1120; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 24px; max-width: 860px; width: 100%; max-height: 90vh; overflow-y: auto; padding: 26px; box-shadow: 0 25px 60px rgba(0, 0, 0, 0.85); color: #F8FAFC; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
-            <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 1px solid rgba(255, 255, 255, 0.1); padding-bottom: 18px; margin-bottom: 20px;">
-                <div style="display: flex; align-items: center; gap: 16px;">
-                    <div style="width: 54px; height: 54px; border-radius: 14px; background: linear-gradient(135deg, var(--primary, #2563EB), var(--accent-exam, #7C3AED)); display: flex; align-items: center; justify-content: center; font-size: 26px;">🎓</div>
-                    <div>
-                        <div style="font-size: 22px; font-weight: 800; color: #FFFFFF; line-height: 1.25; margin-bottom: 4px;">${escapeHtml(data.student.name)}</div>
-                        <div style="display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 12px;">
-                            <span style="background: rgba(37, 99, 235, 0.16); border: 1px solid rgba(37, 99, 235, 0.4); color: #93C5FD; padding: 2px 8px; border-radius: 6px;">👥 ${escapeHtml(data.student.group || 'Группа не указана')}</span>
-                            <span style="background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.14); color: #CBD5E1; padding: 2px 8px; border-radius: 6px;">✉️ ${escapeHtml(data.student.email || '')}</span>
-                            <span style="background: rgba(16, 185, 129, 0.16); border: 1px solid rgba(16, 185, 129, 0.4); color: #6EE7B7; padding: 2px 8px; border-radius: 6px;">🛡️ Верифицирован (${escapeHtml(brand.university_short || 'ВУЗ')})</span>
-                        </div>
-                    </div>
-                </div>
-                <button onclick="closeStudentProfileModal()" style="background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1); color: #94A3B8; font-size: 24px; width: 34px; height: 34px; border-radius: 8px; cursor: pointer;">&times;</button>
-            </div>
-
-            ${data.error ? `<div role="alert" style="padding: 12px; margin-bottom: 16px; border: 1px solid #F87171; border-radius: 10px;">${escapeHtml(data.error)} <button type="button" onclick="openStudentProfileModal()">Повторить</button></div>` : ''}
-
-            <!-- МИНИ-KPI -->
-            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 22px;">
-                <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 12px;">
-                    <div style="font-size: 11px; color: #94A3B8; text-transform: uppercase;">📝 Всего тестов</div>
-                    <div style="font-size: 22px; font-weight: 800; color: #FFFFFF; margin-top: 4px;">${totalTests ?? 'Нет данных'}</div>
-                </div>
-                <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 12px;">
-                    <div style="font-size: 11px; color: #94A3B8; text-transform: uppercase;">🎯 Точность</div>
-                    <div style="font-size: 22px; font-weight: 800; color: ${accuracyColor}; margin-top: 4px;">${avgAccuracy == null ? 'Нет данных' : avgAccuracy + '%'}</div>
-                </div>
-                <div style="background: rgba(255, 255, 255, 0.03); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 12px; padding: 12px;">
-                    <div style="font-size: 11px; color: #94A3B8; text-transform: uppercase;">🏆 Ачивки</div>
-                    <div style="font-size: 22px; font-weight: 800; color: #F59E0B; margin-top: 4px;">${unlockedCount} / ${totalCount}</div>
-                </div>
-            </div>
-
-            ${data.stats?.result_categories ? `<p style="font-size: 12px; color: #CBD5E1; margin: -10px 0 20px;">Подтверждённые: ${data.stats.result_categories.verified_exam}; тренировки: ${data.stats.result_categories.practice_unverified}; исторические / непроверенные: ${data.stats.result_categories.legacy_unverified}. Порог освоения: ${data.stats.mastery_threshold_pct}% средней точности.</p>` : ''}
-
-            <!-- РЕГИОНЫ -->
-            <div style="margin-bottom: 22px;">
-                <h4 style="font-size: 14.5px; font-weight: 700; color: #F8FAFC; margin: 0 0 10px 0;">🗺️ Освоение учебных регионов</h4>
-                ${regionsHtml}
-            </div>
-
-            <!-- ВИТРИНА АЧИВОК -->
-            <div style="margin-bottom: 22px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-                    <h4 style="font-size: 14.5px; font-weight: 700; color: #F8FAFC; margin: 0;">🏅 Витрина достижений (${unlockedCount} из ${totalCount})</h4>
-                    <span style="font-size: 12px; color: #F59E0B; font-weight: 700;">${progressPct}%</span>
-                </div>
-                <div style="width: 100%; height: 6px; background: rgba(255, 255, 255, 0.08); border-radius: 999px; overflow: hidden; margin-bottom: 12px;">
-                    <div style="width: ${progressPct}%; height: 100%; background: linear-gradient(90deg, #F59E0B, #10B981);"></div>
-                </div>
-                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px;">
-                    ${achCardsHtml}
-                </div>
-            </div>
-
-            <!-- ИСТОРИЯ СДАЧИ -->
-            <div style="margin-bottom: 20px;">
-                <h4 style="font-size: 14.5px; font-weight: 700; color: #F8FAFC; margin: 0 0 10px 0;">📜 История сданных тестов</h4>
-                <div style="overflow-x: auto; background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 12px;">
-                    <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
-                        <thead>
-                            <tr style="border-bottom: 1px solid rgba(255, 255, 255, 0.1); color: #64748B;">
-                                <th style="padding: 8px; text-align: left;">Дата</th>
-                                <th style="padding: 8px; text-align: left;">Тест</th>
-                                <th style="padding: 8px; text-align: left;">Баллы</th>
-                                <th style="padding: 8px; text-align: left;">Точность</th>
-                                <th style="padding: 8px; text-align: left;">Время</th>
-                                <th style="padding: 8px; text-align: left;">Статус</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${historyRowsHtml}
-                        </tbody>
-                    </table>
-                </div>
-            </div>
-
-            <div style="display: flex; justify-content: space-between; align-items: center; border-top: 1px solid rgba(255, 255, 255, 0.1); padding-top: 16px; margin-top: 20px;">
-                <button onclick="logoutStudent(); closeStudentProfileModal();" class="btn btn-secondary" style="border-color: rgba(239, 68, 68, 0.4); color: #FCA5A5; font-size: 12.5px; padding: 8px 16px; cursor: pointer; border-radius: 8px; background: rgba(239, 68, 68, 0.1);">
-                    🚪 Выйти из аккаунта
-                </button>
-                <button onclick="openWeaknessHeatmapModal()" class="btn btn-secondary" 
-                        style="border-color: rgba(245, 158, 11, 0.5); color: #FBBF24; 
-                               background: rgba(245, 158, 11, 0.1); font-size: 12.5px; 
-                               padding: 8px 16px; cursor: pointer; border-radius: 8px; 
-                               margin: 0 auto;">
-                    🔥 Мои слабые места
-                </button>
-                <button onclick="closeStudentProfileModal()" class="btn btn-primary" style="background: linear-gradient(135deg, var(--primary, #2563EB), var(--primary-dark, #1D4ED8)); color: #FFFFFF !important; font-size: 13px; font-weight: 700; padding: 8px 24px; border-radius: 8px; border: none; cursor: pointer; box-shadow: 0 4px 12px rgba(37,99,235,0.35);">
-                    Закрыть
-                </button>
-            </div>
-        </div>
-    `;
-}
-
-function closeStudentProfileModal() {
-    const modal = document.getElementById('student-dashboard-modal') || document.getElementById('student-achievements-modal');
-    if (modal) modal.style.display = 'none';
-    document.body.classList.remove('modal-open');
-    document.body.style.overflow = '';
+// All roles share one account workspace. Legacy browser awards stay untouched.
+function openStudentProfileModal() {
+    window.location.assign('/profile');
 }
 
 // Student mistakes heatmap
@@ -6809,7 +6302,6 @@ async function openWeaknessHeatmapModal() {
         return;
     }
 
-    closeStudentProfileModal();
 
     let modal = document.getElementById('weakness-heatmap-modal');
     if (modal) modal.remove();
@@ -7258,9 +6750,6 @@ function showHeatmapPopup(layerName, latlng) {
 
 window.openStudentProfileModal = openStudentProfileModal;
 window.openStudentDashboardModal = openStudentProfileModal;
-window.closeStudentProfileModal = closeStudentProfileModal;
-window.closeStudentDashboardModal = closeStudentProfileModal;
-window.unlockAchievement = unlockAchievement;
 window.openWeaknessHeatmapModal = openWeaknessHeatmapModal;
 window.startHeatmapMode = startHeatmapMode;
 window.exitHeatmapMode = exitHeatmapMode;
@@ -7634,6 +7123,16 @@ var DuelManager = {
     initFromUrl() {
         if (typeof window === 'undefined') return;
         const params = new URLSearchParams(window.location.search);
+        if (params.get('workspace') === 'duel') {
+            closeWelcomeModal();
+            this.openModal();
+            return;
+        }
+        if (params.get('workspace') === 'mistakes') {
+            closeWelcomeModal();
+            syncQuizAuthSession().then(() => openWeaknessHeatmapModal());
+            return;
+        }
         const duelCode = params.get('duel');
         const pId = params.get('player');
         const rRole = params.get('role');
@@ -8682,14 +8181,6 @@ var DuelManager = {
         const isWinner = room && room.winner === this.playerId;
         const isDraw = room && room.winner === 'draw';
 
-        if (isWinner && typeof unlockAchievement === 'function') {
-            unlockAchievement('duel_master');
-            try {
-                const curBonus = parseInt(localStorage.getItem('geoatlas_duel_bonus_xp') || '0', 10);
-                localStorage.setItem('geoatlas_duel_bonus_xp', String(curBonus + 50));
-            } catch (e) {}
-        }
-
         const existing = document.getElementById('duel-results-modal');
         if (existing) existing.remove();
 
@@ -8722,8 +8213,8 @@ var DuelManager = {
                     <div style="background: linear-gradient(135deg, rgba(245, 158, 11, 0.15), rgba(30, 41, 59, 0.8)); border: 1.5px solid #F59E0B; border-radius: 14px; padding: 12px 14px; margin-bottom: 18px; display: flex; align-items: center; gap: 12px; text-align: left;">
                         <div style="font-size: 28px;">⚔️</div>
                         <div>
-                            <div style="font-size: 11px; text-transform: uppercase; color: #FBBF24; font-weight: 800;">Достижение разблокировано</div>
-                            <div style="font-size: 14px; font-weight: 700; color: #FFFFFF;">Гроза дуэлей (+50 XP)</div>
+                            <div style="font-size: 11px; text-transform: uppercase; color: #FBBF24; font-weight: 800;">Результат дуэли</div>
+                            <div style="font-size: 14px; font-weight: 700; color: #FFFFFF;"><a href="/profile#duels" style="color:inherit">Посмотреть историю матчей</a></div>
                         </div>
                     </div>
                 ` : ''}

@@ -114,7 +114,7 @@ jobs:
           CSRF_TRUSTED_ORIGINS: http://127.0.0.1:8000
           GEOATLAS_REGISTRATION_ENABLED: "true"
           MAIL_PROVIDER: mock
-          GEOATLAS_APP_VERSION: "4.1.1"
+          GEOATLAS_APP_VERSION: "4.1.2"
         run: |
           set -euo pipefail
           mkdir -p "$GEOATLAS_DATA_DIR"
@@ -137,13 +137,14 @@ jobs:
             tests/test_landing_browser.py \
             tests/test_navigation_browser.py \
             tests/test_legal_browser.py \
+            tests/test_profile_browser.py \
             tests/test_help_browser.py
           python - <<'PY'
           import xml.etree.ElementTree as ET
           cases = ET.parse("/tmp/mandatory.xml").findall(".//testcase")
           suites = {case.get("classname", "").split(".")[-1] for case in cases}
-          expected = {"test_landing_browser", "test_navigation_browser", "test_legal_browser", "test_help_browser"}
-          if len(cases) < 25 or not expected <= suites or any(c.find("skipped") is not None for c in cases):
+          expected = {"test_landing_browser", "test_navigation_browser", "test_legal_browser", "test_help_browser", "test_profile_browser"}
+          if len(cases) < 27 or not expected <= suites or any(c.find("skipped") is not None for c in cases):
               raise SystemExit("Mandatory Playwright suite missing or skipped")
           print(f"Mandatory Playwright: {len(cases)} passed, 0 skipped")
           PY
@@ -165,7 +166,7 @@ jobs:
         with:
           python-version: "3.11"
       - name: Build production Docker image (PR validation)
-        run: docker build --build-arg APP_VERSION=4.1.1 --build-arg VCS_REF=${{ github.sha }} -t geoatlas:ci-smoke .
+        run: docker build --build-arg APP_VERSION=4.1.2 --build-arg VCS_REF=${{ github.sha }} -t geoatlas:ci-smoke .
       - name: Smoke test production Docker image
         run: python scripts/docker_smoke.py geoatlas:ci-smoke
 

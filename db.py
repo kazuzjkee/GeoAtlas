@@ -671,6 +671,28 @@ def _migrate_v10_technical_feedback(conn: sqlite3.Connection) -> None:
     """)
 
 
+def _migrate_v11_personal_workspace(conn: sqlite3.Connection) -> None:
+    _exec_sql_statements(conn, """
+        CREATE TABLE IF NOT EXISTS user_achievements (
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            achievement_id TEXT NOT NULL,
+            earned_at REAL NOT NULL,
+            PRIMARY KEY(user_id, achievement_id)
+        );
+        CREATE TABLE IF NOT EXISTS personal_duels (
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            match_key TEXT NOT NULL,
+            mode TEXT NOT NULL, region TEXT NOT NULL,
+            outcome TEXT NOT NULL CHECK(outcome IN ('win','loss','draw')),
+            score INTEGER NOT NULL, opponent_score INTEGER NOT NULL,
+            finished_at REAL NOT NULL,
+            streak INTEGER NOT NULL, fast INTEGER NOT NULL, perfect_puzzle INTEGER NOT NULL,
+            PRIMARY KEY(user_id, match_key)
+        );
+        CREATE INDEX IF NOT EXISTS idx_personal_duels_time ON personal_duels(user_id, finished_at DESC);
+    """)
+
+
 SCHEMA_MIGRATIONS = (
     (1, "2.3.1_core_and_lab_projects", _migrate_v1_core_columns_and_indexes),
     (2, "2.3.1_lab_and_error_indexes", _migrate_v2_lab_and_error_indexes),
@@ -682,6 +704,7 @@ SCHEMA_MIGRATIONS = (
     (8, "3.4.0_statistics", _migrate_statistics),
     (9, "3.6.0_perf_indexes", _migrate_v9_perf_indexes),
     (10, "3.8.0_technical_feedback", _migrate_v10_technical_feedback),
+    (11, "4.1.2_personal_workspace", _migrate_v11_personal_workspace),
 )
 
 

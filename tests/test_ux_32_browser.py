@@ -97,11 +97,11 @@ def test_ux32_auth_student_and_quiz_map(monkeypatch):
         assert page.locator("#auth-top-btn").is_hidden()
         assert page.locator(".ga-role-admin:visible").count() == 0
 
-        # Open profile modal & close via Escape
+        # Open profile menu & close via Escape
         page.click("#student-profile-badge")
-        page.locator("#student-dashboard-modal").wait_for(state="visible", timeout=10000)
+        page.locator("#ga-user-menu").wait_for(state="visible", timeout=10000)
         page.keyboard.press("Escape")
-        page.locator("#student-dashboard-modal").wait_for(state="hidden", timeout=5000)
+        page.locator("#ga-user-menu").wait_for(state="hidden", timeout=5000)
 
         # Open authenticated student session on regional map /rostov_quiz_map.html before revoking session
         q_ctx = browser.new_context(viewport={"width": 1366, "height": 900}, service_workers="block")
@@ -157,15 +157,15 @@ def test_ux32_teacher_profile_atlases_education(monkeypatch):
         page.on("response", lambda r: dash_statuses.append(r.status) if "/api/student/dashboard" in r.url else None)
         page.on("response", lambda r: assign_statuses.append(r.status) if "/assignments" in r.url and "/api/education/" in r.url else None)
 
-        # Home navbar & teacher profile modal
+        # Home navbar & teacher profile menu
         page.goto(f"{BASE}/", wait_until="domcontentloaded")
         admin_link = page.locator("header .ga-role-admin").first
         admin_link.wait_for(state="visible", timeout=15000)
         assert admin_link.get_attribute("href") == "/education"
 
         page.click("#student-profile-badge")
-        page.locator("#student-dashboard-modal").wait_for(state="visible", timeout=10000)
-        modal_text = page.locator("#student-dashboard-modal").inner_text()
+        page.locator("#ga-user-menu").wait_for(state="visible", timeout=10000)
+        modal_text = page.locator("#ga-user-menu").inner_text()
         assert "92%" not in modal_text
         assert "Преподаватель UX32" in modal_text
         assert not dash_statuses, f"Teacher profile must not call /api/student/dashboard, got {dash_statuses}"

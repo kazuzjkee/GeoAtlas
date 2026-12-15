@@ -115,7 +115,7 @@ jobs:
           load: true
           push: false
           build-args: |
-            APP_VERSION=4.1.1
+            APP_VERSION=4.1.2
             VCS_REF=${{ github.sha }}
             BUILD_DATE=${{ steps.build_date.outputs.date }}
           tags: geoatlas:publish-smoke

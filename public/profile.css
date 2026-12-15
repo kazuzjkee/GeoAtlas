@@ -1,0 +1,98 @@
+body {margin:0; color:var(--ga-text); background:var(--ga-bg); font-family:var(--ga-font-sans)}
+.pw, .pw * {box-sizing:border-box}
+.pw {
+    display:grid; grid-template-columns:clamp(222px,19vw,318px) minmax(0,1fr);
+    gap:clamp(26px,4vw,86px); align-items:start; max-width:1920px;
+    margin:auto; padding:clamp(26px,3.8vw,64px) clamp(20px,4vw,76px) 72px;
+    line-height:1.45; font-size:clamp(15px,1vw,19px); overflow-wrap:anywhere;
+}
+.pw aside {position:sticky; top:90px}
+.pw h1,.pw h2,.pw h3,.pw h4,.pw p {margin:0}
+.pw h1 {font-size:1.15em; line-height:1.25}
+.pw h2 {font-size:clamp(30px,2.7vw,50px); letter-spacing:-.035em; line-height:1.16; margin:.23em 0 .65em}
+.pw h3 {font-size:1.18em; line-height:1.28; letter-spacing:-.02em}
+.pw h4 {font-size:1.07em}
+.pw a:not(.ga-btn) {color:var(--ga-primary); text-decoration:none; font-weight:550}
+.pw a:not(.ga-btn):hover {text-decoration:underline; text-underline-offset:.2em}
+.pw p, .pw small {color:var(--ga-text-muted); display:block}
+.pw small, #pw-meta, #pw-role {font-size:.9em; margin-top:.3em}
+.pw p.pw-kicker {font-size:.8em; letter-spacing:.11em; font-weight:700; color:var(--ga-accent); text-transform:uppercase}
+.pw-id {display:flex; align-items:center; gap:14px}
+#pw-initials {
+    display:grid; place-items:center; min-width:2.55em; height:2.55em;
+    border-radius:50%; font-size:1.24em; font-weight:650; background:var(--ga-primary-solid); color:white;
+}
+#pw-meta {margin:16px 0}
+#pw-sections {display:grid; gap:3px; border-top:1px solid var(--ga-border-soft); padding-top:14px}
+#pw-sections a {
+    display:flex; align-items:center; padding:10px 14px; min-height:44px;
+    color:var(--ga-text-muted); border-left:3px solid transparent;
+}
+#pw-sections a:hover {background:var(--ga-sunken); text-decoration:none}
+#pw-sections a[aria-current] {border-left-color:var(--ga-primary); color:var(--ga-primary); background:var(--ga-primary-soft); font-weight:700}
+.pw-metrics {display:grid; grid-template-columns:repeat(4,1fr); margin:0; background:var(--ga-surface); padding:1.35em 0}
+.pw-metrics div {padding:0 1.45em; border-left:1px solid var(--ga-border-soft)}
+.pw-metrics div:first-child {border:none}
+.pw-metrics dt {color:var(--ga-text-muted); font-size:.91em}
+.pw-metrics dd {margin:4px 0 0; font-size:clamp(25px,2vw,40px); font-weight:680; font-variant-numeric:tabular-nums; line-height:1.15}
+.pw-columns {display:grid; grid-template-columns:minmax(0,1.42fr) minmax(0,1fr); gap:clamp(24px,3vw,60px)}
+.pw-section {margin-block:2em}
+.pw-heading {display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:12px}
+.pw-heading a {font-size:.92em}
+.pw-actions {display:flex; align-items:center; flex-wrap:wrap; gap:8px; margin-block:18px}
+.pw-actions .ga-btn {min-height:40px}
+.pw-row {
+    display:flex; align-items:center; justify-content:space-between; gap:16px;
+    border-bottom:1px solid var(--ga-border-soft); padding:.92em 0;
+}
+.pw-row strong {color:var(--ga-text); font-weight:580}
+.pw-row small {font-weight:400}
+.pw-row b {font-weight:600; white-space:nowrap; font-variant-numeric:tabular-nums}
+.pw-row:hover strong {color:var(--ga-primary)}
+.pw-row + button {margin-top:24px}
+.pw .ga-input {width:min(100%,36em); height:44px; margin-bottom:10px}
+.pw-awards {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 2em}
+.pw-award {display:flex; gap:1em; padding:1.2em 0; border-top:1px solid var(--ga-border-soft)}
+.pw-award div {flex:1}
+.pw-award p {font-size:.95em; color:var(--ga-text); margin:.7em 0}
+.pw-symbol {display:grid;place-items:center; align-self:start; width:2.25em; height:2.25em; font-size:1.4em; border-radius:50%; background:var(--ga-sunken); filter:grayscale(1)}
+.earned .pw-symbol {background:var(--ga-primary-soft);filter:none}
+.earned small:last-child {color:var(--ga-accent);font-weight:600}
+.pw progress {width:100%; display:block; height:9px; accent-color:var(--ga-accent)}
+.pw-chart {display:flex; gap:12px; padding:18px 16px; height:clamp(172px,14vw,250px); background:var(--ga-surface)}
+.pw-axis {display:flex; flex-direction:column; justify-content:space-between; font-size:.8em; text-align:right; color:var(--ga-text-muted)}
+.pw-plot {
+    display:flex; flex:1; justify-content:space-evenly; margin:8px 0;
+    border-block:1px solid var(--ga-border-soft);
+    background:linear-gradient(transparent calc(50% - .5px),var(--ga-border-soft) 50%,transparent calc(50% + .5px));
+}
+.pw-plot button {display:flex; flex:1; align-items:flex-end; max-width:52px; border:0; padding:0 3px; background:none; cursor:pointer}
+.pw-plot span {width:100%; min-height:2px; background:var(--ga-primary); border-radius:3px 3px 0 0}
+.pw-dates {display:flex;justify-content:space-between;font-size:.82em;color:var(--ga-text-muted);padding:4px 16px 0 64px}
+.pw-plot button:is(:hover,:focus-visible,[aria-pressed=true]) span {background:var(--ga-accent)}
+.pw p.pw-detail {margin-top:12px; color:var(--ga-text); font-variant-numeric:tabular-nums}
+@media (max-width:1100px) {
+    .pw {padding-inline:22px;gap:24px}
+    .pw-metrics div {padding-inline:16px}
+    .pw-awards {grid-template-columns:1fr}
+}
+@media (max-width:900px), (max-height:550px) {
+    .pw {display:block}
+    .pw aside {position:static; margin-bottom:24px}
+    #pw-sections {display:flex;flex-wrap:wrap;gap:0 8px;padding-top:8px}
+    #pw-sections a {padding:6px 9px; font-size:14px; border:0; border-bottom:2px solid transparent}
+    #pw-sections a[aria-current] {border-bottom-color:var(--ga-primary)}
+}
+@media (max-width:700px) {
+    .pw {padding:18px 16px 40px}
+    .pw-columns {display:block}
+    .pw-metrics {grid-template-columns:repeat(2,1fr); row-gap:18px}
+    .pw-metrics div:nth-child(odd) {border:0}
+    .pw-award {gap:10px}
+    .pw-symbol {font-size:18px}
+    .pw-actions .ga-btn {min-height:44px}
+    .pw-plot button {min-width:0;padding:0 1px}
+    .pw-chart {padding-inline:10px}
+    .pw-dates {padding-left:54px}
+    .pw-row b {white-space:normal; flex-shrink:0; max-width:34%}
+}

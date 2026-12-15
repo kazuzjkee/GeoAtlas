@@ -41,6 +41,7 @@ import urllib.parse
 import db
 import auth_service
 import worldcover
+import personal_workspace
 import terrain
 import backup_service
 import map_manager
@@ -452,6 +453,8 @@ async def lifespan(app: FastAPI):
     map_manager.cleanup_staging()
     db.migrate_legacy_json(BASE_DIR)
     load_duel_rooms_from_disk()
+    for room in list(active_duel_rooms.values()):
+        personal_workspace.record_duel(room)
     _http_metrics["started_at"] = time.time()
     try:
         yield
@@ -3060,7 +3063,7 @@ def get_admin_system_health(
     return {
         "checked_at_msk": checked_at_msk,
         "app_status": "ok" if db_ok else "degraded",
-        "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "4.1.1",
+        "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "4.1.2",
         "git_commit": git_commit if git_commit and git_commit != "unknown" else None,
         "image_build_date": os.environ.get("GEOATLAS_BUILD_DATE") or None,
         "app_started_at_msk": datetime.fromtimestamp(started_at, msk).strftime("%Y-%m-%d %H:%M:%S"),
@@ -3184,7 +3187,7 @@ def get_admin_overview(
         "system": {
             "checked_at_msk": health["checked_at_msk"],
             "app_status": health["app_status"],
-            "app_version": health.get("app_version", "4.1.1"),
+            "app_version": health.get("app_version", "4.1.2"),
             "sqlite_ok": health["sqlite_ok"],
             "geodata_available": health["geodata_available"],
             "worldcover_mbtiles_ok": health["geodata"]["worldcover_mbtiles_ok"],
@@ -4785,8 +4788,27 @@ def delete_map(
 ) -> Dict[str, Any]:
     raise HTTPException(status_code=410, detail="Удаление файлов карт отключено. Используйте Map Manager для черновиков и скрытия опубликованных карт")
 
+@app.get("/profile", response_model=None)
+def personal_profile(request: Request):
+    user = get_optional_current_user(request)
+    if not user or not user.get("id"):
+        return _redirect_to_login(request)
+    return FileResponse(os.path.join(BASE_DIR, "profile.html"), media_type="text/html",
+                        headers={"Cache-Control": "private, no-store"})
+
+
+@app.get("/api/profile")
+def personal_statistics(request: Request, user: Dict[str, Any] = Depends(require_authenticated_user)):
+    uid = user.get("id")
+    if not isinstance(uid, int) or uid <= 0 or request.query_params:
+        raise HTTPException(403, "Доступен только собственный профиль без параметров")
+    return JSONResponse(personal_workspace.workspace(uid), headers={"Cache-Control": "private, no-store"})
+
+
 @app.get("/", response_model=None)
 def get_index(request: Request, region: Optional[str] = None):
+    if request.query_params.get("open_profile") == "1":
+        return RedirectResponse("/profile", status_code=302, headers={"Cache-Control": "no-store"})
     if region:
         if get_optional_current_user(request) is None:
             return _redirect_to_login(request)
@@ -5599,6 +5621,7 @@ def _sync_center_round_timeout_if_elapsed(room: DuelRoom) -> bool:
     ):
         _advance_center_round_sync(room, timed_out=True)
         save_duel_rooms_to_disk()
+        personal_workspace.record_duel(room)
         return True
     return False
 
@@ -5703,6 +5726,7 @@ def handle_duel_action(room_id: str, req: DuelActionRequest, user: Dict[str, Any
             room.check_finished()
 
     save_duel_rooms_to_disk()
+    personal_workspace.record_duel(room)
     return {"status": "ok", "room": room.public_state(player.player_id)}
 
 

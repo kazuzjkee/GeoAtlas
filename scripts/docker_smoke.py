@@ -109,7 +109,9 @@ with sqlite3.connect(f"file:{prior}?immutable=1", uri=True) as old:
 for _ in range(2):
     db.init_db()
     with db._conn() as c:
-        assert [r[0] for r in c.execute("SELECT version FROM schema_migrations ORDER BY version")] == list(range(1,11))
+        assert [r[0] for r in c.execute("SELECT version FROM schema_migrations ORDER BY version")] == list(range(1, 12))
+        assert c.execute("SELECT count(*) FROM user_achievements").fetchone()[0] == 0
+        assert c.execute("SELECT count(*) FROM personal_duels").fetchone()[0] == 0
         assert c.execute("SELECT full_name FROM users WHERE email='legacy@example.test'").fetchone()[0] == 'Legacy'
         assert c.execute("SELECT count(*) FROM technical_feedback").fetchone()[0] == 0
         assert c.execute("PRAGMA journal_mode").fetchone()[0] == 'wal'
@@ -120,7 +122,7 @@ for _ in range(2):
 assert backup_service.verify_restore(backup_service.create_backup(db.DB_FILE))
 """,
         )
-        print("Exit 77, migrated UID/GID 10001, v9 to v10, WAL/SHM, integrity, FK and restore OK", flush=True)
+        print("Exit 77, migrated UID/GID 10001, v9 to v11, WAL/SHM, integrity, FK and restore OK", flush=True)
     finally:
         docker("volume", "rm", legacy_volume, check=False)
 
@@ -383,6 +385,33 @@ assert user and user['email_verified'] and auth_service.verify_password('SmokePa
                     raise RuntimeError("Synthetic login did not issue a session cookie")
         except urllib.error.HTTPError as error:
             raise RuntimeError(f"Synthetic login failed: {error.code} {error.read().decode()}") from error
+        # Synthetic practice history in the disposable smoke volume only.
+        docker("exec", container, "python", "-c", """
+import db, time
+uid = db.get_user_by_email('smoke@example.test')['id']
+with db._conn() as conn:
+    for i in range(5):
+        conn.execute("INSERT INTO practice_attempts(submission_id,user_id,task_id,task_type,region,is_correct,created_at) VALUES (?,?,?,?,?,?,?)",
+                     (f'smoke-{i}', uid, str(i), 'nomenclature', 'rostov', 1, time.time()))
+""")
+
+        def verify_profile(cookie):
+            headers = {"Cookie": cookie, "Sec-Fetch-Site": "same-origin", "X-Forwarded-Proto": "https"}
+            with urllib.request.urlopen(urllib.request.Request(url + "/profile", headers=headers), timeout=10) as page:
+                assert b"/public/profile.js" in page.read()
+            with urllib.request.urlopen(urllib.request.Request(url + "/api/profile", headers=headers), timeout=10) as api:
+                data = json.load(api)
+            awards = {a["id"]: a["earned_at"] for a in data["achievements"] if a["earned_at"]}
+            assert data["practice"]["answers"] == 5 and awards.get("first_steps")
+            return awards
+
+        original_awards = verify_profile(session_cookie)
+        # Ensure the second check cannot pass merely by recomputing awards in memory.
+        docker("exec", container, "python", "-c", """
+import db
+with db._read_conn() as conn:
+    assert conn.execute("SELECT COUNT(*) FROM user_achievements WHERE achievement_id='first_steps'").fetchone()[0] == 1
+""")
         map_request = urllib.request.Request(url + "/map/rostov", headers={
             "Cookie": session_cookie, "Sec-Fetch-Site": "same-origin", "X-Forwarded-Proto": "https"})
         with urllib.request.urlopen(map_request, timeout=15) as response:
@@ -458,6 +487,9 @@ print(slug)
             headers={"Content-Type": "application/json", "X-Forwarded-Proto": "https"}, method="POST")
         with urllib.request.urlopen(login, timeout=10) as response:
             session_cookie = response.headers.get("Set-Cookie", "").split(";", 1)[0]
+        if verify_profile(session_cookie) != original_awards:
+            raise RuntimeError("Personal achievements changed after container replacement")
+        print("Profile, practice and awards survived container replacement", flush=True)
         for path in (f"/map/{slug}", f"/api/user-maps/{slug}/geometry"):
             request = urllib.request.Request(url + path, headers={"Cookie": session_cookie,
                 "Sec-Fetch-Site": "same-origin", "X-Forwarded-Proto": "https"})

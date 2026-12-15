@@ -107,7 +107,16 @@
                     <a href="/education#notifications" id="ga-notification-link" class="nav-btn" hidden title="Уведомления" aria-label="Уведомления">${icon('M5 10a7 7 0 0 1 14 0c0 4 2 6 2 7H3c0-1 2-3 2-7M10 20q2 3 4 0')}<span id="ga-notification-count" hidden></span></a>
                     <a href="/admin" class="nav-btn nav-desktop-secondary ga-role-admin" hidden>Кабинет</a>
                     <button type="button" id="auth-top-btn" class="nav-btn" title="Вход">Вход</button>
-                    <button type="button" id="student-profile-badge" class="nav-btn student-badge" hidden title="Личный кабинет" aria-label="Личный кабинет">${profileIcon}<span id="student-badge-name" class="badge-name">Студент</span><span id="student-badge-group" class="badge-group"></span></button>
+                    <button type="button" id="student-profile-badge" class="nav-btn student-badge" hidden title="Личный кабинет" aria-label="Личный кабинет" aria-expanded="false" aria-controls="ga-user-menu">${profileIcon}<span id="student-badge-name" class="badge-name">Студент</span><span id="student-badge-group" class="badge-group"></span><span aria-hidden="true" class="ga-user-chevron">⌄</span></button>
+                    <nav class="ga-user-menu" id="ga-user-menu" aria-label="Меню пользователя" hidden>
+                        <strong id="ga-user-name"></strong>
+                        <a href="/profile">Личный кабинет</a>
+                        <a href="/profile#achievements">Достижения</a>
+                        <a href="/profile#projects">Мои проекты</a>
+                        <a href="/profile#settings">Настройки</a>
+                        <button type="button" data-sign-out>Выйти из аккаунта</button>
+                        <span role="alert"></span>
+                    </nav>
                     <button type="button" id="ga-mobile-toggle" class="nav-mobile-toggle" aria-expanded="false" aria-controls="ga-mobile-drawer" aria-label="Открыть меню навигации" onclick="toggleMobileNav(event)">${icon('M3 6h18M3 12h18M3 18h18')}</button>
                 </div>
             </div>
@@ -202,6 +211,7 @@
                 if (profileBadge) { profileBadge.hidden = false; profileBadge.style.removeProperty('display'); }
                 if (badgeName) badgeName.textContent = user.name || user.full_name || 'Пользователь';
                 if (badgeGroup) badgeGroup.textContent = user.group || '';
+                header.querySelector('#ga-user-name').textContent = badgeName.textContent;
                 if (accountLink) accountLink.textContent = 'Личный кабинет';
                 setRoleAdminLinks(user);
                 if (notifLink) notifLink.hidden = false;
@@ -223,17 +233,46 @@
         window.syncGeoAtlasHeaderAuth = syncHeaderAuth;
         window.refreshGeoAtlasNotifications = refreshNotifications;
 
-        const openAccount = () => {
-            if (header.dataset.authenticated !== 'true') {
-                location.href = '/login';
-                return;
-            }
-            if (path === '/' && typeof window.openStudentProfileModal === 'function') window.openStudentProfileModal();
-            else location.href = '/?open_profile=1';
+        const badge = header.querySelector('#student-profile-badge');
+        const panel = header.querySelector('#ga-user-menu');
+        const closeAccount = (restore) => {
+            if (panel.hidden) return;
+            panel.hidden = true;
+            badge.setAttribute('aria-expanded', 'false');
+            if (restore) badge.focus({ preventScroll: true });
         };
-        header.querySelector('#auth-top-btn').addEventListener('click', openAccount);
-        header.querySelector('#student-profile-badge').addEventListener('click', openAccount);
-        header.querySelector('.ga-account-link').addEventListener('click', openAccount);
+        badge.addEventListener('click', () => {
+            if (!panel.hidden) return closeAccount(false);
+            closeMoreMenu(false);
+            closeMobileDrawer(false);
+            panel.hidden = false;
+            badge.setAttribute('aria-expanded', 'true');
+            panel.querySelector('a').focus({ preventScroll: true });
+        });
+        document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAccount(true); });
+        for (const event of ['click', 'focusin']) {
+            document.addEventListener(event, e => {
+                if (!panel.contains(e.target) && !badge.contains(e.target)) closeAccount(false);
+            });
+        }
+        panel.addEventListener('click', e => { if (e.target.closest('a')) closeAccount(false); });
+        header.querySelector('#auth-top-btn').addEventListener('click', () => location.assign('/login'));
+        header.querySelector('.ga-account-link').addEventListener('click', () =>
+            location.assign(header.dataset.authenticated === 'true' ? '/profile' : '/login'));
+        window.openStudentDashboardModal = window.openStudentProfileModal = () => location.assign('/profile');
+        window.logoutStudent = async () => {
+            try {
+                const response = await fetch('/api/auth/logout', {method:'POST', credentials:'same-origin'});
+                if (!response.ok) throw new Error();
+                try { localStorage.removeItem('sfeduStudent'); } catch (_) {}
+                location.replace('/');
+            } catch (_) {
+                const alert = document.querySelector('#profile-error') || panel.querySelector('[role=alert]');
+                alert.hidden = false;
+                alert.textContent = 'Не удалось выйти. Проверьте подключение и повторите попытку.';
+            }
+        };
+        document.querySelectorAll('[data-sign-out]').forEach(button => button.addEventListener('click', window.logoutStudent));
         header.addEventListener('click', (event) => {
             const anchor = event.target.closest('a[href]');
             if (!anchor || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -250,13 +289,6 @@
             .then((result) => {
                 const user = result && result.user;
                 syncHeaderAuth(user || null);
-                if (user && path === '/' && new URLSearchParams(location.search).has('open_profile')) {
-                    const openWhenReady = () => {
-                        if (typeof window.openStudentProfileModal === 'function') window.openStudentProfileModal();
-                    };
-                    if (document.readyState === 'complete') setTimeout(openWhenReady, 150);
-                    else window.addEventListener('load', () => setTimeout(openWhenReady, 150), { once: true });
-                }
             }).catch(() => { syncHeaderAuth(null); });
     }
 
@@ -436,7 +468,7 @@
         const bottom = footer.querySelector('.ga-footer-bottom');
         bottom.append(buildList(legalLinks.filter(([href]) => href !== '/licenses')));
         const version = document.createElement('span');
-        version.textContent = 'GeoAtlas · 4.1.1';
+        version.textContent = 'GeoAtlas · 4.1.2';
         bottom.append(version);
     }
 

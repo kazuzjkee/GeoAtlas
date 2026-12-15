@@ -166,7 +166,8 @@
     color:var(--ga-text-muted);max-width:clamp(115px,14vw,230px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (max-width: 1530px) {.nav-place {display:none}}
 @media (min-width:1025px) and (max-width:1530px) {
-    .top-navbar .student-badge {max-width:126px!important}
+    .top-navbar .student-badge {max-width:136px!important}
+    .student-badge .badge-group {display:none}
     .nav-inner .nav-actions {gap:4px}
 }
 @media (min-width:641px) and (max-width:1024px) {.nav-place {display:block}}
@@ -709,3 +710,29 @@
     .top-navbar .nav-inner {gap:2px}
     .top-navbar .nav-actions {gap:1px}
 }
+
+/* Account disclosure, kept separate from role administration. */
+.nav-actions {position:relative}
+.ga-user-menu {
+    position:absolute; z-index:2; top:calc(100% + 6px); right:0;
+    width:min(278px, calc(100vw - 28px)); max-height:calc(100dvh - 78px);
+    overflow:auto; overflow-wrap:anywhere; padding:10px; box-sizing:border-box;
+    background:var(--ga-surface); color:var(--ga-text); box-shadow:var(--ga-shadow-md);
+    border:1px solid var(--ga-border-soft); border-radius:var(--ga-radius-md);
+}
+.ga-user-menu :is(strong,a,button) {
+    display:flex; align-items:center; box-sizing:border-box; width:100%; min-height:44px;
+    padding:8px 12px; text-decoration:none; text-align:left; color:inherit;
+    font:inherit; font-size:15px; border:0; background:none;
+}
+.ga-user-menu strong {font-weight:700; border-bottom:1px solid var(--ga-border-soft)}
+.ga-user-menu button {border-top:1px solid var(--ga-border-soft); color:var(--ga-danger); cursor:pointer}
+.ga-user-menu :is(a,button):is(:hover,:focus-visible) {background:var(--ga-sunken)}
+.student-badge svg {flex:none}
+@media(min-width:1270px) {
+    .top-navbar .student-badge {max-width:180px!important}
+    .student-badge .badge-group {display:none}
+}
+.top-navbar .student-badge[aria-expanded=true] {color:var(--ga-primary)}
+.student-badge[aria-expanded=true] .ga-user-chevron {transform:rotate(180deg)}
+@media(max-width:640px) {.ga-user-chevron {display:none}}
