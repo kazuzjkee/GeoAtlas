@@ -1204,7 +1204,7 @@
         if (!r.ok) return;
         const d = await r.json();
         const box = $('lab-projects-list');
-        box.innerHTML = (d.projects || []).length ? '' : '<p class="lab-muted">У вас пока нет сохранённых исследований.</p>';
+        box.innerHTML = (d.projects || []).length ? '' : '<p class="lab-muted">Сохранённых исследований пока нет. Выберите участок на карте, выполните анализ и нажмите «Сохранить».</p>';
         (d.projects || []).forEach((p) => {
             const row = document.createElement('div');
             row.className = 'lab-obj-item' + (state.activeProjectId === p.id ? ' selected' : '');

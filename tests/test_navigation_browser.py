@@ -23,6 +23,8 @@ def test_shared_header_layout_and_controls(width):
             page.goto(BASE + route, wait_until="domcontentloaded")
             nav = page.locator("header.top-navbar")
             assert nav.count() == 1
+            assert page.locator('head link[href="/favicon.ico"]').count() == 1
+            assert page.locator('head link[rel="apple-touch-icon"][sizes="180x180"]').count() == 1
             assert nav.locator(".brand-logo-wrap").get_attribute("href") == "https://sfedu.ru/"
             assert abs(nav.bounding_box()["height"] - 65) <= 1
             if width <= 1024 or route in ("/", "/analytics"):
@@ -43,7 +45,11 @@ def test_shared_header_layout_and_controls(width):
                 nav.locator("#ga-more-btn").click()
                 if route not in ("/", "/analytics"):
                     assert nav.locator("#ga-more-menu a[aria-current='page']:visible").count() == 1
-                for category in ("Изучать территории", "Анализировать данные", "Создавать карты", "Обучаться и преподавать", "Справка и профиль"):
+                urls = nav.locator(".nav-center-block a:visible").evaluate_all("links => links.map(a => a.href)")
+                assert len(urls) == len(set(urls))
+                assert nav.locator(".nav-center-block a[href='/education']").is_visible()
+                assert nav.locator("#ga-more-menu .nav-tool-group").count() == 4
+                for category in ("Картография", "Исследования", "Образование", "Справочные материалы"):
                     assert nav.locator("#ga-more-menu .nav-more-group-title", has_text=category).count() == 1
                 page.keyboard.press("Escape")
                 assert nav.locator("#ga-more-menu").is_hidden()

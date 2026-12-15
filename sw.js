@@ -1,6 +1,8 @@
 // GeoAtlas: cache only public application assets.
-const CACHE_NAME = 'geoatlas-public-v32';
+const CACHE_NAME = 'geoatlas-public-v33';
 const PUBLIC_ASSETS = new Set([
+    '/favicon.ico', '/public/images/favicon-16.png', '/public/images/favicon-32.png',
+    '/public/images/apple-touch-icon.png',
     '/quiz.js', '/public/theme.js', '/public/nav.js', '/public/nav.css',
     '/public/design-system.css', '/public/a11y.js',
     '/public/landing.css', '/public/landing.js',
@@ -26,7 +28,7 @@ function isPublicAsset(request, url) {
 
 function offlineResponse(request) {
     if (request.mode === 'navigate' || request.destination === 'document') {
-        return new Response('<!doctype html><html lang="ru"><meta charset="utf-8"><title>GeoAtlas — нет подключения</title><p>Нет подключения к серверу. Для доступа к личным данным войдите после восстановления связи.</p></html>', {
+        return new Response('<!doctype html><html lang="ru"><meta charset="utf-8"><link rel="icon" href="/favicon.ico"><title>GeoAtlas — нет подключения</title><p>Нет подключения к серверу. Для доступа к личным данным войдите после восстановления связи.</p></html>', {
             status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }
         });
     }

@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="ru" class="ga-landing-page">
 <head>
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="GeoAtlas — образовательная и исследовательская веб-ГИС Института наук о Земле ЮФУ: региональные карты, муниципальные паспорта, 3D-рельеф, пространственная лаборатория и учебные атласы.">
@@ -107,7 +108,7 @@
                 <div class="section-header-block">
                     <span class="section-tag-pill">📍 Картографический каталог</span>
                     <h2 class="section-h2" id="regions-heading">Выберите регион для изучения</h2>
-                    <p class="section-sub">Интерактивные границы муниципалитетов, автоматическая гидрография рек и водоёмов, поиск объектов и учебные режимы.</p>
+                    <p class="section-sub">Выберите регион, найдите муниципалитет и откройте его паспорт. На схемах выделены Ростов-на-Дону и Краснодар.</p>
                 </div>
 
                 <!-- RUSSIA_MAP_FEATURE_START -->
@@ -134,7 +135,7 @@
 
                 <div class="regions-grid" id="regionsGrid">
                     <a href="rostov_quiz_map.html" class="region-card" data-name="ростовская область ростов дон" data-tags="ростовская юфо районы паспорт">
-                        <div class="region-icon" aria-hidden="true">🌻</div>
+                        <div class="regional-preview" data-preview="rostov" aria-hidden="true"></div>
                         <div class="region-info">
                             <h3>Ростовская область</h3>
                             <p>55 муниципальных образований: географические паспорта по ОКТМО (Росстат), гидрография бассейна Дона, поиск объектов и пазл.</p>
@@ -148,7 +149,7 @@
                     </a>
 
                     <a href="krasnodar_quiz_map.html" class="region-card" data-name="краснодарский край кубань краснодар" data-tags="краснодарский кубань сочи паспорт">
-                        <div class="region-icon" aria-hidden="true">🍇</div>
+                        <div class="regional-preview" data-preview="krasnodar" aria-hidden="true"></div>
                         <div class="region-info">
                             <h3>Краснодарский край</h3>
                             <p>44 муниципальных образования: речная сеть Кубани и Причерноморья, статистика ОКТМО, тематические слои и режим пазла.</p>
@@ -177,10 +178,17 @@
             <div class="slide-inner">
                 <div class="section-header-block">
                     <span class="section-tag-pill">📋 Муниципальный паспорт</span>
-                    <h2 class="section-h2" id="passport-heading">Официальная статистика по каждому району</h2>
-                    <p class="section-sub">Реальные временные ряды БД ПМО Росстата, сопоставленные с границами по 8-значному коду ОКТМО.</p>
+                    <h2 class="section-h2" id="passport-heading">Как менялось население территории?</h2>
+                    <p class="section-sub">Сопоставьте динамику населения в современных границах. Для сравнения территорий разной площади используйте плотность.</p>
                 </div>
 
+                <label class="showcase-pick">Пример паспорта
+                    <select id="ps-choice">
+                        <option value="rostov:60701000">Ростов-на-Дону</option>
+                        <option value="krasnodar:03701000">Краснодар</option>
+                        <option value="krasnodar:03601000">Абинский район</option>
+                    </select>
+                </label>
                 <div class="passport-showcase-card" id="passport-showcase-card">
                     <div>
                         <div class="passport-showcase-header">
@@ -188,7 +196,7 @@
                                 <h3 class="passport-showcase-title" id="ps-title">Загрузка примера паспорта…</h3>
                                 <div class="passport-showcase-sub" id="ps-subtitle">ОКТМО: —</div>
                             </div>
-                            <a href="rostov_quiz_map.html" class="ga-btn ga-btn-primary ga-btn-sm">Открыть на карте →</a>
+                            <a id="ps-map" href="/map/rostov?passport=60701000" class="ga-btn ga-btn-primary ga-btn-sm">Открыть на карте →</a>
                         </div>
 
                         <div class="passport-showcase-kpis" id="ps-kpis">
@@ -224,8 +232,8 @@
             <div class="slide-inner">
                 <div class="section-header-block">
                     <span class="section-tag-pill">🧭 Рабочие инструменты</span>
-                    <h2 class="section-h2" id="tools-heading">Четыре основных направления работы в GeoAtlas</h2>
-                    <p class="section-sub">Выберите территорию в аналитике, изучите её в лаборатории или оформите тематическую карту.</p>
+                    <h2 class="section-h2" id="tools-heading">От вопроса к тематической карте</h2>
+                    <p class="section-sub">Как связаны рельеф и земной покров? Выберите участок, сопоставьте слои и оформите выводы с указанием источников.</p>
                 </div>
 
                 <div class="bento-card-12">
@@ -233,7 +241,7 @@
                         <div>
                             <span class="bento-tag tag-blue">Изучать рельеф</span>
                             <h3 class="bento-title">Рельеф и 3D</h3>
-                            <p class="bento-text">Цифровая модель поверхности Copernicus DEM GLO-30, уклоны, экспозиция, горизонтали, профили высот и измерения WGS84.</p>
+                            <p class="bento-text">Цифровая модель поверхности Проведите профиль поперёк речной долины. По высотам Copernicus DEM GLO-30 сравните крутизну склонов.</p>
                         </div>
                         <div class="bento-actions">
                             <a href="/maps3d" class="ga-btn ga-btn-primary ga-btn-sm">Открыть 3D-карты</a>
@@ -244,7 +252,7 @@
                         <div>
                             <span class="bento-tag tag-emerald">Исследовать территории</span>
                             <h3 class="bento-title">ГИС-лаборатория и ДЗЗ</h3>
-                            <p class="bento-text">Векторный анализ, зональная статистика ESA WorldCover и пилотные снимки Sentinel-2 L2A (20 м).</p>
+                            <p class="bento-text">Очертите участок в долине и оцените долю леса и застройки по ESA WorldCover. Учитывайте площадь без наблюдений.</p>
                         </div>
                         <div class="bento-actions">
                             <a href="/laboratory" class="ga-btn ga-btn-primary ga-btn-sm">Лаборатория</a>
@@ -256,7 +264,7 @@
                         <div>
                             <span class="bento-tag tag-purple">Создавать карты</span>
                             <h3 class="bento-title">Тематические карты и динамика</h3>
-                            <p class="bento-text">Картограммы, диаграммы, 12 исторических рядов Росстата, собственный CSV по ОКТМО и печатные макеты A4/A3.</p>
+                            <p class="bento-text">Сопоставьте показатели по ОКТМО. Для плотности выберите картограмму, для численности — пропорциональные знаки.</p>
                         </div>
                         <div class="bento-actions">
                             <a href="/studio" class="ga-btn ga-btn-primary ga-btn-sm">Конструктор карт</a>
@@ -268,7 +276,7 @@
                         <div>
                             <span class="bento-tag tag-slate">Обучаться и преподавать</span>
                             <h3 class="bento-title">Учебные группы и атласы</h3>
-                            <p class="bento-text">27 шаблонов практических работ, проверка неизменяемых снимков исследований и интерактивные учебные атласы с PDF-экспортом.</p>
+                            <p class="bento-text">Сохраните исследование, опишите метод и ограничения. Передайте результат преподавателю в задании своей группы.</p>
                         </div>
                         <div class="bento-actions">
                             <a href="/education" class="ga-btn ga-btn-primary ga-btn-sm">Учебный кабинет</a>
@@ -276,6 +284,7 @@
                         </div>
                     </article>
                 </div>
+                <div class="study-example"><span><strong>Проверка вывода.</strong> Совпадение на карте ещё не доказывает причинную связь. Сравните второй участок. </span><a href="/methodology#limits">Как проверить результат →</a></div>
             </div>
         </section>
 
@@ -324,12 +333,12 @@
                             <span class="bento-tag tag-emerald">🧩 Реальная геометрия МО</span>
                             <h3 class="bento-title">Картографический практикум и топологический пазл</h3>
                             <p class="bento-text" style="margin-bottom: 10px;">
-                                Тренировка на настоящих границах 55 районов Ростовской области и 44 муниципалитетов Краснодарского края без условных заглушек:
+                                Начните с одной из 99 территорий Ростовской области и Краснодарского края.
                             </p>
                             <ul class="practicum-list">
-                                <li>Определение муниципальных районов, центров и рек на интерактивной карте;</li>
-                                <li>Сборка региона по соседству границ в режиме топологического пазла;</li>
-                                <li>Повторение сложных объектов по журналу ошибок студента.</li>
+                                <li>Найдите муниципалитет, его центр и ближайшую реку.</li>
+                                <li>Соберите регион по общим границам в режиме пазла.</li>
+                                <li>Повторите сложные объекты по журналу ошибок.</li>
                             </ul>
                         </div>
 
@@ -339,71 +348,13 @@
                         </div>
                     </div>
                 </div>
+                <div class="study-example"><span><strong>Самостоятельная работа.</strong> Сравните два муниципалитета за один год и объясните различие в плотности населения.</span><a href="/analytics?tab=compare">Сравнить территории →</a></div>
             </div>
         </section>
 
         <!-- СЛАЙД 6: О ПРОЕКТЕ И ПРАВОВАЯ ИНФОРМАЦИЯ -->
         <footer class="footer snap-slide" id="about-section" data-geoatlas-footer="home" aria-labelledby="about-heading">
-            <span id="architecture-section" aria-hidden="true"></span>
-            <div class="slide-inner">
-                <div class="footer-grid">
-                    <div class="footer-academic">
-                        <span class="section-tag-pill">🏛️ О платформе · ИНоЗ ЮФУ</span>
-                        <h2 id="about-heading">GeoAtlas — учебно-научный ГИС-комплекс</h2>
-                        <p>
-                            Разработано в Институте наук о Земле Южного федерального университета (кафедра социально-экономической географии и природопользования) в рамках выпускной квалификационной работы по направлению 44.03.05 «Педагогическое образование: география и экономика».
-                        </p>
-                        <div class="footer-data-pills">
-                            <span class="meta-pill">OpenStreetMap (ODbL 1.0)</span>
-                            <span class="meta-pill">БД ПМО Росстата</span>
-                            <span class="meta-pill">Copernicus DEM GLO-30</span>
-                            <span class="meta-pill">ESA WorldCover 10m</span>
-                            <span class="meta-pill">Sentinel-2 L2A</span>
-                        </div>
-                        <div class="bento-actions">
-                            <a href="/rostov_quiz_map.html" class="ga-btn ga-btn-primary ga-btn-sm">Открыть карты регионов</a>
-                            <a href="/analytics" class="ga-btn ga-btn-secondary ga-btn-sm">Муниципальная аналитика</a>
-                        </div>
-                        <div class="footer-logos">
-                            <a href="https://sfedu.ru/" target="_blank" rel="noopener noreferrer" aria-label="Официальный сайт Южного федерального университета">
-                                <img src="/public/images/logo-sfedu-on-dark.png" alt="Логотип Южного федерального университета (ЮФУ)" class="logo-light-theme footer-logo-img">
-                                <img src="/public/images/logo-sfedu-on-light.png" alt="Логотип Южного федерального университета (ЮФУ)" class="logo-dark-theme footer-logo-img">
-                            </a>
-                        </div>
-                    </div>
-
-                    <div class="footer-links-panel">
-                        <div class="footer-links-cols">
-                            <div>
-                                <h3 class="footer-links-title">Навигация и справка</h3>
-                                <ul class="footer-links-list">
-                                    <li><a href="/help">База знаний и руководства</a></li>
-                                    <li><a href="/methodology">Источники и методология</a></li>
-                                    <li><a href="/education">Учебный кабинет</a></li>
-                                    <li><a href="/account/privacy">Кабинет конфиденциальности</a></li>
-                                    <li><button type="button" data-ga-feedback-trigger="footer">🛠 Сообщить о проблеме</button></li>
-                                </ul>
-                            </div>
-                            <div>
-                                <h3 class="footer-links-title">Правовая информация</h3>
-                                <ul class="footer-links-list">
-                                    <li><a href="/privacy">Политика ПДн</a></li>
-                                    <li><a href="/terms">Пользовательское соглашение</a></li>
-                                    <li><a href="/consent">Согласие на обработку ПДн</a></li>
-                                    <li><a href="/cookies">Использование cookies</a></li>
-                                    <li><a href="/licenses">Лицензии и правообладатели</a></li>
-                                    <li><a href="/legal">Правовая информация и контакты</a></li>
-                                </ul>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-
-                <div class="footer-bottom">
-                    <div>© 2026 GeoAtlas · Институт наук о Земле Южного федерального университета</div>
-                    <div>Все картографические слои и статистика снабжены ссылками на проверяемые первоисточники.</div>
-                </div>
-            </div>
+            <noscript><h2>GeoAtlas · Институт наук о Земле ЮФУ</h2><a href="/legal">Правовая информация</a></noscript>
         </footer>
     </main>
 
@@ -418,11 +369,13 @@
                 <button type="button" id="sdm-close-btn" class="ga-btn ga-btn-ghost ga-btn-icon" aria-label="Закрыть окно профиля">✕</button>
             </div>
             <div class="sdm-links">
-                <a href="/education" class="sdm-link-card">🎓 Учебный кабинет и задания</a>
-                <a href="/atlases" class="sdm-link-card">📚 Учебные атласы</a>
-                <a href="/rostov_quiz_map.html" class="sdm-link-card">🗺️ Карты и практикум</a>
-                <a href="/account/privacy" class="sdm-link-card">🔐 Конфиденциальность и данные</a>
-                <a href="/admin" id="sdm-admin-link" class="sdm-link-card" hidden>🛡️ Административная панель</a>
+                <a href="/education" class="sdm-link-card">Учебный кабинет и задания</a>
+                <a href="/education#edu-projects" class="sdm-link-card" data-sdm-student hidden>Мои исследования</a>
+                <a href="/education#edu-results-history" class="sdm-link-card" data-sdm-student hidden>История результатов</a>
+                <a href="/atlases" class="sdm-link-card">Учебные атласы</a>
+                <a href="/rostov_quiz_map.html" class="sdm-link-card">Карты и практикум</a>
+                <a href="/account/privacy" class="sdm-link-card">Конфиденциальность и данные</a>
+                <a href="/admin" id="sdm-admin-link" class="sdm-link-card" hidden>Административная панель</a>
             </div>
             <div class="sdm-actions">
                 <button type="button" id="sdm-logout-btn" class="ga-btn ga-btn-danger ga-btn-sm">Выйти из аккаунта</button>

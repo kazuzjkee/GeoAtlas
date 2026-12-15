@@ -121,6 +121,7 @@ def render_russia_unavailable_page(status_code: int = 503) -> HTMLResponse:
     html = f"""<!DOCTYPE html>
 <html lang="ru">
 <head>
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>GeoAtlas — Карта России в разработке</title>
@@ -3059,7 +3060,7 @@ def get_admin_system_health(
     return {
         "checked_at_msk": checked_at_msk,
         "app_status": "ok" if db_ok else "degraded",
-        "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "4.1.0",
+        "app_version": os.environ.get("GEOATLAS_APP_VERSION") or "4.1.1",
         "git_commit": git_commit if git_commit and git_commit != "unknown" else None,
         "image_build_date": os.environ.get("GEOATLAS_BUILD_DATE") or None,
         "app_started_at_msk": datetime.fromtimestamp(started_at, msk).strftime("%Y-%m-%d %H:%M:%S"),
@@ -3183,7 +3184,7 @@ def get_admin_overview(
         "system": {
             "checked_at_msk": health["checked_at_msk"],
             "app_status": health["app_status"],
-            "app_version": health.get("app_version", "4.1.0"),
+            "app_version": health.get("app_version", "4.1.1"),
             "sqlite_ok": health["sqlite_ok"],
             "geodata_available": health["geodata_available"],
             "worldcover_mbtiles_ok": health["geodata"]["worldcover_mbtiles_ok"],
@@ -4849,6 +4850,16 @@ def api_get_region_context(region: Optional[str] = "rostov", user: Dict[str, Any
 @app.get("/api/region/{region_id}/context", response_model=None)
 def api_get_region_context_by_id(region_id: str, user: Dict[str, Any] = Depends(require_authenticated_user)) -> Dict[str, Any]:
     return api_get_region_context(region_id, user)
+
+
+@app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
+def favicon() -> FileResponse:
+    return FileResponse(
+        os.path.join(BASE_DIR, "public", "images", "favicon.ico"),
+        media_type="image/x-icon",
+        headers={"Cache-Control": "public, max-age=86400"},
+    )
+
 
 @app.get("/quiz.js", response_model=None)
 def get_quiz_js():

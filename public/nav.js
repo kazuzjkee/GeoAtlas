@@ -42,41 +42,48 @@
             const roleAttr = cls.includes('nav-more-item') && !extra.includes('role=') ? ' role="menuitem"' : '';
             return `<a href="${href}" class="${cls}${active === key ? ' active' : ''}"${active === key ? ' aria-current="page"' : ''}${roleAttr}${extra}>${label}</a>`;
         };
-        // Keep desktop and mobile routes, task groups and active states in sync.
+        const primary = [
+            ['/','home','Главная'], ['/#regions-section','maps','Карты'],
+            ['/analytics','analytics','Аналитика'], ['/laboratory','laboratory','Лаборатория'],
+            ['/education','education','Обучение'],
+        ];
         const groups = [
-            ['Изучать территории', [
-                ['/#regions-section','maps','Региональные карты'],
-                ['/maps3d','maps3d','Рельеф и 3D · топография и статистика'],
+            ['Картография', [
+                ['/maps3d','maps3d','Рельеф и топография'],
+                ['/studio','studio','Конструктор карт'],
             ]],
-            ['Анализировать данные', [
-                ['/analytics','analytics','Аналитика территорий'],
-                ['/laboratory','laboratory','Лаборатория · пространственный анализ'],
+            ['Исследования', [
                 ['/remote-sensing','remote-sensing','Спутниковые исследования'],
+                ['/analytics?tab=compare','compare','Сравнение территорий'],
+                ['/analytics?tab=timeline','timeline','Динамика по годам'],
             ]],
-            ['Создавать карты', [
-                ['/studio','studio','Конструктор карт · Map Studio'],
-            ]],
-            ['Обучаться и преподавать', [
-                ['/education','education','Учебный кабинет и задания'],
+            ['Образование', [
                 ['/atlases','atlases','Учебные атласы'],
                 ['/practicum','practicum','Практикум на карте'],
-            ]],
-            ['Справка и профиль', [
-                ['/help','help','База знаний · справочный центр'],
                 ['/dictionary','dictionary','Географический словарь'],
+            ]],
+            ['Справочные материалы', [
+                ['/help','help','Справочный центр'],
                 ['/methodology','methodology','Источники и методология'],
                 ['/account/privacy','privacy-cabinet','Конфиденциальность'],
             ]],
         ];
+        const moreActive = groups.some(([, items]) => items.some(([, key]) => active === key));
+        function primaryLinks(mobile) {
+            return primary.map(([href, key, label]) => link(href, key, label,
+                (mobile ? 'nav-drawer-link' : 'nav-flat-link') + ' nav-main-' + key)).join('');
+        }
         function workspaceMenu(mobile) {
-            return groups.map(([title,items], index) => {
+            return groups.map(([title,items]) => {
                 const links = items.map(([href,key,label]) =>
                     link(href, key, label, mobile ? 'nav-drawer-link' : 'nav-more-item')).join('');
-                if (!mobile) return '<div class="nav-more-group-title" role="presentation">' + title + '</div>' + links;
-                const home = index === 0 ? link('/', 'home', 'Главная', 'nav-drawer-link') : '';
-                return '<div class="nav-drawer-section-title">' + title + '</div><div class="nav-drawer-grid">' + home + links + '</div>';
+                if (mobile) return '<div class="nav-drawer-section-title">' + title + '</div><div class="nav-drawer-grid">' + links + '</div>';
+                return '<div class="nav-tool-group" role="group" aria-label="' + title + '"><div class="nav-more-group-title" role="presentation">' + title + '</div>' + links + '</div>';
             }).join('');
         }
+        const icon = path => '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + path + '"/></svg>';
+        const profileIcon = icon('M4 21a8 7 0 0 1 16 0M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0');
+        const staffIcon = icon('M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z');
         header.innerHTML = `
             <div class="nav-inner">
                 <div class="brand-block">
@@ -87,30 +94,30 @@
                     <a href="/" class="brand-text-link"><span class="brand-title">GeoAtlas</span><span class="brand-subtitle">ИНоЗ ЮФУ</span></a>
                 </div>
                 <nav class="nav-center-block" aria-label="Основная навигация">
-                    ${link('/', 'home', 'Главная')}${link('/#regions-section', 'maps', 'Карты')}
-                    ${link('/analytics', 'analytics', 'Аналитика')}${link('/laboratory', 'laboratory', 'Лаборатория')}
-                    <div class="nav-more-wrap"><button type="button" id="ga-more-btn" class="nav-flat-link${['dictionary', 'maps3d', 'practicum', 'help', 'methodology', 'education', 'atlases', 'timeline', 'studio', 'remote-sensing', 'hydrology', 'privacy-cabinet'].includes(active) ? ' active' : ''}" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Ещё ▾</button>
-                        <div id="ga-more-menu" class="nav-more-menu" role="menu" aria-label="Все разделы" aria-hidden="true">
+                    ${primaryLinks(false)}
+                    <div class="nav-more-wrap"><button type="button" id="ga-more-btn" class="nav-flat-link${moreActive ? ' active' : ''}" aria-expanded="false" aria-haspopup="true" aria-controls="ga-more-menu" onclick="toggleNavMore(event)">Все инструменты ${icon('M6 9l6 6 6-6')}</button>
+                        <div id="ga-more-menu" class="nav-more-menu" role="menu" aria-label="Все инструменты" aria-hidden="true">
                             ${workspaceMenu(false)}
-                            <button type="button" class="nav-more-item nav-more-action" role="menuitem" data-ga-feedback-trigger="nav">🛠 Сообщить о проблеме</button>
+                            <button type="button" class="nav-more-item nav-more-action" role="menuitem" data-ga-feedback-trigger="nav">Сообщить о проблеме</button>
                         </div></div>
                 </nav>
                 <div class="nav-actions">
                     <span class="nav-place" hidden></span>
-                    <button type="button" id="theme-toggle" class="nav-btn" title="Переключить тему" aria-label="Переключить тему" onclick="toggleTheme()"><span id="theme-toggle-icon" aria-hidden="true">🌙</span></button>
-                    <a href="/education#notifications" id="ga-notification-link" class="nav-btn" hidden title="Уведомления" aria-label="Уведомления"><svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 10a7 7 0 0 1 14 0c0 4 2 6 2 7H3c0-1 2-3 2-7M10 20q2 3 4 0"/></svg><span id="ga-notification-count" hidden></span></a>
-                    <a href="/admin" class="nav-btn nav-desktop-secondary ga-role-admin" hidden>👨‍🏫 Кабинет</a>
+                    <button type="button" id="theme-toggle" class="nav-btn" title="Переключить тему" aria-label="Переключить тему" onclick="toggleTheme()"><span class="theme-night">${icon('M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z')}</span><span class="theme-day">${icon('M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1')}</span></button>
+                    <a href="/education#notifications" id="ga-notification-link" class="nav-btn" hidden title="Уведомления" aria-label="Уведомления">${icon('M5 10a7 7 0 0 1 14 0c0 4 2 6 2 7H3c0-1 2-3 2-7M10 20q2 3 4 0')}<span id="ga-notification-count" hidden></span></a>
+                    <a href="/admin" class="nav-btn nav-desktop-secondary ga-role-admin" hidden>Кабинет</a>
                     <button type="button" id="auth-top-btn" class="nav-btn" title="Вход">Вход</button>
-                    <button type="button" id="student-profile-badge" class="nav-btn student-badge" hidden title="Личный кабинет"><span id="student-badge-name" class="badge-name">Студент</span><span id="student-badge-group" class="badge-group"></span></button>
-                    <button type="button" id="ga-mobile-toggle" class="nav-mobile-toggle" aria-expanded="false" aria-controls="ga-mobile-drawer" aria-label="Открыть меню навигации" onclick="toggleMobileNav(event)">☰</button>
+                    <button type="button" id="student-profile-badge" class="nav-btn student-badge" hidden title="Личный кабинет" aria-label="Личный кабинет">${profileIcon}<span id="student-badge-name" class="badge-name">Студент</span><span id="student-badge-group" class="badge-group"></span></button>
+                    <button type="button" id="ga-mobile-toggle" class="nav-mobile-toggle" aria-expanded="false" aria-controls="ga-mobile-drawer" aria-label="Открыть меню навигации" onclick="toggleMobileNav(event)">${icon('M3 6h18M3 12h18M3 18h18')}</button>
                 </div>
             </div>
             <div id="ga-mobile-drawer" class="nav-mobile-drawer" aria-label="Мобильное меню" aria-hidden="true">
+                <div class="nav-drawer-grid">${primaryLinks(true)}</div>
                 ${workspaceMenu(true)}
                 <div class="nav-drawer-grid">
                     <a href="/education#notifications" class="nav-drawer-link">Уведомления <span id="ga-mobile-notification-count" hidden></span></a>
-                    <button type="button" class="nav-drawer-link" data-ga-feedback-trigger="mobile">🛠 Сообщить о проблеме</button>
-                    <a href="/admin" class="nav-drawer-link ga-role-admin" hidden>👨‍🏫 Кабинет преподавателя</a>
+                    <button type="button" class="nav-drawer-link" data-ga-feedback-trigger="mobile">Сообщить о проблеме</button>
+                    <a href="/admin" class="nav-drawer-link ga-role-admin" hidden>Кабинет преподавателя</a>
                     <button type="button" class="nav-drawer-link ga-account-link">Вход</button>
                 </div>
             </div>`;
@@ -133,14 +140,22 @@
             const role = user && user.role ? String(user.role) : '';
             const isStaff = ['admin', 'teacher', 'dean'].includes(role);
             const targetHref = role === 'teacher' ? '/education' : '/admin';
+            header.querySelectorAll('.nav-main-education').forEach(el => { el.hidden = role === 'teacher'; });
             header.querySelectorAll('.ga-role-admin').forEach((item) => {
                 item.hidden = !isStaff;
                 if (item.tagName === 'A') {
                     item.href = targetHref;
+                    const label = role === 'teacher' ? 'Кабинет преподавателя' : 'Панель администратора';
+                    item.title = label;
+                    item.setAttribute('aria-label', label);
+                    item.innerHTML = staffIcon;
+                    item.removeAttribute('aria-current');
+                    item.classList.toggle('active', active === 'admin');
+                    if (item.classList.contains('nav-drawer-link')) item.append(label);
+                    else if (role === 'teacher') item.append('Обучение');
                     if (role === 'teacher') {
-                        item.textContent = item.classList.contains('nav-drawer-link') ? '👨‍🏫 Кабинет преподавателя' : '👨‍🏫 Кабинет';
-                    } else if (role === 'admin' || role === 'dean') {
-                        item.textContent = item.classList.contains('nav-drawer-link') ? '⚙️ Панель администратора' : '⚙️ Админка';
+                        item.classList.toggle('active', active === 'education');
+                        if (active === 'education') item.setAttribute('aria-current','page');
                     }
                 }
             });
@@ -187,7 +202,7 @@
                 if (profileBadge) { profileBadge.hidden = false; profileBadge.style.removeProperty('display'); }
                 if (badgeName) badgeName.textContent = user.name || user.full_name || 'Пользователь';
                 if (badgeGroup) badgeGroup.textContent = user.group || '';
-                if (accountLink) accountLink.textContent = '🎓 Личный кабинет';
+                if (accountLink) accountLink.textContent = 'Личный кабинет';
                 setRoleAdminLinks(user);
                 if (notifLink) notifLink.hidden = false;
                 refreshNotifications();
@@ -231,8 +246,6 @@
             target.searchParams.set('region', region);
             anchor.href = target.pathname + target.search + target.hash;
         });
-        const themeIcon = header.querySelector('#theme-toggle-icon');
-        themeIcon.textContent = document.documentElement.dataset.theme === 'dark' ? '☀️' : '🌙';
         fetch('/api/auth/me', { credentials: 'same-origin', cache: 'no-store' }).then((response) => response.ok ? response.json() : null)
             .then((result) => {
                 const user = result && result.user;
@@ -248,7 +261,7 @@
     }
 
     function renderSharedFooter() {
-        if (document.querySelector('[data-geoatlas-footer="home"]')) return;
+        const home = document.querySelector('[data-geoatlas-footer="home"]');
         const path = location.pathname;
         const platformLinks = [
             ['/#architecture-section', 'О проекте'],
@@ -325,7 +338,7 @@
             return;
         }
 
-        let footer = document.querySelector('footer.ga-site-footer');
+        let footer = home || document.querySelector('footer.ga-site-footer');
         const isCompact = (footer && footer.dataset.geoatlasFooter === 'compact')
             || ['/analytics', '/practicum', '/timeline', '/studio', '/remote-sensing', '/hydrology'].some(p => path.startsWith(p))
             || path.startsWith('/map/');
@@ -346,7 +359,7 @@
             inner.className = 'ga-footer-compact-inner';
             const brand = document.createElement('span');
             brand.className = 'ga-footer-brand-line';
-            brand.textContent = '© 2026 GeoAtlas · ИНоЗ ЮФУ';
+            brand.textContent = 'GeoAtlas · ИНоЗ ЮФУ';
             const nav = document.createElement('nav');
             nav.className = 'ga-footer-inline-links';
             nav.setAttribute('aria-label', 'Правовая информация и сведения');
@@ -367,38 +380,64 @@
             return;
         }
 
-        const inner = document.createElement('div');
-        inner.className = 'ga-footer-inner';
-        const brandCol = document.createElement('div');
-        brandCol.className = 'ga-footer-brand';
-        const h = document.createElement('div');
-        h.className = 'ga-footer-title';
-        h.textContent = 'GeoAtlas · ЮФУ';
-        const p = document.createElement('p');
-        p.className = 'ga-footer-desc';
-        p.textContent = 'Образовательная веб-ГИС платформа Института наук о Земле Южного федерального университета.';
-        brandCol.append(h, p);
-
-        const colPlat = document.createElement('div');
-        colPlat.className = 'ga-footer-col';
-        const colPlatT = document.createElement('div');
-        colPlatT.className = 'ga-footer-col-title';
-        colPlatT.textContent = 'Платформа';
-        colPlat.append(colPlatT, buildList(platformLinks, true));
-
-        const colLegal = document.createElement('div');
-        colLegal.className = 'ga-footer-col';
-        const colLegalT = document.createElement('div');
-        colLegalT.className = 'ga-footer-col-title';
-        colLegalT.textContent = 'Правовая информация';
-        colLegal.append(colLegalT, buildList(legalLinks));
-
-        inner.append(brandCol, colPlat, colLegal);
-
-        const bottom = document.createElement('div');
-        bottom.className = 'ga-footer-bottom';
-        bottom.textContent = '© 2026 GeoAtlas · Институт наук о Земле ЮФУ · Учебный и научно-информационный ресурс';
-        footer.append(inner, bottom);
+        const columns = [
+            ['Инструменты', [
+                ['/#regions-section','Региональные карты'], ['/#passport-showcase-section','Муниципальные паспорта'],
+                ['/analytics','Аналитика территорий'], ['/maps3d','Рельеф и топография'],
+                ['/laboratory','Географическая лаборатория'], ['/studio','Конструктор карт'],
+            ]],
+            ['Образование', [
+                ['/practicum','Практикум на карте'], ['/education','Учебные группы и задания'],
+                ['/atlases','Учебные атласы'], ['/dictionary','Географический словарь'],
+                ['/help#works','Практические работы'],
+            ]],
+            ['Научные данные', [
+                ['/methodology#sources','Источники и версии наборов'], ['/methodology','Методология расчётов'],
+                ['/methodology#limits','Ограничения данных'], ['/licenses','Лицензии и правообладатели'],
+            ]],
+            ['Поддержка', [
+                ['/help','Справочный центр'], ['/help#tools','Руководства'], ['/help#faq','Частые вопросы'],
+            ]],
+        ];
+        footer.innerHTML = `
+            <div class="ga-footer-inner">
+                <div class="ga-footer-brand" id="architecture-section">
+                    <div class="ga-footer-identity">
+                        <a class="brand-logo-wrap" href="https://sfedu.ru/" aria-label="Южный федеральный университет">
+                            <img class="logo-light-theme" width="50" src="/public/images/logo-sfedu-on-dark.png" alt="ЮФУ">
+                            <img class="logo-dark-theme" width="50" src="/public/images/logo-sfedu-on-light.png" alt="ЮФУ">
+                        </a>
+                        <h2 class="ga-footer-title" id="about-heading">GeoAtlas</h2>
+                    </div>
+                    <p class="ga-footer-desc">Карты, статистика и инструменты пространственного анализа для изучения юга России.</p>
+                    <p class="ga-footer-desc">Институт наук о Земле<br><a href="https://sfedu.ru/">Южный федеральный университет ↗</a></p>
+                </div>
+            </div>
+            <div class="ga-footer-bottom"></div>`;
+        for (const [title, items] of columns) {
+            const col = document.createElement('div');
+            const heading = document.createElement('h3');
+            heading.className = 'ga-footer-col-title';
+            heading.textContent = title;
+            const list = buildList(items, title === 'Поддержка');
+            if (title === 'Поддержка') {
+                const li = document.createElement('li');
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'ga-footer-action-btn';
+                button.dataset.gaFeedbackTrigger = 'general';
+                button.textContent = 'Обратная связь';
+                li.append(button);
+                list.append(li);
+            }
+            col.append(heading, list);
+            footer.querySelector('.ga-footer-inner').appendChild(col);
+        }
+        const bottom = footer.querySelector('.ga-footer-bottom');
+        bottom.append(buildList(legalLinks.filter(([href]) => href !== '/licenses')));
+        const version = document.createElement('span');
+        version.textContent = 'GeoAtlas · 4.1.1';
+        bottom.append(version);
     }
 
     renderSharedHeader();
@@ -432,7 +471,7 @@
         if (toggle) {
             toggle.setAttribute('aria-expanded', 'false');
             toggle.setAttribute('aria-label', 'Открыть меню навигации');
-            toggle.textContent = '☰';
+            toggle.querySelector('path').setAttribute('d', 'M3 6h18M3 12h18M3 18h18');
             if (restoreFocus) toggle.focus();
         }
     }
@@ -464,7 +503,7 @@
         drawer.setAttribute('aria-hidden', willOpen ? 'false' : 'true');
         toggle.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
         toggle.setAttribute('aria-label', willOpen ? 'Закрыть меню навигации' : 'Открыть меню навигации');
-        toggle.textContent = willOpen ? '✕' : '☰';
+        toggle.querySelector('path').setAttribute('d', willOpen ? 'M5 5l14 14M19 5L5 19' : 'M3 6h18M3 12h18M3 18h18');
         if (willOpen) {
             if (window.GeoAtlasA11y && typeof window.GeoAtlasA11y.trapFocus === 'function') {
                 drawerTrapRelease = window.GeoAtlasA11y.trapFocus(drawer, toggle, {
@@ -673,6 +712,8 @@
         if (statusEl) { statusEl.hidden = true; statusEl.textContent = ''; }
         dlg.querySelector('#ga-fb-module').value = opts.module !== undefined ? String(opts.module) : detectSafeFeedbackModule();
         dlg.querySelector('#ga-fb-region').value = opts.region !== undefined ? String(opts.region) : detectSafeFeedbackRegion();
+        dlg.querySelector('#ga-fb-title').textContent = opts.category === 'other'
+            ? 'Обратная связь' : 'Сообщить о технической проблеме';
         if (opts.category && FEEDBACK_CATEGORIES.some(([id]) => id === opts.category)) {
             dlg.querySelector('#ga-fb-category').value = opts.category;
         }
@@ -726,7 +767,8 @@
         if (fbTrigger) {
             e.preventDefault();
             e.stopPropagation();
-            window.openGeoAtlasFeedbackModal({ triggerEl: fbTrigger });
+            const general = fbTrigger.dataset.gaFeedbackTrigger === 'general';
+            window.openGeoAtlasFeedbackModal({ triggerEl: fbTrigger, category: general ? 'other' : undefined });
             return;
         }
         if (!e.target.closest('.ga-footer-drawer')) {

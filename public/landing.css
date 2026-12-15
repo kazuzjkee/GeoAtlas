@@ -4,7 +4,7 @@
     --ga-header-h: 65px;
     --ga-slide-h: calc(100vh - var(--ga-header-h, 65px));
     --ga-slide-h: calc(100dvh - var(--ga-header-h, 65px));
-    --landing-max-w: 1220px;
+    --landing-max-w: clamp(1220px, 84vw, 1780px);
 }
 
 html.ga-landing-page {
@@ -385,7 +385,7 @@ body.ga-landing-body {
 .passport-showcase-canvas-wrap {
     position: relative;
     width: 100%;
-    height: clamp(150px, 26dvh, 250px);
+    height: clamp(150px, 28dvh, 380px);
 }
 
 /* ==================== SLIDE 4: TOOLS BENTO ==================== */
@@ -554,118 +554,10 @@ body.ga-landing-body {
     line-height: 1.42;
 }
 
-/* ==================== SLIDE 6: ABOUT & FOOTER ==================== */
-.footer.snap-slide {
-    background: var(--ga-surface, #FFFFFF);
-    border-top: 1px solid var(--ga-border-soft, #CBD5E1);
-}
-
-.footer-grid {
-    display: grid;
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 0.95fr);
-    gap: clamp(14px, 2.2vw, 28px);
-    align-items: start;
-}
-
-.footer-academic h2 {
-    margin: 6px 0 8px;
-    font-size: clamp(1.15rem, 1.8vw, 1.55rem);
-    font-weight: 800;
-}
-
-.footer-academic p {
-    margin: 0 0 10px;
-    font-size: clamp(0.82rem, 1.05vw, 0.92rem);
-    line-height: 1.48;
-    color: var(--ga-text-muted, #475569);
-}
-
-.footer-data-pills {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 6px;
-    margin-bottom: 12px;
-}
-
-.footer-logos {
-    display: flex;
-    align-items: center;
-    gap: 14px;
-    flex-wrap: wrap;
-    margin-top: 10px;
-}
-
-.footer-logo-img {
-    height: clamp(32px, 4.2dvh, 46px);
-    width: auto;
-    display: block;
-}
-
-.logo-dark-theme { display: none; }
-[data-theme="dark"] .logo-light-theme { display: none; }
-[data-theme="dark"] .logo-dark-theme { display: block; }
-
-.footer-links-panel {
-    padding: clamp(14px, 2dvh, 20px);
-    border-radius: 16px;
-    background: var(--ga-bg-sunken, #F1F5F9);
-    border: 1px solid var(--ga-border-soft, #CBD5E1);
-}
-
-.footer-links-cols {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px;
-}
-
-.footer-links-title {
-    margin: 0 0 8px;
-    font-size: 12px;
-    font-weight: 800;
-    text-transform: uppercase;
-    letter-spacing: 0.04em;
-    color: var(--ga-text-muted, #475569);
-}
-
-.footer-links-list {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    font-size: 13px;
-}
-
-.footer-links-list a,
-.footer-links-list button {
-    color: var(--ga-text, #0F172A);
-    text-decoration: none;
-    background: transparent;
-    border: 0;
-    padding: 0;
-    font: inherit;
-    cursor: pointer;
-    text-align: left;
-}
-
-.footer-links-list a:hover,
-.footer-links-list button:hover {
-    color: var(--ga-primary, #2563EB);
-    text-decoration: underline;
-}
-
-.footer-bottom {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 8px;
-    padding-top: 10px;
-    border-top: 1px solid var(--ga-border-soft, #CBD5E1);
-    font-size: 12px;
-    color: var(--ga-text-muted, #475569);
-}
+/* The shared footer occupies the last slide without adding page margins. */
+.footer.snap-slide { margin:0; border-top:0; }
+.footer .ga-footer-inner {align-items:start}
+.footer .ga-footer-bottom {margin-top:clamp(20px,5dvh,72px)}
 
 /* ==================== HUD INDICATOR (DESKTOP) ==================== */
 .hud-nav {
@@ -760,11 +652,16 @@ body.ga-landing-body {
 
 /* ==================== DESKTOP PRESENTATION MODE ==================== */
 @media (min-width: 1024px) and (min-height: 560px) {
+    html.ga-deck-active::-webkit-scrollbar { display: none; }
     html.ga-deck-active {
+        /* Keep sticky header focus from centering the whole document. */
+        scroll-padding-top: 0;
+        scrollbar-width: none;
         scroll-behavior: auto;
     }
 
     html.ga-deck-active .snap-slide {
+        scroll-margin-top: var(--ga-header-h);
         height: var(--ga-slide-h);
         min-height: var(--ga-slide-h);
         max-height: var(--ga-slide-h);
@@ -815,9 +712,6 @@ body.ga-landing-body {
     .bento-text { font-size: 0.76rem; line-height: 1.32; }
     .learning-card { padding: 10px 14px; gap: 8px; }
     .dict-totd-def { -webkit-line-clamp: 2; font-size: 12px; }
-    .footer-academic p { font-size: 0.78rem; margin-bottom: 6px; }
-    .footer-links-panel { padding: 10px 14px; }
-    .footer-links-list { gap: 4px; font-size: 12px; }
 }
 
 /* ==================== MOBILE, TABLET & REDUCED MOTION ==================== */
@@ -832,8 +726,7 @@ body.ga-landing-body {
     .hud-nav { display: none !important; }
     .regions-grid,
     .passport-showcase-card,
-    .learning-grid,
-    .footer-grid {
+    .learning-grid {
         grid-template-columns: 1fr;
     }
 
@@ -876,8 +769,7 @@ body.ga-landing-body {
 }
 
 @media (max-width: 640px) {
-    .bento-card-12,
-    .footer-links-cols {
+    .bento-card-12 {
         grid-template-columns: 1fr;
     }
     .passport-showcase-kpis {
@@ -898,7 +790,11 @@ body.ga-landing-body {
     padding: 16px;
 }
 
+.sdm-link-card[hidden], .passport-showcase-card[hidden] {display:none}
 .sdm-dialog-card {
+    max-height: calc(100dvh - 32px);
+    overflow: auto;
+    box-sizing: border-box;
     width: min(100%, 480px);
     background: var(--ga-surface, #FFFFFF);
     color: var(--ga-text, #0F172A);
@@ -977,4 +873,33 @@ body.ga-landing-body {
         border-radius: 18px 18px 0 0;
         padding-bottom: max(20px, env(safe-area-inset-bottom));
     }
+}
+
+.regional-preview {width:clamp(100px, 11vw, 225px); align-self:center; flex:none}
+.regional-preview svg {width:100%; display:block}
+.regional-preview path {fill:var(--ga-primary-soft);stroke:var(--ga-primary);stroke-width:.7}
+.region-card:hover .regional-preview path {fill:var(--ga-primary-soft);stroke-width:1.2}
+.region-card .regional-preview path.capital {fill:var(--ga-primary)}
+.showcase-pick {display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:center; font-size:.92rem}
+.showcase-pick select {padding:8px; max-width:100%; font:inherit; border:1px solid var(--ga-border); border-radius:var(--ga-btn-radius)}
+.study-example {display:flex; align-items:center; justify-content:space-between; gap:12px; color:var(--ga-text-muted); padding:14px 0; border-top:1px solid var(--ga-rule); line-height:1.45}
+.study-example strong {color:var(--ga-text)}
+.study-example a {color:var(--ga-primary); font-weight:600; flex:none}
+@media (max-width: 700px) {
+    .region-card {flex-wrap:wrap}
+    .regional-preview {width:100%}
+    .regional-preview svg {height:140px}
+    .study-example {flex-direction:column;align-items:flex-start}
+}
+@media (min-width:1024px) and (max-height:720px) {
+    .study-example {font-size:13px; padding:6px 0}
+    .showcase-pick select {padding:4px}
+}
+@media (min-width:1800px) {
+    .region-info h3, .bento-title, .passport-showcase-title {font-size:clamp(21px,1.32vw,29px)}
+    .region-info p, .bento-text, .practicum-list, .learning-card, .section-sub, .study-example {font-size:clamp(16px,1vw,21px)}
+    .tool-bento-item, .region-card, .learning-card {padding:clamp(22px,1.5vw,36px); gap:26px}
+    .slide-inner {gap:32px}
+    .section-header-block {max-width:1020px}
+    .section-h2 {font-size:clamp(36px,2.4vw,48px)}
 }

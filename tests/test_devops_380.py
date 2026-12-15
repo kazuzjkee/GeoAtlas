@@ -167,7 +167,7 @@ def test_dockerfile_and_compose_hardening_and_pinned_requirements():
     assert "USER 10001:10001" in dockerfile
     assert "PYTHONDONTWRITEBYTECODE=1" in dockerfile
     assert "entrypoint_check.py" in dockerfile
-    assert "APP_VERSION=4.1.0" in dockerfile
+    assert "APP_VERSION=4.1.1" in dockerfile
 
     compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
     assert "read_only: true" in compose

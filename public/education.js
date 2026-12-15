@@ -136,6 +136,15 @@
         return node;
     }
 
+    function nextSteps(box, items) {
+        const links = items.map(([url, label]) => {
+            const link = text('a', label, 'edu-step-link');
+            link.href = url;
+            return link;
+        });
+        actions(box, ...links);
+    }
+
     function actions(node, ...children) {
         const row = document.createElement('div');
         row.className = 'edu-actions';
@@ -294,6 +303,9 @@
         const wsCtx = window.GeoAtlasWorkspace?.context;
         const recent = wsCtx ? wsCtx.getRecent(5) : [];
         empty(recentCtxBox, recent.length ? '' : 'Недавних переходов по картам пока нет. Откройте карту, аналитику, Map Studio или лабораторию — контекст сохранится автоматически.');
+        if (!recent.length) nextSteps(recentCtxBox, [
+            ['/#regions-section', 'Выбрать регион'], ['/analytics?tab=compare', 'Сравнить территории'],
+        ]);
         recent.forEach((entry) => {
             const detailParts = [
                 entry.regionTitle || regionName(entry.region),
@@ -352,7 +364,13 @@
         }
 
         if (!recentProjBox.childNodes.length) {
-            empty(recentProjBox, 'Сохранённых проектов и активных задач пока нет. Начните исследование в Лаборатории или Map Studio.');
+            empty(recentProjBox, teacher()
+                ? 'Нет работ на проверке. Подберите практическую работу для своей группы или подготовьте карту к занятию.'
+                : 'Сохранённых проектов и активных задач пока нет. Создайте карту или сохраните исследование, чтобы позже продолжить его здесь.');
+            nextSteps(recentProjBox, [
+                [teacher() ? '/help#works' : '/laboratory', teacher() ? 'Банк практических работ' : 'Начать исследование'],
+                ['/studio', 'Создать карту'],
+            ]);
         }
         hub.hidden = false;
     }
@@ -708,7 +726,8 @@
                 : '';
         }
 
-        empty(projects, filtered.length ? '' : (state.projects.length ? 'По заданным фильтрам исследования не найдены.' : 'Сохранённых исследований пока нет. Создайте проект в лаборатории, Map Studio, Time Atlas или гидрологии.'));
+        empty(projects, filtered.length ? '' : (state.projects.length ? 'По заданным фильтрам исследования не найдены.' : 'Сохранённых исследований пока нет. Откройте лабораторию или конструктор карт и сохраните первый проект.'));
+        if (!state.projects.length) nextSteps(projects, [['/laboratory', 'Лаборатория'], ['/studio', 'Конструктор карт']]);
         filtered.forEach((project) => {
             const pm = projectModule(project);
             const row = item(project.title, `${regionName(project.region)} · обновлено ${date(project.updated_at)}`);
@@ -735,8 +754,17 @@
     function renderPriorityFeed(sortedAssignments) {
         const feed = $('edu-priority-feed');
         if (!feed) return;
-        empty(feed, sortedAssignments.length ? '' : 'Активных заданий пока нет. Присоединитесь к учебной группе с помощью кода преподавателя.');
-        if (!sortedAssignments.length) return;
+        empty(feed);
+        if (!sortedAssignments.length) {
+            empty(feed, state.groups.length
+                ? 'Заданий пока нет. До следующего занятия можно пройти практикум или изучить учебный атлас.'
+                : 'Для участия в группе запросите у преподавателя код приглашения. Для самостоятельной работы группа не нужна.');
+            nextSteps(feed, [
+                [state.groups.length ? '/atlases' : '#edu-join-token', state.groups.length ? 'Открыть атласы' : 'Ввести код'],
+                ['/practicum', 'Перейти к практикуму'],
+            ]);
+            return;
+        }
 
         const urgent = sortedAssignments.filter((entry) => ['overdue', 'revision', 'in_progress', 'not_started'].includes(entry.student_status));
         const itemsToShow = urgent.length ? urgent.slice(0, 6) : sortedAssignments.slice(0, 4);
@@ -877,7 +905,7 @@
         const atlBox = $('edu-assigned-atlases');
         if (atlBox) {
             const atlases = state.assignedAtlases || [];
-            empty(atlBox, atlases.length ? '' : 'Назначенных учебных атласов пока нет.');
+            empty(atlBox, atlases.length ? '' : 'Назначенных учебных атласов пока нет. В библиотеке можно выбрать атлас для самостоятельного изучения.');
             atlases.forEach((a) => {
                 const pct = a.total_chapters > 0 ? Math.round((a.self_completed_chapters / a.total_chapters) * 100) : 0;
                 const duePart = a.due_at ? ` · срок: ${date(a.due_at)}` : '';
@@ -905,7 +933,7 @@
         }
 
         const assignments = $('edu-student-assignments');
-        empty(assignments, sortedAssignments.length ? '' : 'Опубликованных заданий пока нет.');
+        empty(assignments, sortedAssignments.length ? '' : 'Здесь появятся задания преподавателя с описанием работы и сроком сдачи.');
         sortedAssignments.forEach((entry) => {
             const spec = entry.specification;
             const row = item(
@@ -963,7 +991,7 @@
         });
 
         const submissions = $('edu-student-submissions');
-        empty(submissions, state.submissions.length ? '' : 'Отправленных работ пока нет.');
+        empty(submissions, state.submissions.length ? '' : 'Отправленных работ пока нет. После сдачи здесь появятся статус проверки и комментарий преподавателя.');
         state.submissions.forEach((entry) => {
             const title = entry.snapshot.assignment_specification.title;
             const lastReview = entry.reviews.at(-1);

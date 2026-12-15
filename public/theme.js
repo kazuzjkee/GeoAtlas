@@ -2,6 +2,19 @@
     const STORAGE_KEY = 'geoatlas_theme';
     const html = document.documentElement;
 
+    // The ICO in <head> also covers browsers without scripting and nested routes.
+    for (const [rel, size, file] of [
+        ['icon', 16, 'favicon-16.png'], ['icon', 32, 'favicon-32.png'],
+        ['apple-touch-icon', 180, 'apple-touch-icon.png'],
+    ]) {
+        const link = document.createElement('link');
+        link.rel = rel;
+        link.type = 'image/png';
+        link.setAttribute('sizes', size + 'x' + size);
+        link.href = '/public/images/' + file;
+        document.head.append(link);
+    }
+
     function getSystemTheme() {
         return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     }
@@ -16,10 +29,6 @@
 
     function applyTheme(theme) {
         html.setAttribute('data-theme', theme);
-        const icon = document.getElementById('theme-toggle-icon');
-        if (icon) {
-            icon.textContent = theme === 'dark' ? '☀️' : '🌙';
-        }
         const meta = document.querySelector('meta[name="theme-color"]');
         if (meta) {
             meta.setAttribute('content', theme === 'dark' ? '#0D141A' : '#135D78');

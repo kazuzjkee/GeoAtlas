@@ -1155,6 +1155,7 @@ window.serverMapZoom = {self.zoom};
             '<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">\n'
             '<meta name="theme-color" content="#2563EB">\n'
             '<link rel="stylesheet" href="/public/map-controls.css">\n'
+            '<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48">\n'
             '<script src="/public/theme.js"></script>\n'
             '<script src="/public/map-controls.js"></script>\n'
             f'<script src="/public/map-resources.js?v={resources_ver}"></script>\n'

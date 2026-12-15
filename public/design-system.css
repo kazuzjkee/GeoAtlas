@@ -903,3 +903,13 @@ dialog.ga-feedback-dialog::backdrop {
 @media (prefers-reduced-motion: reduce) {
     .ga-btn, .ga-tab, .ga-input, .ga-toast, .ga-btn::after {animation:none;transition:none}
 }
+
+@media (min-width: 1800px) and (min-height: 950px) {
+    :root {
+        --ga-btn-height-sm: 38px;
+        --ga-btn-height-md: 42px;
+    }
+    .ga-btn, .ga-input, .ga-tab, .ga-toast { font-size: clamp(15px, .84vw, 17px); }
+    .ga-btn-sm, .ga-table :is(th, td), body .geoatlas-map-legend, body .ga-ws-btn,
+    body .ga-ws-search-input { font-size: clamp(14px, .78vw, 16px); }
+}

@@ -522,21 +522,59 @@
         } catch (_) {}
     }
 
-    async function loadPassportShowcase() {
+    // Use the same boundaries as the interactive map, without another tile layer.
+    async function drawRegionPreview(container) {
+        const region = container.dataset.preview;
         try {
-            const data = await overviewData('rostov');
-            const raw = data.territories || {};
-            const sample = Array.isArray(raw)
-                ? (raw.find((x) => x.oktmo === '60701000') || raw[0])
-                : (raw['60701000'] || Object.values(raw)[0]);
-            if (!sample) return;
+            const {features} = await overviewData(region, true);
+            const ns = 'http://www.w3.org/2000/svg';
+            const svg = document.createElementNS(ns, 'svg');
+            const bounds = L.bounds([]);
+            for (const {geojson, oktmo, geometry_error} of features) {
+                if (!geojson || geometry_error) continue;
+                const shape = geojson.geometry || geojson;
+                const polygons = shape.type === 'Polygon' ? [shape.coordinates] : shape.coordinates;
+                const path = document.createElementNS(ns, 'path');
+                const rings = polygons.flatMap(polygon => polygon.map(ring => {
+                    const points = ring.map(([x, y]) => {
+                        const point = L.CRS.EPSG3857.latLngToPoint(L.latLng(y, x), 6);
+                        bounds.extend(point);
+                        return point.x.toFixed(1) + ',' + point.y.toFixed(1);
+                    });
+                    return 'M' + points.join('L') + 'Z';
+                }));
+                path.setAttribute('d', rings.join(''));
+                path.setAttribute('fill-rule','evenodd');
+                if (['60701000','03701000'].includes(oktmo)) path.classList.add('capital');
+                svg.append(path);
+            }
+            if (!bounds.isValid()) throw new Error('Empty region');
+            svg.setAttribute('viewBox', [bounds.min.x-3,bounds.min.y-3,bounds.getSize().x+6,bounds.getSize().y+6].join(' '));
+            container.replaceChildren(svg);
+        } catch (_) {
+            container.hidden = true;
+        }
+    }
 
+    let sampleRequest = 0;
+    async function loadPassportShowcase() {
+        const choice = document.getElementById('ps-choice');
+        const [region, code] = choice.value.split(':');
+        const request = ++sampleRequest;
+        choice.parentElement.querySelector('[role=status]')?.remove();
+        document.getElementById('passport-showcase-card').hidden = false;
+        try {
+            const data = await overviewData(region);
+            if (request !== sampleRequest) return;
+            const sample = data.territories[code];
+            if (!sample) throw new Error('Missing passport');
+            document.getElementById('ps-map').href = '/map/' + region + '?passport=' + code;
             const titleEl = document.getElementById('ps-title');
             const subEl = document.getElementById('ps-subtitle');
             const srcEl = document.getElementById('ps-source');
             const kpisEl = document.getElementById('ps-kpis');
             if (titleEl) titleEl.textContent = sample.name || 'Муниципальное образование';
-            if (subEl) subEl.textContent = `ОКТМО: ${sample.oktmo || '—'} · Ростовская область`;
+            if (subEl) subEl.textContent = `ОКТМО: ${sample.oktmo || '—'} · ${region === 'rostov' ? 'Ростовская область' : 'Краснодарский край'}`;
             if (srcEl) srcEl.textContent = 'Источник: БД ПМО Росстата (официальные муниципальные ряды)';
 
             const popEntry = (sample.indicators && sample.indicators.population_avg) || {};
@@ -545,21 +583,21 @@
             const vals = years.map((y) => Number(series[y]));
             if (/^\d{8}$/.test(sample.oktmo)) {
                 for (const tab of ['compare','timeline']) {
-                    const params = new URLSearchParams({tab, region:'rostov', oktmo:sample.oktmo, indicator:'population_avg'});
+                    const params = new URLSearchParams({tab, region, oktmo:sample.oktmo, indicator:'population_avg'});
                     if (years.length) params.set('year', years.at(-1));
                     document.getElementById('ps-' + tab).href = '/analytics?' + params;
                 }
             }
             const latestVal = vals.length ? vals[vals.length - 1] : null;
             const area = sample.area_km2 ? Number(sample.area_km2) : null;
-            const density = (latestVal && area) ? (latestVal / area) : null;
+            const density = sample.indicators.population_density?.series?.[years.at(-1)] ?? null;
 
             if (kpisEl) {
                 const fmt = (v, unit) => v != null && Number.isFinite(v) ? `${Math.round(v).toLocaleString('ru-RU')} ${unit}` : 'Нет данных';
                 kpisEl.innerHTML = `
                     <div class="passport-demo-kpi"><div class="passport-demo-kpi-lbl">Площадь</div><div class="passport-demo-kpi-val">${area ? `${area.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} км²` : 'Нет данных'}</div></div>
                     <div class="passport-demo-kpi"><div class="passport-demo-kpi-lbl">Население (${years[years.length - 1] || '—'})</div><div class="passport-demo-kpi-val">${fmt(latestVal, 'чел.')}</div></div>
-                    <div class="passport-demo-kpi"><div class="passport-demo-kpi-lbl">Плотность</div><div class="passport-demo-kpi-val">${density ? `${density.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} чел/км²` : 'Нет данных'}</div></div>
+                    <div class="passport-demo-kpi"><div class="passport-demo-kpi-lbl">Плотность</div><div class="passport-demo-kpi-val">${Number.isFinite(density) ? `${density.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} чел/км²` : 'Нет данных'}</div></div>
                     <div class="passport-demo-kpi"><div class="passport-demo-kpi-lbl">Ряд наблюдений</div><div class="passport-demo-kpi-val">${years.length ? `${years[0]}–${years[years.length - 1]}` : '—'}</div></div>
                 `;
             }
@@ -570,9 +608,10 @@
                     passportChart.destroy();
                     passportChart = null;
                 }
-                const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-                const tickColor = isDark ? '#CBD5E1' : '#475569';
-                const gridColor = isDark ? 'rgba(148,163,184,0.16)' : 'rgba(148,163,184,0.25)';
+                const axisLabels = {
+                    color: () => getComputedStyle(document.documentElement).getPropertyValue('--ga-text-muted').trim(),
+                    font: { size: window.innerWidth >= 1800 ? 15 : 12 },
+                };
                 passportChart = new window.Chart(canvas.getContext('2d'), {
                     type: 'line',
                     data: {
@@ -580,8 +619,8 @@
                         datasets: [{
                             label: 'Население, чел.',
                             data: vals,
-                            borderColor: '#2563EB',
-                            backgroundColor: 'rgba(37, 99, 235, 0.14)',
+                            borderColor: () => getComputedStyle(document.documentElement).getPropertyValue('--ga-primary').trim(),
+                            backgroundColor: 'rgba(44, 127, 132, 0.15)',
                             borderWidth: 2.5,
                             fill: true,
                             tension: 0.25,
@@ -593,13 +632,22 @@
                         maintainAspectRatio: false,
                         plugins: { legend: { display: false } },
                         scales: {
-                            x: { ticks: { color: tickColor, maxTicksLimit: 6 }, grid: { color: gridColor } },
-                            y: { ticks: { color: tickColor, maxTicksLimit: 5 }, grid: { color: gridColor } },
+                            x: { ticks: { ...axisLabels, maxTicksLimit: 6 } },
+                            y: { ticks: { ...axisLabels, maxTicksLimit: 5 } },
                         },
                     },
                 });
             }
-        } catch (_) {}
+        } catch (_) {
+            if (request !== sampleRequest) return;
+            const card = document.getElementById('passport-showcase-card');
+            card.hidden = true;
+            choice.parentElement.querySelector('[role=status]')?.remove();
+            const status = document.createElement('span');
+            status.setAttribute('role','status');
+            status.textContent = 'Пример недоступен. Выберите другую территорию.';
+            choice.after(status);
+        }
     }
 
     const ROLE_LABELS = {
@@ -632,6 +680,7 @@
         if (roleEl) roleEl.textContent = ROLE_LABELS[user.role] || 'Пользователь';
         if (metaEl) metaEl.textContent = [user.group, user.email].filter(Boolean).join(' · ');
         if (adminLink) adminLink.hidden = user.role !== 'admin';
+        modal.querySelectorAll('[data-sdm-student]').forEach(link => { link.hidden = user.role !== 'student'; });
         modal.hidden = false;
         modal.style.display = 'flex';
         document.body.classList.add('modal-open');
@@ -700,6 +749,15 @@
         initRegionSearch();
         loadHomeSummary();
         loadTermOfTheDay();
+        const previews = new IntersectionObserver(entries => {
+            for (const entry of entries) {
+                if (!entry.isIntersecting) continue;
+                previews.unobserve(entry.target);
+                drawRegionPreview(entry.target);
+            }
+        }, {rootMargin:'180px'});
+        document.querySelectorAll('.regional-preview').forEach(node => previews.observe(node));
+        document.getElementById('ps-choice').addEventListener('change', loadPassportShowcase);
         loadPassportShowcase();
     });
 })();

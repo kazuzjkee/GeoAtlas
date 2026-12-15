@@ -62,7 +62,9 @@ body { margin: 0; background: var(--ga-bg); color: var(--ga-text); font-family: 
 .edu-pill-submitted { border-color: rgba(15, 118, 110, .4); background: rgba(15, 118, 110, .12); color: var(--ga-accent); }
 .edu-pill-reviewed, .edu-pill-published { border-color: rgba(21, 128, 61, .45); background: rgba(21, 128, 61, .12); color: var(--ga-success); }
 .edu-pill-draft, .edu-pill-archived { border-color: var(--ga-border); background: var(--ga-surface); color: var(--ga-text-muted); }
-.edu-empty { border: 1px dashed var(--ga-border); border-radius: var(--ga-radius-md); padding: 14px; background: var(--ga-sunken); color: var(--ga-text-muted); font-size: 13.5px; line-height: 1.5; }
+.edu-empty { margin: 0; padding: 8px 0; color: var(--ga-text-muted); font-size: .95rem; line-height: 1.5; }
+.edu-step-link { color:var(--ga-primary); font-weight:600; padding-block:8px; text-underline-offset:4px; }
+#edu-join-token { scroll-margin-block:100px; }
 .edu-progress-bar { width: 100%; height: 7px; border-radius: 999px; background: var(--ga-border-soft); overflow: hidden; margin: 6px 0; }
 .edu-progress-bar > span { display: block; height: 100%; background: var(--ga-primary); border-radius: 999px; }
 .edu-table-wrap { width: 100%; max-width: 100%; overflow-x: auto; }

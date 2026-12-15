@@ -36,7 +36,7 @@
     el.style.borderColor = isError ? 'var(--ga-danger)' : '';
   }
 
-  async function refresh() {
+  async function refresh(confirmation = '') {
     try {
       const me = await api('/api/auth/me').catch(() => null);
       if (!me || !me.authenticated) {
@@ -58,7 +58,7 @@
       $('pr-cur-ver').textContent = curConsentVer;
       if ($('pr-restricted-banner')) $('pr-restricted-banner').hidden = !data.pd_processing_restricted;
       $('pr-consent-transition').hidden = !data.requires_consent_review;
-      setStatus(`Статус правовых документов: ${data.legal_status === 'approved' ? 'Утверждено' : 'Черновик'} · Оператор: ${data.operator?.operator_name || '—'}`);
+      setStatus(`${confirmation ? confirmation + ' ' : ''}Статус правовых документов: ${data.legal_status === 'approved' ? 'Утверждено' : 'Черновик'} · Оператор: ${data.operator?.operator_name || '—'}`);
 
       const cBox = $('pr-consents-list');
       cBox.replaceChildren();
@@ -91,8 +91,7 @@
             btn.onclick = async () => {
               try {
                 await api(`/api/privacy/consents/${c.id}/revoke`, { method: 'POST', body: JSON.stringify({ reason: 'Отозвано субъектом в кабинете' }) });
-                setStatus('Согласие отозвано.');
-                await refresh();
+                await refresh('Согласие отозвано.');
               } catch (e) { setStatus(e.message, true); }
             };
             item.append(btn);
@@ -164,8 +163,7 @@
         if (!$('pr-notify').disabled) {
           await api('/api/privacy/preferences', { method: 'PATCH', body: JSON.stringify({ optional_email_notifications: $('pr-notify').checked }) });
         }
-        setStatus('Профиль и настройки уведомлений обновлены.');
-        await refresh();
+        await refresh('Профиль и настройки уведомлений обновлены.');
       } catch (err) { setStatus(err.message, true); }
     };
     $('pr-grant-consent').onclick = async () => {
@@ -179,8 +177,7 @@
             doc_sha256: curConsentSha,
           }),
         });
-        setStatus('Отдельное согласие ПДн зафиксировано.');
-        await refresh();
+        await refresh('Отдельное согласие ПДн зафиксировано.');
       } catch (err) { setStatus(err.message, true); }
     };
     $('pr-export-btn').onclick = async () => {
@@ -197,15 +194,13 @@
       try {
         await api('/api/privacy/requests', { method: 'POST', body: JSON.stringify({ request_type: $('pr-req-type').value, note: $('pr-req-note').value }) });
         $('pr-req-note').value = '';
-        setStatus('Обращение зарегистрировано для рассмотрения оператором.');
-        await refresh();
+        await refresh('Обращение зарегистрировано для рассмотрения оператором.');
       } catch (err) { setStatus(err.message, true); }
     };
     $('pr-revoke-others').onclick = async () => {
       try {
         const res = await api('/api/privacy/sessions/revoke-others', { method: 'POST', body: '{}' });
-        setStatus(`Завершено других сессий: ${res.revoked_count}`);
-        await refresh();
+        await refresh(`Завершено других сессий: ${res.revoked_count}`);
       } catch (err) { setStatus(err.message, true); }
     };
     refresh();

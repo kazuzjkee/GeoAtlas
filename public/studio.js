@@ -594,7 +594,7 @@
       $('st-json-file').value = '';
     } }
   async function listProjects() { try { const projects = (await json('/api/laboratory/projects')).projects.filter(item => item.title.startsWith('Map Studio · '));
-    const box = $('st-project-list'); box.replaceChildren(); if (!projects.length) box.textContent = 'Сохранённых карт пока нет.';
+    const box = $('st-project-list'); box.replaceChildren(); if (!projects.length) box.textContent = 'Сохранённых карт пока нет. Выберите показатель, настройте легенду и нажмите «Сохранить».';
     projects.forEach(project => {
       const row = document.createElement('div'), title = document.createElement('span'), button = document.createElement('button');
       const regionLabel = project.region === 'krasnodar' ? 'Краснодарский край' : project.region === 'rostov' ? 'Ростовская обл.' : (project.region || '');

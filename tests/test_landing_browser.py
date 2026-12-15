@@ -211,6 +211,16 @@ def test_landing_wheel_keyboard_fast_scroll_resize_and_modal():
         page.keyboard.press("Home")
         page.wait_for_function("currentSlideIndex === 0 && !isSlideAnimating")
 
+        # Select a district by its real OKTMO, including the leading zero.
+        page.locator('.hud-dot[data-slide="2"]').click()
+        page.wait_for_function("currentSlideIndex === 2 && !isSlideAnimating")
+        page.select_option("#ps-choice", "krasnodar:03601000")
+        page.wait_for_function("document.getElementById('ps-title').textContent === 'Абинский район'")
+        assert page.locator("#ps-map").get_attribute("href") == "/map/krasnodar?passport=03601000"
+        assert "чел/км²" in page.locator("#ps-kpis").inner_text()
+        assert page.locator("#ps-compare").is_visible()
+        assert page.locator("#ps-timeline").is_visible()
+
         # HUD dot navigation
         page.locator('.hud-dot[data-slide="3"]').click()
         page.wait_for_function("currentSlideIndex === 3 && !isSlideAnimating")
@@ -243,6 +253,18 @@ def test_landing_wheel_keyboard_fast_scroll_resize_and_modal():
         page.wait_for_timeout(150)
         assert page.evaluate("scrollY") == before
         page.evaluate("document.body.classList.remove('modal-open')")
+
+        page.set_viewport_size({"width": 1366, "height": 768})
+        page.locator("#ga-more-btn").wait_for(state="visible")
+        page.locator('.hud-dot[data-slide="5"]').click()
+        page.wait_for_function("currentSlideIndex === 5 && !isSlideAnimating")
+        # Opening the sticky toolbar must not shift the underlying slide.
+        final_y = page.evaluate("window.scrollY")
+        page.click("#ga-more-btn")
+        assert page.locator("#ga-more-menu").is_visible()
+        page.keyboard.press("Escape")
+        assert page.evaluate("window.scrollY") == final_y
+        assert page.evaluate("document.activeElement.id") == "ga-more-btn"
 
         assert not errors, errors
         browser.close()

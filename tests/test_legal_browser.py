@@ -164,6 +164,8 @@ def test_legal_pages_register_checkboxes_and_privacy_cabinet(tmp_path, monkeypat
         cpg.fill("#pr-name", "Проверенный Студент")
         cpg.click("#pr-profile-form button[type='submit']")
         cpg.wait_for_function("() => document.getElementById('pr-status').textContent.includes('обновлены')", timeout=15000)
+        assert "Статус правовых документов" in cpg.locator("#pr-status").inner_text()
+        assert cpg.locator("#pr-name").input_value() == "Проверенный Студент"
         cpg.select_option("#pr-req-type", "access_info")
         cpg.click("#pr-request-form button[type='submit']")
         cpg.wait_for_function("() => document.getElementById('pr-requests-list').textContent.includes('10 раб. дн.')", timeout=15000)
